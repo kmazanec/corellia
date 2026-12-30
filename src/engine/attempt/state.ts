@@ -50,6 +50,16 @@ export function createAttemptLoopState(params: {
   };
 }
 
+/**
+ * The rung an escalated retry stands on. Counted from the rung that failed, not
+ * looked up by tier name: a ladder may repeat a tier to buy a second attempt, and
+ * the name alone would resolve to the first one again, without end. A retry at
+ * the same tier with nothing above it stays where it is.
+ */
+export function rungAfterEscalation(ladder: Tier[], tier: Tier, failedIndex: number): number {
+  return ladder[failedIndex + 1] === tier ? failedIndex + 1 : ladder.indexOf(tier, failedIndex);
+}
+
 export function attemptBrainContext(goal: Goal, state: AttemptLoopState): BrainContext {
   return state.priorAttempt === undefined
     ? { tier: state.tier, memories: goal.memories }

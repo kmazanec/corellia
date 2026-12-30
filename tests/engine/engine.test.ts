@@ -112,6 +112,31 @@ describe('repair rung', () => {
     expect(escalateEvents).toHaveLength(1);
   });
 
+  it('blocks after the last rung of a ladder that repeats a tier', async () => {
+    const store = new MemoryEventStore();
+    const brain = new ScriptedBrain()
+      .queueProduce(textArtifact('first'))
+      .queueProduce(textArtifact('second'))
+      .queueProduce(textArtifact('never asked for'));
+    // The detail differs each time, as script output with timings does, so the
+    // repeated-failure guard does not end the loop on the ladder's behalf.
+    let run = 0;
+    const redWithTimings = { name: 'red', run: async () => ({ ok: false, detail: `failed in ${++run}ms` }) };
+    const registry = buildRegistry([
+      leafTypeDef({
+        deterministic: [redWithTimings],
+        judgeType: null,
+        tier: { default: 'high', ladder: ['high', 'high'] },
+      }),
+    ]);
+
+    const engine = new Engine({ registry, brain, store, memory: new NoopMemoryView() });
+    const report = await engine.run(makeGoal());
+
+    expect(report.blockers).not.toHaveLength(0);
+    expect(await store.list({ type: 'deterministic-checked' })).toHaveLength(2);
+  });
+
   it('repairs in-attempt (no tier escalation) when a deterministic finding carries a prescription', async () => {
     const store = new MemoryEventStore();
 

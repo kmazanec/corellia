@@ -5,7 +5,7 @@ import type { Finding, Verdict } from '../../contract/verdict.js';
 import type { AttemptFailureResolution } from './failure.js';
 import { finishRepairedAttempt } from './repair-flow.js';
 import type { RecheckArtifactResult } from './recheck.js';
-import type { AttemptPrior, AttemptRetryState } from './state.js';
+import { rungAfterEscalation, type AttemptPrior, type AttemptRetryState } from './state.js';
 
 export type ArtifactFailureTransition =
   | { kind: 'emitted'; report: Report }
@@ -49,7 +49,7 @@ export async function transitionArtifactFailure(params: {
       kind: 'retry',
       budget: repaired.budget,
       tier: repaired.tier,
-      tierIndex: tierIndexFor(params.tierLadder, repaired.tier),
+      tierIndex: params.tierLadder.indexOf(repaired.tier, params.tierIndex),
       priorAttempt: repaired.priorAttempt,
       priorLoopTranscript: params.stepLoopTranscriptTail,
     };
@@ -59,7 +59,7 @@ export async function transitionArtifactFailure(params: {
     return {
       kind: 'retry',
       tier: resolution.tier,
-      tierIndex: tierIndexFor(params.tierLadder, resolution.tier),
+      tierIndex: rungAfterEscalation(params.tierLadder, resolution.tier, params.tierIndex),
       budget: resolution.budget,
       priorAttempt: {
         artifact: params.artifact,
@@ -82,8 +82,4 @@ function verdictWithStepLoopFinding(
   return stepLoopTailFinding === null
     ? verdict
     : { ...verdict, findings: [stepLoopTailFinding, ...verdict.findings] };
-}
-
-function tierIndexFor(tierLadder: Tier[], tier: Tier): number {
-  return tierLadder.indexOf(tier);
 }

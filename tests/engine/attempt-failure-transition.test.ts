@@ -82,6 +82,33 @@ describe('attempt artifact failure transition', () => {
     });
   });
 
+  it.each([
+    { from: 0, to: 1 },
+    { from: 1, to: 1 }, // a same-tier retry at the top rung stays there
+  ])('climbs a ladder that repeats a tier: rung $from to $to', async ({ from, to }) => {
+    const result = await transitionArtifactFailure({
+      goal: makeGoal({ type: 'impl' }),
+      artifact,
+      verdict: failVerdict('red'),
+      budget,
+      tier: 'high',
+      tierIndex: from,
+      tierLadder: ['high', 'high'],
+      priorAttempt: undefined,
+      stepLoopTailFinding: null,
+      stepLoopTranscriptTail: undefined,
+      resolveFailure: async () => ({ kind: 'escalated', tier: 'high', budget }),
+      recheck: async () => {
+        throw new Error('not expected');
+      },
+      emitSuccess: async () => {
+        throw new Error('not expected');
+      },
+    });
+
+    expect(result).toMatchObject({ kind: 'retry', tier: 'high', tierIndex: to });
+  });
+
   it('runs repaired attempts through recheck and returns retry when repair fails', async () => {
     const repairedArtifact = textArtifact('fixed?');
     const recheckVerdict = failVerdict('still failing');

@@ -9,7 +9,7 @@ import {
   type StepLoopResult,
 } from '../step-loop-result.js';
 import type { AttemptFailureResolution } from './failure.js';
-import type { AttemptPrior, AttemptRetryState } from './state.js';
+import { rungAfterEscalation, type AttemptPrior, type AttemptRetryState } from './state.js';
 
 export type FailedStepLoopResult = Extract<StepLoopResult, { kind: 'exhausted' | 'failed' }>;
 
@@ -72,7 +72,7 @@ export async function transitionStepLoopFailure(params: {
     tier: resolution.kind === 'escalated' ? resolution.tier : params.tier,
     tierIndex:
       resolution.kind === 'escalated'
-        ? params.tierLadder.indexOf(resolution.tier)
+        ? rungAfterEscalation(params.tierLadder, resolution.tier, params.tierIndex)
         : params.tierIndex,
     priorAttempt: transcriptAttempt,
     priorLoopTranscript: params.loopResult.transcript,
