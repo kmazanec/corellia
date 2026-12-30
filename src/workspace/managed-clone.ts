@@ -28,6 +28,8 @@ export interface CloneSource {
   repo: string;
   /** GitHub's id for it, when the job has one. */
   repoId: string | null;
+  /** How many times the repo was removed from the factory before its present registration. */
+  removals?: number;
   defaultBranch: string;
   /** Good for reading the repo; null reads it as anyone can. */
   token: string | null;

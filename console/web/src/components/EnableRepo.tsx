@@ -14,7 +14,7 @@ export function WhatEnablingDoes({ owner }: { owner: string }) {
   return (
     <>
       <p>Anyone who can write to the repo on GitHub can then start jobs on it. Jobs push branches and open pull requests, and what they spend counts as {owner}&rsquo;s.</p>
-      <p>A repo enabled before keeps the settings it had. A new one runs none of its own scripts until an admin declares them.</p>
+      <p>A disabled repo keeps the settings it had. A new one, or one that was removed, runs none of its own scripts until an admin declares them.</p>
     </>
   );
 }

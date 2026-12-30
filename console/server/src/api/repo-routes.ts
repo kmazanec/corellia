@@ -76,6 +76,15 @@ const disable = createRoute({
   responses: { 200: repoBody, ...refusals },
 });
 
+const remove = createRoute({
+  method: 'delete',
+  path: '/repos/{owner}/{name}',
+  tags: ['repos'],
+  summary: 'Forget a repo: its settings go, waiting jobs end, and workers delete their clones of it. What it did stays on record. Refused while a job runs on it',
+  request: { params },
+  responses: { 204: { description: 'Removed' }, ...refusals, 409: json(ErrorBody, 'A job is running on it') },
+});
+
 const sync = createRoute({
   method: 'post',
   path: '/repos/{owner}/{name}/sync',
@@ -132,6 +141,14 @@ export function repoRoutes(model: ReadModel, identity: Identity | undefined) {
       const { slug } = await named(c, c.req.valid('param'), 'admin');
       return c.json(await settle(await settings().repos.disable(slug, actorOf(c))), 200);
     })
+    .openapi(remove, async (c) => {
+      const repo = await named(c, c.req.valid('param'), 'admin');
+      const removal = await settings().repos.remove(repo, actorOf(c));
+      if (removal.outcome === 'not-registered') return refuse(404, `${repo.slug} is not enabled`);
+      if (removal.outcome === 'busy') return refuse(409, stillRunning(repo.slug, removal.running));
+      await model.sync();
+      return c.body(null, 204);
+    })
     .openapi(sync, async (c) => {
       const { githubId, orgId } = await named(c, c.req.valid('param'), 'admin');
       await settings().installations.sync().catch(() => refuse(503, GITHUB_SILENT));
@@ -139,6 +156,10 @@ export function repoRoutes(model: ReadModel, identity: Identity | undefined) {
       return c.json(await settle((await settings().repos.list()).find((r) => r.githubId === githubId) ?? null), 200);
     });
 }
+
+const stillRunning = (slug: string, jobs: number): string =>
+  `${slug} cannot be removed while ${jobs === 1 ? 'a job is' : `${jobs} jobs are`} running on it. ` +
+  `Disable it so that no other job starts, and remove it once ${jobs === 1 ? 'that one has' : 'those have'} finished`;
 
 const GITHUB_SILENT = 'GitHub could not be asked about this repo; try again shortly';
 

@@ -16,7 +16,17 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
 import { corelliaOrgs, corelliaRepos } from '../db/schema.js';
-import { appendEvent, readRepoSettings, validateDeclaredCaptures, type DeclaredCaptures, type DeclaredScripts, type FactoryEvent, type RepoSettings } from '../factory.js';
+import {
+  appendEvent,
+  readRepoSettings,
+  removeRepo,
+  validateDeclaredCaptures,
+  type DeclaredCaptures,
+  type DeclaredScripts,
+  type FactoryEvent,
+  type RepoRemoval,
+  type RepoSettings,
+} from '../factory.js';
 import type { Db } from '../identity/org-records.js';
 import { parseRepoSlug, repoKey } from '../identity/repo-slug.js';
 import type { GitHubRepos, RepoFacts } from './github-repos.js';
@@ -122,6 +132,21 @@ export class RepoRegistry {
     });
   }
 
+  /**
+   * Forget a repo: its registration and its improvement envelope. Its jobs and the
+   * log stay. `repo` is the registration that was read, so one that has since
+   * passed to another repo or org under the same name is not touched. A repo that
+   * was still taking jobs is announced as disabled, which is what it now is to
+   * whoever follows the log.
+   */
+  async remove(repo: RegisteredRepo, actor: string): Promise<RepoRemoval> {
+    return this.#change(async (_tx, announce, client) => {
+      const removal = await removeRepo(client, repo, actor, this.#now());
+      if (removal.outcome === 'removed' && !['disabled', 'revoked'].includes(removal.status)) await announce(repo.slug, 'disabled', actor);
+      return removal;
+    });
+  }
+
   /** Change a repo's settings, or say what is wrong with them taken together. Null when it is not registered. */
   async configure(slug: string, change: RepoSettingsChange, actor: string): Promise<ConfigureResult | null> {
     return this.#change(async (tx) => {
@@ -204,14 +229,14 @@ export class RepoRegistry {
   }
 
   /** Run `work` alone among registry changes, in a transaction that also carries the events it announces. */
-  async #change<T>(work: (tx: Db, announce: Announce) => Promise<T>): Promise<T> {
+  async #change<T>(work: (tx: Db, announce: Announce, client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.#pool.connect();
     try {
       const announce: Announce = (repo, status, actor) =>
         appendEvent(client, { type: 'repo-status-changed', at: this.#now(), goalId: REGISTRY_ACTOR_ID, repo, status, actor });
       return await drizzle(client).transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${REGISTRY_LOCK})`);
-        return work(tx, announce);
+        return work(tx, announce, client);
       });
     } finally {
       client.release();

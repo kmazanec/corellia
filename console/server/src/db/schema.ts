@@ -198,6 +198,16 @@ export const corelliaRepos = pgTable('corellia_repos', {
   configuredAt: bigint('configured_at', { mode: 'number' }),
 });
 
+/** Repos an admin removed, by GitHub's id. Written by the factory's `removeRepo`; workers delete clones by it. */
+export const corelliaRepoRemovals = pgTable('corellia_repo_removals', {
+  githubId: text('github_id').primaryKey(),
+  removals: integer('removals').notNull(),
+  orgId: text('org_id').notNull(),
+  slug: text('slug').notNull(),
+  removedBy: text('removed_by').notNull(),
+  removedAt: bigint('removed_at', { mode: 'number' }).notNull(),
+});
+
 export const corelliaEnvelope = pgTable('corellia_envelope', {
   repo: text('repo').primaryKey(),
   limitUsd: doublePrecision('limit_usd').notNull(),

@@ -36,6 +36,7 @@ import {
   type WorkerLink,
 } from '../contract/jobs.js';
 import type { BilledTerms, ModelKeySource } from '../contract/credentials.js';
+import { lockRunningSet } from './claim-lock.js';
 import { boundByBudgets, explainHolds, markupOn, mintRefusal, nextJobFor, outOfMoney, resumeOf } from './claim-rules.js';
 import { nextTryAt, outOfTries } from './deferral.js';
 import { ensureJobSchema } from './job-schema.js';
@@ -56,9 +57,6 @@ const ANSWER_RESTORED = `
 
 /** Where a job goes when its worker, and not the job, ended the run. */
 const CUT_SHORT: ReadonlySet<JobRecord['state']> = new Set(['interrupted', 'queued']);
-
-/** The advisory-lock key that serialises changes to the running set (arbitrary, fixed). */
-const CLAIM_LOCK = 0x636f7231;
 
 export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter {
   readonly #pool: pg.Pool;
@@ -321,7 +319,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
 
   #locked<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     return this.#tx(async (c) => {
-      await c.query('SELECT pg_advisory_xact_lock($1)', [CLAIM_LOCK]);
+      await lockRunningSet(c);
       return fn(c);
     });
   }

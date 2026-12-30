@@ -24,6 +24,7 @@ const TABLES = [
   schema.corelliaSessions,
   schema.corelliaOrgKeys,
   schema.corelliaRepos,
+  schema.corelliaRepoRemovals,
   schema.corelliaEnvelope,
   schema.corelliaSpendCaps,
   schema.corelliaSpend,

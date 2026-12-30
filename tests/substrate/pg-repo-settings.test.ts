@@ -36,6 +36,7 @@ describe.skipIf(!DB_URL)('readRepoSettings', () => {
       declaredScripts: {},
       declaredCaptures: {},
       lastError: null,
+      removals: 0,
     });
     expect(await readRepoSettings(pool, 'acme/other')).toBeNull();
   });

@@ -49,6 +49,7 @@ import { PgCredentialProvider } from '../credentials/pg-credential-provider.js';
 import { secretBoxFromEnv } from '../credentials/secret-box.js';
 import { loadDotEnv } from '../env.js';
 import { openPool } from '../substrate/pg-pool.js';
+import { readRemovals } from '../substrate/pg-repo-removal.js';
 import { readRepoSettings, registeredSlugs } from '../substrate/pg-repo-settings.js';
 import { PgWorkerLink } from '../substrate/pg-worker-link.js';
 import { ManagedWorkspaces } from '../workspace/managed-workspaces.js';
@@ -59,6 +60,7 @@ import { selectJobEngine } from './job-engine.js';
 import { managedRuns, pinnedRuns, type JobRunDeps, type ManagedRunDeps } from './job-runs.js';
 import { deriveRepoSlug } from './live-engine.js';
 import { preserveInFlight } from './preserve.js';
+import { removedReposPurge } from './removed-repos.js';
 import { readWorkerConfig, reposToServe, type ManagedConfig, type PinnedConfig } from './worker-config.js';
 import { WorkerLoop } from './worker-loop.js';
 
@@ -130,6 +132,7 @@ async function start(): Promise<void> {
     host: hostname(),
     link: jobs.usesCredentials ? credentialed : queue,
     // A simulated run touches no files, so it needs no clone.
+    ...(managed ? { betweenJobs: removedReposPurge({ ...managed, removalsOf: (ids) => readRemovals(pool, ids), log }) } : {}),
     openJob: managed && jobs.usesCredentials ? managedRuns({ ...runs, ...managed }) : pinnedRuns(where, runs),
     store,
     stamp: eventLog!,

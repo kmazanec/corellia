@@ -51,6 +51,8 @@ interface LoopSettings {
   store: EventStore;
   /** Stamps appended events with the job being run (a `PgEventStore`), when the store supports it. */
   stamp?: { setContext(context: EventContext | null): void };
+  /** Upkeep of the worker's own, done before each claim, while it holds no job. */
+  betweenJobs?: () => Promise<void>;
   pollMs?: number;
   heartbeatMs?: number;
   now?: () => number;
@@ -84,6 +86,7 @@ export class WorkerLoop {
 
   constructor(opts: WorkerLoopOptions) {
     this.#o = {
+      betweenJobs: async () => {},
       pollMs: 2_000,
       heartbeatMs: 15_000,
       now: () => Date.now(),
@@ -137,6 +140,7 @@ export class WorkerLoop {
   async tick(): Promise<TickResult> {
     await this.#recordOutcome();
     await this.#sweep();
+    await this.#o.betweenJobs();
     const repos = await this.#repos();
     if (this.#running && repos.join() !== this.#serving.join()) await this.#register(repos);
     const claimed = await this.#o.link.claim(this.#o.id, repos);
