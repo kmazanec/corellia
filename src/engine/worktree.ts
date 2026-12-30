@@ -637,6 +637,7 @@ export function diffBodiesWithinScope(
 /**
  * For a completed (successful) tree: stage all changes, commit them onto the
  * branch, remove the worktree, and append a worktree-collected event.
+ * `onCommitted` runs in between, while the worktree still holds the final tree.
  *
  * Uses synchronous execFileSync for metadata-mutating git ops so concurrent
  * trees serialize on the shared .git.
@@ -645,6 +646,7 @@ export async function collectTree(
   worktree: TreeWorktree,
   store: EventStore,
   commitMessage?: { subject: string; body: string },
+  onCommitted?: () => Promise<void>,
 ): Promise<{ commits: string[] }> {
   const { root, repoRoot, branch, treeId, goalId } = worktree;
 
@@ -684,6 +686,8 @@ export async function collectTree(
     ).trim();
     commits.push(sha);
   }
+
+  await onCommitted?.();
 
   // Remove the worktree.
   execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', root], { stdio: 'pipe' });

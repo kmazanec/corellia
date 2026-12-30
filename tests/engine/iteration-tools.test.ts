@@ -1,148 +1,163 @@
 /**
- * Tests for the deliver-intent lifecycle integration steps (ADR-034):
- * createIterationRecord and deleteProvenanceIssue. Both run as engine code at the
- * assembly-emit SUCCESS boundary (before collectTree); these unit tests exercise
- * them directly against tmp-dir fixture worktrees.
- *
- * "Both steps fire on success" is covered here (the success branch calls them);
- * "neither fires on a blocked delivery" is structural — the engine calls them only
- * in the `!failedOrBlocked` branch — and is asserted via the no-op behaviors below
- * (a goal without a provenance annotation deletes nothing; an absent index is left
- * untouched).
+ * What a delivery writes about itself, against fixture worktrees: the record,
+ * the catalog rows, the log line, and the source issue's next step.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createIterationRecord, deleteProvenanceIssue } from '../../src/engine/iteration-tools.js';
-import type { Goal } from '../../src/contract/goal.js';
+import { join } from 'node:path';
 
-let tmpDirs: string[] = [];
-function makeWorktree(): string {
-  const d = mkdtempSync(join(tmpdir(), 'corellia-iter-'));
-  tmpDirs.push(d);
-  mkdirSync(join(d, 'docs', 'iterations'), { recursive: true });
-  mkdirSync(join(d, 'docs', 'issues'), { recursive: true });
-  return d;
-}
+import { recordDelivery } from '../../src/engine/iteration-tools.js';
+import type { DeliveryRecord } from '../../src/engine/iteration-record.js';
+import { lintDocs } from '../../scripts/lint-docs.js';
+
+const roots: string[] = [];
 afterEach(() => {
-  for (const d of tmpDirs) {
-    try { rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
-  }
-  tmpDirs = [];
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// A fixed clock — 2026-06-26 20:00 local — so the date prefix is deterministic.
-const FIXED_MS = new Date(2026, 5, 26, 20, 0, 0).getTime();
-const now = () => FIXED_MS;
-const datePrefix = `2026-06-26-20`;
+const DIR = '2026-06-26-20-add-a-greeting-command';
 
-function makeGoal(overrides: Partial<Goal> = {}): Goal {
+const FILES: Record<string, string> = {
+  'docs/log.md': '---\ntype: log\n---\n\n# Log\n\nNewest first.\n\n## 2026-06-01\n\n- **Iteration 1** ([old](iterations/old/index.md)).\n',
+  'docs/iterations/index.md': '# Iterations\n\n| Dir | Iteration | Status |\n|---|---|---|\n| [old](old/index.md) | Old | shipped |\n\nMore below.\n',
+  'docs/iterations/old/index.md': '---\ntype: iteration\n---\n',
+  'docs/adrs/index.md': '# ADRs\n\n- [ADR-001 — First](ADR-001-first.md) — why.\n',
+  'docs/adrs/ADR-001-first.md': '---\ntype: adr\n---\n\n# ADR-001: First\n\n## Decision\n\nYes.\n',
+  'docs/adrs/ADR-002-greet.md': '---\ntype: adr\n---\n\n# ADR-002: Greet politely\n\n## Decision\n\nYes.\n',
+  'docs/issues/index.md': '# Issues\n\n## High severity\n\n| Issue | Kind | Status | Tags |\n|---|---|---|---|\n| [greet](greet.md) | bug | open | cli |\n',
+  'docs/issues/greet.md':
+    '---\ntype: issue\nkind: bug\nseverity: high\nstatus: open\n---\n\n# Greet\n\n## Problem\n\nSilence.\n\n## Acceptance hint\n\nIt greets.\n',
+};
+
+function worktree(files: Record<string, string> = FILES): string {
+  const root = mkdtempSync(join(tmpdir(), 'corellia-iter-'));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+function delivery(overrides: Partial<DeliveryRecord> = {}): DeliveryRecord {
   return {
-    id: 'live-self-abc/root',
-    type: 'deliver-intent',
-    parentId: null,
-    title: 'Add a CLI greeting command',
-    spec: { description: 'Add a CLI greeting command' },
-    intent: 'production',
-    scope: ['src/cli/'],
-    budget: { attempts: 1, tokens: 1000, toolCalls: 10, wallClockMs: 1000 },
-    memories: [],
+    title: 'Add a greeting command',
+    intentId: 'issue-greet-1',
+    at: new Date(2026, 5, 26, 20, 0, 0).getTime(),
+    sourceIssue: 'greet',
+    evidence: {
+      goals: [{ type: 'deliver-intent', count: 1, blocked: 0 }, { type: 'implement', count: 3, blocked: 1 }],
+      spentUsd: 1.234,
+      tokens: 5000,
+      elapsedMs: 600_000,
+      rounds: [{ round: 1, passing: 2, total: 2, outcome: 'done' }],
+      verdicts: [{ name: 'critique-code', passed: 3, failed: 1 }],
+      repairs: 1,
+      escalations: 0,
+      blockers: [{ title: 'Say hello', type: 'implement', reason: 'missing /home/op/work/src/hello.ts\nstack' }],
+      pullRequests: ['https://github.com/acme/w/pull/7'],
+    },
+    adrs: [{ id: 'ADR-002', file: 'ADR-002-greet.md' }],
+    undelivered: [],
     ...overrides,
   };
 }
 
-function seedIndex(root: string, rel: string, body: string): void {
-  writeFileSync(join(root, rel), body, 'utf-8');
-}
+const read = (root: string, path: string): string => readFileSync(join(root, path), 'utf-8');
 
-describe('createIterationRecord', () => {
-  it('creates a date-prefixed iteration dir with OKF type:iteration frontmatter', () => {
-    const root = makeWorktree();
-    createIterationRecord(root, makeGoal(), now);
+describe('recordDelivery', () => {
+  it("writes a record holding the run's evidence", () => {
+    const root = worktree();
+    recordDelivery(root, delivery());
 
-    const iterDir = join(root, 'docs', 'iterations', `${datePrefix}-add-a-cli-greeting-command`);
-    const indexMd = join(iterDir, 'index.md');
-    expect(existsSync(indexMd)).toBe(true);
-
-    const content = readFileSync(indexMd, 'utf-8');
-    expect(content.startsWith('---\n')).toBe(true);
-    expect(content).toContain('type: iteration');
-    expect(content).toContain('Add a CLI greeting command');
+    const record = read(root, `docs/iterations/${DIR}/index.md`);
+    for (const line of [
+      'type: iteration',
+      'status: delivered',
+      'from the issue `greet`',
+      '- Pull request: <https://github.com/acme/w/pull/7>',
+      '- [ADR-002](../../adrs/ADR-002-greet.md)',
+      '- **Goals:** 4 (1 `deliver-intent`, 3 `implement`, 1 blocked)',
+      '- **Spend:** $1.23, 5000 tokens, 10 min',
+      '- **Round 1:** 2/2 criteria passing, done',
+      '- **Verdicts:** critique-code 3 passed, 1 failed',
+      '- **Blocked:** Say hello (`implement`): missing hello.ts',
+    ]) {
+      expect(record).toContain(line);
+    }
+    expect(record).not.toContain('/home/op');
   });
 
-  it('appends a catalog row to docs/iterations/index.md', () => {
-    const root = makeWorktree();
-    seedIndex(root, 'docs/iterations/index.md',
-      '# Iterations\n\n| Iteration | Title | Status |\n|---|---|---|\n| [old](old/index.md) | Old | shipped |\n');
-    createIterationRecord(root, makeGoal(), now);
+  it('catalogs the record and the ADR the work left out, and logs both in date order', () => {
+    const root = worktree();
+    recordDelivery(root, delivery());
 
-    const idx = readFileSync(join(root, 'docs', 'iterations', 'index.md'), 'utf-8');
-    expect(idx).toContain(`[${datePrefix}-add-a-cli-greeting-command](${datePrefix}-add-a-cli-greeting-command/index.md)`);
-    // The old row is still present (append, not replace).
-    expect(idx).toContain('[old](old/index.md)');
+    expect(read(root, 'docs/iterations/index.md')).toContain(
+      `| [old](old/index.md) | Old | shipped |\n| [${DIR}](${DIR}/index.md) | Add a greeting command | delivered |\n\nMore below.`,
+    );
+    expect(read(root, 'docs/adrs/index.md').match(/ADR-002-greet\.md/g)).toHaveLength(1);
+    expect(read(root, 'docs/log.md')).toContain(
+      `Newest first.\n\n## 2026-06-26\n\n- **Add a greeting command** — delivered ([${DIR}](iterations/${DIR}/index.md)).` +
+        ' Decisions: [ADR-002](adrs/ADR-002-greet.md). Resolved issue `greet`.\n\n## 2026-06-01',
+    );
   });
 
-  it('appends a one-line entry to docs/log.md under the current date heading', () => {
-    const root = makeWorktree();
-    seedIndex(root, 'docs/log.md', '# Corellia log\n\nNewest first.\n\n## 2026-06-26\n\n- prior entry\n');
-    createIterationRecord(root, makeGoal(), now);
-
-    const log = readFileSync(join(root, 'docs', 'log.md'), 'utf-8');
-    expect(log).toContain('Add a CLI greeting command');
-    expect(log).toContain(`iterations/${datePrefix}-add-a-cli-greeting-command/index.md`);
-    // The prior entry survives.
-    expect(log).toContain('- prior entry');
+  it.each([
+    ['whole', []],
+    ['partial', [{ goalId: 'x/b', title: 'Say goodbye', blocker: 'no goodbye' }]],
+  ])('leaves docs that pass the docs lint after a %s delivery', (_name, undelivered) => {
+    const root = worktree();
+    recordDelivery(root, delivery({ undelivered }));
+    expect(lintDocs(join(root, 'docs')).hardViolations).toEqual([]);
   });
 
-  it('is idempotent — a second call for the same intent does not clobber', () => {
-    const root = makeWorktree();
-    createIterationRecord(root, makeGoal(), now);
-    const iterDir = join(root, 'docs', 'iterations', `${datePrefix}-add-a-cli-greeting-command`);
-    const firstContent = readFileSync(join(iterDir, 'index.md'), 'utf-8');
-
-    // Second call: dir exists → skip (no throw, no clobber).
-    expect(() => createIterationRecord(root, makeGoal(), now)).not.toThrow();
-    expect(readFileSync(join(iterDir, 'index.md'), 'utf-8')).toBe(firstContent);
+  it('deletes the source issue once all of its work is delivered', () => {
+    const root = worktree();
+    recordDelivery(root, delivery());
+    expect(existsSync(join(root, 'docs/issues/greet.md'))).toBe(false);
+    expect(read(root, 'docs/issues/index.md')).not.toContain('greet');
   });
 
-  it('skips entirely when the title yields an empty slug', () => {
-    const root = makeWorktree();
-    createIterationRecord(root, makeGoal({ title: '!!!' }), now);
-    // No iteration dir created (slug empty).
-    const dirs = readdirSync(join(root, 'docs', 'iterations'));
-    expect(dirs).toHaveLength(0);
-  });
-});
+  it('keeps the source issue, naming what is left, when a module blocked', () => {
+    const root = worktree();
+    recordDelivery(root, delivery({ undelivered: [{ goalId: 'x/b', title: 'Say goodbye', blocker: 'no goodbye' }] }));
 
-describe('deleteProvenanceIssue', () => {
-  it('deletes the issue file named by a `// from docs/issues/<slug>.md` provenance annotation', () => {
-    const root = makeWorktree();
-    writeFileSync(join(root, 'docs', 'issues', 'my-feature.md'), '# the issue\n', 'utf-8');
-    seedIndex(root, 'docs/issues/index.md',
-      '# Issues\n\n| Issue | Kind | Tags |\n|---|---|---|\n| [my-feature](my-feature.md) | bug | x |\n| [other](other.md) | idea | y |\n');
-
-    const goal = makeGoal({ spec: { description: 'do it', provenance: '// from docs/issues/my-feature.md' } });
-    deleteProvenanceIssue(root, goal);
-
-    expect(existsSync(join(root, 'docs', 'issues', 'my-feature.md'))).toBe(false);
-    const idx = readFileSync(join(root, 'docs', 'issues', 'index.md'), 'utf-8');
-    expect(idx).not.toContain('[my-feature](my-feature.md)');
-    // An unrelated row is untouched.
-    expect(idx).toContain('[other](other.md)');
+    const issue = read(root, 'docs/issues/greet.md');
+    expect(issue).toContain('status: partially-fixed');
+    expect(issue).toContain('Remaining: Say goodbye.');
+    expect(read(root, `docs/iterations/${DIR}/index.md`)).toContain('## Not delivered\n\n- **Say goodbye**: no goodbye');
+    expect(read(root, 'docs/log.md')).toContain('partially delivered; 1 module blocked');
   });
 
-  it('is a no-op when the goal carries no provenance annotation', () => {
-    const root = makeWorktree();
-    writeFileSync(join(root, 'docs', 'issues', 'keepme.md'), '# keep\n', 'utf-8');
-    deleteProvenanceIssue(root, makeGoal()); // no annotation in spec
-    expect(existsSync(join(root, 'docs', 'issues', 'keepme.md'))).toBe(true);
+  it.each([null, 'ghost'])('moves no issue when the source is %j', (sourceIssue) => {
+    const root = worktree();
+    recordDelivery(root, delivery({ sourceIssue }));
+    expect(existsSync(join(root, 'docs/issues/greet.md'))).toBe(true);
+    expect(read(root, 'docs/log.md')).not.toContain('issue `');
   });
 
-  it('is a no-op when the annotated issue file is already gone', () => {
-    const root = makeWorktree();
-    const goal = makeGoal({ spec: { provenance: '// from docs/issues/ghost.md' } });
-    expect(() => deleteProvenanceIssue(root, goal)).not.toThrow();
+  it('keeps the first record when the same intent is delivered twice in an hour', () => {
+    const root = worktree();
+    recordDelivery(root, delivery());
+    const log = read(root, 'docs/log.md');
+    recordDelivery(root, delivery({ intentId: 'again' }));
+    expect(read(root, `docs/iterations/${DIR}/index.md`)).toContain('issue-greet-1');
+    expect(read(root, 'docs/log.md')).toBe(log);
+  });
+
+  it('adds nothing to a repo that keeps no iteration records', () => {
+    const root = worktree({ 'README.md': '# Product\n' });
+    recordDelivery(root, delivery());
+    expect(readdirSync(root)).toEqual(['README.md']);
+  });
+
+  it('still moves the source issue of a repo that keeps only a backlog', () => {
+    const { 'docs/issues/index.md': index, 'docs/issues/greet.md': issue } = FILES;
+    const root = worktree({ 'docs/issues/index.md': index!, 'docs/issues/greet.md': issue! });
+    recordDelivery(root, delivery());
+    expect(readdirSync(join(root, 'docs'))).toEqual(['issues']);
+    expect(readdirSync(join(root, 'docs/issues'))).toEqual(['index.md']);
   });
 });

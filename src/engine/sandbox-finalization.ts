@@ -1,11 +1,18 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Report } from '../contract/report.js';
+import { projectRunEvidence } from '../eventlog/run-evidence.js';
+import { sourceIssueOf } from '../library/issue-provenance.js';
+import type { SandboxAssembly } from './assembly.js';
 import {
   deriveCollectCommitMessage,
   type ContributingGoal,
 } from './collect-commit-message.js';
-import { createIterationRecord, deleteProvenanceIssue } from './iteration-tools.js';
+import type { AdrRef } from './iteration-record.js';
+import { recordDelivery } from './iteration-tools.js';
 import { decidePartialDelivery, renderBlockedModules } from './partial-delivery.js';
 import {
   collectTree,
@@ -20,8 +27,10 @@ export async function finalizeSandboxedRun(params: {
   worktree: TreeWorktree;
   store: EventStore;
   now: () => number;
+  /** Push the tree's branch again, when the run has a PR boundary. */
+  pushBranch?: SandboxAssembly['pushBranch'];
 }): Promise<void> {
-  const { report, worktree, store, goal, now } = params;
+  const { report, worktree, store, goal, now, pushBranch } = params;
   if (report === undefined) {
     await preserveTree(worktree, store, preservationReason(report));
     return;
@@ -44,7 +53,7 @@ export async function finalizeSandboxedRun(params: {
     }
   }
 
-  await collectGreenSubtree({ goal, report, worktree, store, now });
+  await collectGreenSubtree({ goal, report, worktree, store, now, pushBranch });
 }
 
 /**
@@ -59,6 +68,7 @@ async function collectGreenSubtree(params: {
   worktree: TreeWorktree;
   store: EventStore;
   now: () => number;
+  pushBranch: SandboxAssembly['pushBranch'];
 }): Promise<void> {
   const partial = params.report.partialDelivery;
   const isPartial = params.report.blockers.length > 0 && partial !== undefined;
@@ -72,8 +82,10 @@ async function collectGreenSubtree(params: {
     });
   }
 
-  integrateDeliveredIntent(params.goal, params.worktree.root, params.now);
+  // Before the delivery's own records are written, so what is reported as touched
+  // is what the tree's goals changed.
   await recordFilesTouched(params);
+  await recordDeliveredIntent(params);
   const contributing = await gatherContributingGoals(params.store, params.goal.id);
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);
   const finalMessage = isPartial
@@ -82,7 +94,28 @@ async function collectGreenSubtree(params: {
         body: `${commitMessage.body}\n\n${renderBlockedModules(params.report)}`,
       }
     : commitMessage;
-  await collectTree(params.worktree, params.store, finalMessage);
+  await collectTree(params.worktree, params.store, finalMessage, () => updatePushedBranch(params));
+}
+
+/**
+ * Bring a branch the run already pushed up to date with the collect commit. The
+ * PR is opened by a goal inside the tree, before the delivery is recorded, so
+ * without this the record and the source issue's change would stay on this host.
+ * The work itself is already on the remote: a failure here is a warning.
+ */
+async function updatePushedBranch(params: {
+  goal: Goal;
+  worktree: TreeWorktree;
+  store: EventStore;
+  pushBranch: SandboxAssembly['pushBranch'];
+}): Promise<void> {
+  if (params.pushBranch === undefined) return;
+  const pushes = await params.store.list({ type: 'branch-pushed' });
+  if (!pushes.some((e) => e.type === 'branch-pushed' && e.treeId === params.worktree.treeId)) return;
+  const pushed = await params.pushBranch(params.goal).catch((err: unknown) => ({ ok: false, output: String(err) }));
+  if (!pushed.ok) {
+    console.warn(`[corellia] the delivery record for ${params.goal.id} did not reach the pushed branch: ${pushed.output}`);
+  }
 }
 
 /**
@@ -153,19 +186,38 @@ function preservationReason(report: Report | undefined): string {
     : `tree blocked: ${report.blockers[0] ?? 'unknown'}`;
 }
 
-function integrateDeliveredIntent(
-  goal: Goal,
-  worktreeRoot: string,
-  now: () => number,
-): void {
+/** Write the delivery's own records into the worktree (ADR-034). A failure never sinks finished work. */
+async function recordDeliveredIntent(params: {
+  goal: Goal;
+  report: Report;
+  worktree: TreeWorktree;
+  store: EventStore;
+  now: () => number;
+}): Promise<void> {
+  const { goal, report, worktree } = params;
   if (goal.type !== 'deliver-intent') return;
 
   try {
-    createIterationRecord(worktreeRoot, goal, now);
-    deleteProvenanceIssue(worktreeRoot, goal);
+    recordDelivery(worktree.root, {
+      title: goal.title,
+      intentId: goal.id,
+      at: params.now(),
+      sourceIssue: sourceIssueOf(goal.spec),
+      evidence: projectRunEvidence(await params.store.list(), goal.id),
+      adrs: touchedAdrs(worktree),
+      undelivered: report.blockers.length > 0 ? (report.partialDelivery?.blockedModules ?? []) : [],
+    });
   } catch (err) {
     console.warn(
-      `[corellia] deliver-intent lifecycle integration (ADR-034) failed post-success for ${goal.id}: ${err instanceof Error ? err.message : String(err)}`,
+      `[corellia] could not record the delivery of ${goal.id}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+/** The ADR files the tree added or changed, still present in the worktree. */
+function touchedAdrs(worktree: TreeWorktree): AdrRef[] {
+  return treeFilesTouchedVsScope(worktree.root, worktree.baseSha, []).flatMap(({ path }) => {
+    const match = /^docs\/adrs\/((ADR-\d+)-[^/]+\.md)$/.exec(path);
+    return match && existsSync(join(worktree.root, path)) ? [{ id: match[2]!, file: match[1]! }] : [];
+  });
 }
