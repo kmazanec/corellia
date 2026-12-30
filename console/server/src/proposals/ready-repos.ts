@@ -13,7 +13,7 @@ import { corelliaOrgs, corelliaRepos } from '../db/schema.js';
 import type { RepoRef, RepoSettings } from '../factory.js';
 import { parseRepoSlug } from '../identity/repo-slug.js';
 
-export interface ReadyRepo extends RepoRef, Pick<RepoSettings, 'defaultBranch' | 'ceilingUsd' | 'declaredScripts' | 'declaredCaptures'> {
+export interface ReadyRepo extends RepoRef, Pick<RepoSettings, 'defaultBranch' | 'ceilingUsd' | 'declaredScripts' | 'declaredCaptures' | 'followPullRequests'> {
   repoId: string;
   orgId: string;
   installationId: number;
@@ -48,6 +48,7 @@ async function select(db: Db, where?: SQL): Promise<ReadyRepo[]> {
       ceilingUsd: corelliaRepos.ceilingUsd,
       declaredScripts: corelliaRepos.declaredScripts,
       declaredCaptures: corelliaRepos.declaredCaptures,
+      followPullRequests: corelliaRepos.followPullRequests,
     })
     .from(corelliaRepos)
     .innerJoin(corelliaOrgs, eq(corelliaOrgs.id, corelliaRepos.orgId))

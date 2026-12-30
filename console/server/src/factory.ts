@@ -76,6 +76,8 @@ export {
   type Triage,
   type TriagePolicy,
 } from '../../../src/triage/triage.js';
+export { FACTORY_COMMENT_MARKER, isFactoryComment } from '../../../src/pull-requests/comment-marker.js';
+export { maskSecretValues } from '../../../src/library/secret-values.js';
 export type { ItemOutcome, PrConclusion, PrStanding, PullRequestRef, ReviewItem, RevisePrSpec } from '../../../src/contract/pull-request.js';
 export {
   conclude,
@@ -96,6 +98,8 @@ export {
   type Revert,
   type RevisionTerms,
 } from '../../../src/pull-requests/index.js';
+export { DEFAULT_SPEND_CEILING_USD } from '../../../src/engine/tree-spend.js';
+export { digestOf } from '../../../src/triage/candidate.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema } from '../../../src/substrate/job-schema.js';

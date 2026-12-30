@@ -79,7 +79,7 @@ if (identity) keepCurrentWithGitHub(identity);
 const stopStanding = standing ? keepProposalsCurrent(standing) : undefined;
 if (identity?.billing) keepBillingCurrent(identity);
 
-const server = new Hono().route('/', createApp({ model, token, identity, proposals: standing?.proposals, signals: standing?.github, ...(queue ? { queue } : {}) }));
+const server = new Hono().route('/', createApp({ model, token, identity, proposals: standing?.proposals, signals: standing?.github, pullRequests: standing?.pullRequests, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 if (existsSync(webDist)) {
   server.use('/*', serveStatic({ root: webDist }));

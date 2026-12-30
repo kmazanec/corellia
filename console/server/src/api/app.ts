@@ -15,6 +15,7 @@ import type { JobQueue } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import type { PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import type { ReadModel } from '../read-model/read-model.js';
+import type { PullRequestFollower } from '../pull-requests/pull-request-follower.js';
 import type { GitHubSignals } from '../signals/github-signals.js';
 import { artifactsRoutes } from './artifacts-routes.js';
 import { authenticate, identifier, type ApiEnv } from './auth.js';
@@ -49,9 +50,11 @@ export interface AppDeps extends StreamOptions {
   proposals?: PgProposalQueue | undefined;
   /** What webhooks about merges, CI, and issues lead to; absent without identity. */
   signals?: GitHubSignals | undefined;
+  /** What webhooks about the factory's pull requests lead to; absent without identity. */
+  pullRequests?: PullRequestFollower | undefined;
 }
 
-export function createApp({ model, token, queue, identity, proposals, signals, now = Date.now, ...stream }: AppDeps) {
+export function createApp({ model, token, queue, identity, proposals, signals, pullRequests, now = Date.now, ...stream }: AppDeps) {
   const identify = identifier({ token, identity });
   const api = new OpenAPIHono<ApiEnv>();
   api.onError(onUnexpected);
@@ -72,7 +75,7 @@ export function createApp({ model, token, queue, identity, proposals, signals, n
     .route('/', meRoutes(identify, identity))
     .route('/', signInRoutes(identity))
     .route('/', setupCallbackRoutes(identity))
-    .route('/', githubRoutes(identify, identity, signals))
+    .route('/', githubRoutes(identify, identity, signals, pullRequests))
     .route('/', billingWebhookRoutes(identity))
     .use('*', authenticate(identify, identity))
     .use('*', limitBody)

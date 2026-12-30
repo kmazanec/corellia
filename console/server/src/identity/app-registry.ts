@@ -82,6 +82,13 @@ export class AppRegistry {
     return this.#app;
   }
 
+  /** The App to act as. Throws while there is none. */
+  async required(): Promise<GitHubApp> {
+    const app = await this.current();
+    if (app === null) throw new Error('no GitHub App is configured');
+    return app;
+  }
+
   /** Store a newly created App. False when this deployment already has one, which is kept. */
   async adopt(app: NewGitHubApp): Promise<boolean> {
     if ((await this.current()) !== null) return false;

@@ -34,7 +34,6 @@ import {
   withdrawalEvents,
   type Candidate,
   type CommissionEdits,
-  type CommissionInput,
   type FactoryEvent,
   type JobRecord,
   type Proposal,
@@ -44,7 +43,7 @@ import {
   type Triage,
   type TriagePolicy,
 } from '../factory.js';
-import { underRepoTerms, type JobTerms } from '../settings/job-terms.js';
+import { underRepoTerms, withinCeiling, type JobTerms } from '../settings/job-terms.js';
 import { unfundable } from '../settings/spend-caps.js';
 import { readyRepo, readyRepoById, type ReadyRepo } from './ready-repos.js';
 
@@ -203,7 +202,7 @@ export class PgProposalQueue {
     const { repo, repoId, terms } = workable;
     const approved = approvedCommission(record, edits);
     if (!approved.ok) return approved;
-    const commission = edits.spendCeilingUsd === undefined ? withinCeiling(approved.commission, terms) : approved.commission;
+    const commission = edits.spendCeilingUsd === undefined && terms !== null ? withinCeiling(approved.commission, terms) : approved.commission;
     const job = terms === null ? { input: commission } : underRepoTerms(commission, repo, terms);
     if ('problem' in job) return { ok: false, error: 'invalid', message: job.problem };
     const { user, seesSpend } = who;
@@ -237,13 +236,6 @@ export class PgProposalQueue {
       client.release();
     }
   }
-}
-
-/** The factory prices its proposals without knowing the repo, so its figure gives way to the repo's ceiling. */
-function withinCeiling(commission: CommissionInput, terms: JobTerms | null): CommissionInput {
-  const ceilingUsd = terms?.ceilingUsd ?? null;
-  if (ceilingUsd === null) return commission;
-  return { ...commission, spendCeilingUsd: Math.min(commission.spendCeilingUsd ?? ceilingUsd, ceilingUsd) };
 }
 
 /** The proposal as the log now shows it. */

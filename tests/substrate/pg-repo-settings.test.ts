@@ -35,6 +35,7 @@ describe.skipIf(!DB_URL)('readRepoSettings', () => {
       ceilingUsd: null,
       declaredScripts: {},
       declaredCaptures: {},
+      followPullRequests: true,
       lastError: null,
       removals: 0,
     });

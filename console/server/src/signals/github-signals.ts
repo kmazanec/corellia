@@ -12,6 +12,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { CI_KEY, failingCiProposal, issueKey, issueProposal, repoFields } from '../factory.js';
 import type { PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import { readyRepo, readyRepos, type ReadyRepo } from '../proposals/ready-repos.js';
+import type { PullRequestFollower } from '../pull-requests/pull-request-follower.js';
 import type { BranchHead, GitHubReader, OpenIssue } from './github-reader.js';
 import { MergeChannel } from './merge-channel.js';
 
@@ -40,7 +41,14 @@ export class GitHubSignals {
   /** Repos already reported as not letting the App read issues. */
   readonly #unreadable = new Set<string>();
 
-  constructor(deps: { db: NodePgDatabase; github: GitHubReader; proposals: PgProposalQueue; issueLabel?: string; log?: (line: string) => void }) {
+  constructor(deps: {
+    db: NodePgDatabase;
+    github: GitHubReader;
+    proposals: PgProposalQueue;
+    pullRequests: Pick<PullRequestFollower, 'landed'>;
+    issueLabel?: string;
+    log?: (line: string) => void;
+  }) {
     this.#db = deps.db;
     this.#github = deps.github;
     this.#proposals = deps.proposals;

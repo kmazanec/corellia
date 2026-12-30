@@ -28,6 +28,8 @@ export interface RepoSettings {
   ceilingUsd: number | null;
   declaredScripts: DeclaredScripts;
   declaredCaptures: DeclaredCaptures;
+  /** Whether the factory sees the pull requests it opens here through review (ADR-066). */
+  followPullRequests: boolean;
   /** Why the repo is not `ready`, when something went wrong. */
   lastError: string | null;
   /** How many times the repo was removed before it was registered again (`pg-repo-removal.ts`). */
@@ -43,6 +45,7 @@ interface Row {
   ceiling_usd: number | null;
   declared_scripts: DeclaredScripts;
   declared_captures: DeclaredCaptures;
+  follow_pull_requests: boolean;
   last_error: string | null;
   removals: number;
 }
@@ -56,7 +59,7 @@ export async function registeredSlugs(c: pg.Pool | pg.ClientBase): Promise<strin
 /** The repo's settings, or null when it is not in the registry. GitHub ignores case in names, so this does too. */
 export async function readRepoSettings(c: pg.Pool | pg.ClientBase, repo: string): Promise<RepoSettings | null> {
   const { rows } = await c.query<Row>(
-    `SELECT r.slug, r.org_id, r.status, r.github_id, r.default_branch, r.ceiling_usd, r.declared_scripts, r.declared_captures, r.last_error,
+    `SELECT r.slug, r.org_id, r.status, r.github_id, r.default_branch, r.ceiling_usd, r.declared_scripts, r.declared_captures, r.follow_pull_requests, r.last_error,
             COALESCE(gone.removals, 0) AS removals
      FROM corellia_repos r LEFT JOIN corellia_repo_removals gone ON gone.github_id = r.github_id
      WHERE lower(r.slug) = lower($1)`,
@@ -73,6 +76,7 @@ export async function readRepoSettings(c: pg.Pool | pg.ClientBase, repo: string)
     ceilingUsd: row.ceiling_usd,
     declaredScripts: row.declared_scripts,
     declaredCaptures: row.declared_captures,
+    followPullRequests: row.follow_pull_requests,
     lastError: row.last_error,
     removals: row.removals,
   };

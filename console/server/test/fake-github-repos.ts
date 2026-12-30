@@ -9,8 +9,10 @@ export interface FakeFile {
 }
 interface Commit {
   sha: string;
+  commit: { message: string };
+  author: { login: string } | null;
   files: FakeFile[];
-  checks: { name: string; status: string; conclusion: string | null }[];
+  checks: { id: number; name: string; status: string; conclusion: string | null; started_at: string; completed_at: string | null }[];
 }
 interface Issue {
   number: number;
@@ -26,9 +28,16 @@ interface Issue {
 export interface RepoAnswer {
   repo: string;
   /** The App permission the call needs. */
-  needs: 'metadata' | 'contents' | 'checks' | 'issues';
+  needs: 'metadata' | 'contents' | 'checks' | 'issues' | 'pull_requests' | 'statuses' | 'actions';
   body: unknown;
   status: number;
+  /** The body is a whole list, of which the caller gets the page it asked for, inside `member` when there is one. */
+  paged?: true;
+  member?: string;
+  /** Where a redirect leads. */
+  location?: string;
+  /** What the call changes, for a token that may write. Its result is the body. */
+  write?: () => unknown;
 }
 
 class Repo {
@@ -53,18 +62,27 @@ export class FakeRepos {
 
   /** Land one commit on the default branch that edits `files`. Returns its sha. */
   merge(slug: string, ...files: (string | FakeFile)[]): string {
+    return this.land(slug, `Edit ${files.length} files`, files);
+  }
+
+  /** Land one commit by `author` on the default branch, saying `message`. Returns its sha. */
+  land(slug: string, message: string, files: (string | FakeFile)[], author: string | null = null): string {
     const { commits } = this.repo(slug);
     const sha = createHash('sha1').update(`${slug}:${commits.length}`).digest('hex');
-    commits.push({ sha, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
+    commits.push({ sha, commit: { message }, author: author === null ? null : { login: author }, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
     return sha;
   }
 
   /** Report checks on the head commit: a conclusion for each name, or null while it still runs. */
   check(slug: string, results: Record<string, 'success' | 'failure' | 'timed_out' | 'skipped' | null>): void {
-    this.repo(slug).commits.at(-1)!.checks = Object.entries(results).map(([name, conclusion]) => ({
+    const at = '2026-12-30T00:00:00Z';
+    this.repo(slug).commits.at(-1)!.checks = Object.entries(results).map(([name, conclusion], i) => ({
+      id: i + 1,
       name,
       conclusion,
       status: conclusion === null ? 'in_progress' : 'completed',
+      started_at: at,
+      completed_at: conclusion === null ? null : at,
     }));
   }
 
@@ -86,10 +104,12 @@ export class FakeRepos {
 
     if (path === '') return found('metadata', { full_name: slug, default_branch: repo.defaultBranch });
     if (path === `/commits/${encodeURIComponent(`heads/${repo.defaultBranch}`)}`) return found('contents', repo.commits.find((c) => c.sha === repo.movedBackTo) ?? repo.commits.at(-1));
-    const checks = /^\/commits\/([0-9a-f]+)\/check-runs$/.exec(path);
-    if (checks) {
-      const runs = repo.commits.find((c) => c.sha === checks[1])?.checks;
-      return found('checks', runs && { total_count: runs.length, check_runs: runs });
+    const reported = /^\/commits\/([^/]+)\/(check-runs|status)$/.exec(path);
+    if (reported) {
+      const onHead = reported[1] === encodeURIComponent(`heads/${repo.defaultBranch}`);
+      const commit = onHead ? repo.commits.at(-1) : repo.commits.find((c) => c.sha === reported[1]);
+      if (reported[2] === 'status') return { ...found('statuses', commit && []), paged: true, member: 'statuses' };
+      return { ...found('checks', commit?.checks), paged: true, member: 'check_runs' };
     }
     const compared = /^\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(path);
     if (compared) return found('contents', this.#compare(repo, compared[1]!, compared[2]!));
@@ -102,8 +122,9 @@ export class FakeRepos {
   #compare({ commits }: Repo, base: string, head: string) {
     const [from, to] = [base, head].map((sha) => commits.findIndex((c) => c.sha === sha));
     if (from === -1 || to === -1) return undefined;
-    if (to! <= from!) return { status: to === from ? 'identical' : 'behind', files: [] };
-    return { status: 'ahead', files: commits.slice(from! + 1, to! + 1).flatMap((c) => c.files).slice(0, 300) };
+    if (to! <= from!) return { status: to === from ? 'identical' : 'behind', files: [], commits: [] };
+    const landed = commits.slice(from! + 1, to! + 1);
+    return { status: 'ahead', files: landed.flatMap((c) => c.files).slice(0, 300), commits: landed.slice(0, 250).map(({ sha, commit, author }) => ({ sha, commit, author })) };
   }
 
   #list(slug: string, { issues }: Repo, query: URLSearchParams) {

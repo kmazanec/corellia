@@ -10,6 +10,7 @@ import { bodyLimit } from 'hono/body-limit';
 
 import type { Identity } from '../identity/identity.js';
 import { isSignedBy, type Delivery } from '../identity/webhooks.js';
+import type { PullRequestDelivery, PullRequestFollower } from '../pull-requests/pull-request-follower.js';
 import type { GitHubSignals, SignalDelivery } from '../signals/github-signals.js';
 import type { Identify } from './auth.js';
 import { SIGN_IN_PATH } from './me-routes.js';
@@ -44,7 +45,7 @@ const installed = createRoute({
   responses: { 302: { description: 'To the console, through sign-in when there is no session' } },
 });
 
-export function githubRoutes(identify: Identify, identity: Identity | undefined, signals?: GitHubSignals) {
+export function githubRoutes(identify: Identify, identity: Identity | undefined, signals?: GitHubSignals, pullRequests?: PullRequestFollower) {
   const router = apiRouter();
   router.use('/github/webhook', bodyLimit({ maxSize: WEBHOOK_MAX_BYTES, onError: (c) => c.json({ error: 'too large' }, 413) }));
   return router
@@ -58,6 +59,7 @@ export function githubRoutes(identify: Identify, identity: Identity | undefined,
       try {
         const event = c.req.header('x-github-event') ?? '';
         await identity.webhooks.handle(event, delivery);
+        await pullRequests?.handle(event, delivery);
         await signals?.handle(event, delivery);
       } catch (err) {
         // Cached access is already expired and the poll will look again; only the re-read failed. Saying so lets the delivery be sent again.
@@ -74,7 +76,7 @@ export function githubRoutes(identify: Identify, identity: Identity | undefined,
     });
 }
 
-function parseDelivery(body: Uint8Array): (Delivery & SignalDelivery) | null {
+function parseDelivery(body: Uint8Array): (Delivery & SignalDelivery & PullRequestDelivery) | null {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : null;
