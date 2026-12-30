@@ -32,6 +32,7 @@ import {
 } from '../library/script-runner.js';
 import type { GitTokenSource } from './git-token.js';
 import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
+import { createBaseScriptRunner } from './base-checkout.js';
 import { scrubEnv } from './scrub-env.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
 import { openExternalWorld, type ExternalConfig, type ExternalWorld } from './external/world.js';
@@ -380,6 +381,14 @@ export async function openSandboxAssembly(
     ],
   });
 
+  const runScriptAtBase = createBaseScriptRunner({
+    worktree,
+    declaredScripts: config.declaredScripts,
+    logged: (runner) => loggingScriptRunner(store, runner, rootGoalId, now),
+    timeLimitMs: CHECK_SCRIPT_TIME_LIMIT_MS,
+    now,
+  });
+
   const checkContextFor = (goalId: string): CheckContext => {
     const perGoalRunner = loggingScriptRunner(store, baseRunner, goalId, now);
     const captures = config.declaredCaptures;
@@ -394,6 +403,7 @@ export async function openSandboxAssembly(
       // whose suite takes minutes (observed: live-tail commission run, 2026-07-01).
       runScript: (name: string): Promise<ScriptResult> =>
         perGoalRunner.run(name, undefined, CHECK_SCRIPT_TIME_LIMIT_MS),
+      runScriptAtBase,
       declaredScriptNames: Object.keys(config.declaredScripts),
       commissionText: async () => {
         const root = await rootGoal(store, rootGoalId);

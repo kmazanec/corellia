@@ -64,8 +64,13 @@ export function boundByEnvelope(job: JobRecord, facts: ClaimFacts): JobRecord {
 /** What an answered job is resumed with, or null for a job that is not coming back from a park. */
 export function resumeOf(job: JobRecord): JobResume | null {
   if (job.brief === null || job.answer === null) return null;
-  const parkedOn = job.affinityWorkerId;
-  return { question: job.brief.question, answer: job.answer, ...(parkedOn !== null ? { parkedOn } : {}) };
+  const { answeredBy: by, affinityWorkerId: parkedOn } = job;
+  return {
+    question: job.brief.question,
+    answer: job.answer,
+    ...(by !== null ? { by } : {}),
+    ...(parkedOn !== null ? { parkedOn } : {}),
+  };
 }
 
 /** Why `origin` may not mint improvement work for the factory's repo, or null when it may. */

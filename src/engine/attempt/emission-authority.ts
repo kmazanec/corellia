@@ -3,8 +3,8 @@ import type { Goal } from '../../contract/goal.js';
 import type { Artifact, Report } from '../../contract/report.js';
 import type { RiskClass, SensitivityFact } from '../../contract/risk.js';
 import type { DecisionBrief } from '../../contract/decision.js';
-import { classifyRisk } from '../../library/risk.js';
-import { runAuthorityGate } from '../authority-gate.js';
+import { classifyRisk, highRiskPaths } from '../../library/risk.js';
+import { runAuthorityGate, type GateAuthority } from '../authority-gate.js';
 
 export async function checkEmissionAuthority(params: {
   goal: Goal;
@@ -13,7 +13,7 @@ export async function checkEmissionAuthority(params: {
   sensitivity: readonly SensitivityFact[];
   store: EventStore;
   now: () => number;
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: ((brief: DecisionBrief) => Promise<'deny' | 'park' | 'bounce' | 'answered'>) | undefined;
 }): Promise<Report | null> {
   if (params.artifact.kind !== 'files' || !params.artifact.files || params.artifact.files.length === 0) {
@@ -33,7 +33,7 @@ export async function checkEmissionAuthority(params: {
     shouldGate: emitRisk === 'high' && params.entryRisk !== 'high',
     goal: params.goal,
     risk: emitRisk,
-    typeGated: false,
+    wanted: { paths: highRiskPaths(artifactPaths, params.sensitivity), goalTypes: [] },
     store: params.store,
     now: params.now,
     onGate: params.onGate,

@@ -19,6 +19,7 @@ import type { ClaimedJob, JobOutcome, JobRecord, JobResume, WorkerLink } from '.
 import { isOutage } from '../credentials/outage.js';
 import { credentialFault, CredentialRefusal } from '../credentials/refusal.js';
 import type { Listener } from '../listener/listener.js';
+import { closeUnanswered } from '../listener/questions.js';
 import type { EventContext } from '../substrate/pg-event-store.js';
 import { WorkspaceOutage, WorkspaceRefusal } from '../workspace/failures.js';
 import { lostParkedWork } from './parked-work.js';
@@ -213,7 +214,7 @@ export class WorkerLoop {
       this.#repoRoot = run.repoRoot;
       const { listener } = run;
       const report = resume
-        ? await listener.resume(job.input, this.#questionFor(claimed, resume, run.repoRoot), resume.answer)
+        ? await listener.resume(job.input, this.#questionFor(claimed, resume, run.repoRoot), resume.answer, resume.by)
         : await listener.commission(job.input);
       const parked = listener.handOffParked(job.id);
       if (parked) {
@@ -274,17 +275,17 @@ export class WorkerLoop {
     return `${resume.question}\n(${lost})`;
   }
 
-  /** Bounce parks nobody answered in time, recording each in the log as the listener's own sweep does. */
+  /** Close parks nobody answered in time. The queue has blocked each job; the log says what became of its question. */
   async #sweep(): Promise<void> {
     const now = this.#o.now();
     for (const job of await this.#o.link.sweepExpiredParks(now)) {
       this.#o.stamp?.setContext({ jobId: job.id, workerId: this.#o.id });
       try {
-        await this.#recordBounce(job.id, job.brief?.question ?? '');
+        await closeUnanswered(this.#o.store, job.id, now);
       } finally {
         this.#o.stamp?.setContext(null);
       }
-      this.#o.log(`${job.id} bounced: brief unanswered past its deadline`);
+      this.#o.log(`${job.id} blocked: brief unanswered past its deadline`);
     }
   }
 

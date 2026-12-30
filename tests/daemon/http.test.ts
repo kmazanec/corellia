@@ -10,7 +10,7 @@
  *   - 404 on unknown routes
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import type { FactoryEvent, EventStore } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
@@ -409,6 +409,26 @@ describe('FrontDoorServer POST /intents', () => {
     expect((body as { error: string }).error).toContain('declaredCaptures');
   });
 
+  it('returns 422 when optionalChecks names a check nobody declared, so a typo cannot leave one binding', async () => {
+    const { status, body } = await doRequest({
+      port,
+      method: 'POST',
+      path: '/intents',
+      token: TOKEN,
+      body: {
+        id: 'bad-optional',
+        title: 'Bad optional check',
+        spec: {},
+        scope: ['src/'],
+        budget: { attempts: 2, tokens: 5_000, toolCalls: 10, wallClockMs: 60_000 },
+        declaredScripts: { generate: 'npm-script:generate' },
+        optionalChecks: ['genrate'],
+      },
+    });
+    expect(status).toBe(422);
+    expect((body as { error: string }).error).toContain('genrate');
+  });
+
   it('returns 422 when greenfield is not a boolean, so "false" is never read as consent', async () => {
     const { status, body } = await doRequest({
       port,
@@ -490,9 +510,11 @@ describe('FrontDoorServer POST /intents', () => {
 describe('FrontDoorServer POST /intents/:id/answer', () => {
   let server: FrontDoorServer;
   let port: number;
+  let listener: Listener;
+  let store: MemStore;
 
   beforeEach(async () => {
-    const store = new MemStore();
+    store = new MemStore();
     const engine = new ScriptedEngine(store, [
       {
         goalId: 'parked-1',
@@ -513,10 +535,8 @@ describe('FrontDoorServer POST /intents/:id/answer', () => {
           },
         ],
       },
-      // Second run (resume) succeeds immediately
-      { goalId: 'parked-1', report: successReport() },
     ]);
-    const listener = new Listener({
+    listener = new Listener({
       engine: engine as unknown as Parameters<typeof Listener>[0]['engine'],
       store,
     });
@@ -549,6 +569,26 @@ describe('FrontDoorServer POST /intents/:id/answer', () => {
       body: { notAnswer: 'oops' },
     });
     expect(status).toBe(422);
+  });
+
+  it('records who answered when the caller says, and refuses a name that is not one', async () => {
+    await listener.commission({
+      id: 'parked-1',
+      title: 'Parked',
+      spec: {},
+      scope: ['src/'],
+      budget: { attempts: 2, tokens: 5_000, toolCalls: 10, wallClockMs: 60_000 },
+    });
+    const answer = (body: unknown) =>
+      doRequest({ port, method: 'POST', path: '/intents/parked-1/answer', token: TOKEN, body });
+
+    expect((await answer({ answer: 'option A', by: 7 })).status).toBe(422);
+    expect(await store.list({ type: 'resumed' })).toEqual([]);
+
+    expect((await answer({ answer: 'option A', by: 'sam' })).status).toBe(202);
+    await vi.waitFor(async () =>
+      expect(await store.list({ type: 'resumed' })).toMatchObject([{ goalId: 'parked-1', answer: 'option A', by: 'sam' }]),
+    );
   });
 });
 

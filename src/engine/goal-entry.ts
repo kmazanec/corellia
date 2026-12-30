@@ -4,8 +4,8 @@ import type { Goal, Tier } from '../contract/goal.js';
 import type { GoalTypeDef, Registry } from '../contract/goal-type.js';
 import type { Report } from '../contract/report.js';
 import type { RiskClass, SensitivityFact } from '../contract/risk.js';
-import { classifyRisk } from '../library/risk.js';
-import { runAuthorityGate } from './authority-gate.js';
+import { classifyRisk, highRiskPaths } from '../library/risk.js';
+import { runAuthorityGate, type GateAuthority } from './authority-gate.js';
 import { blockedReport, unknownTypeBrief } from './reports.js';
 
 export type GoalEntryResult =
@@ -26,7 +26,7 @@ export async function enterGoal(params: {
   store: EventStore;
   now: () => number;
   sensitivity: readonly SensitivityFact[];
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: ((brief: DecisionBrief) => Promise<'deny' | 'park' | 'bounce' | 'answered'>) | undefined;
   hasReachedCeiling: () => boolean;
 }): Promise<GoalEntryResult> {
@@ -73,7 +73,10 @@ export async function enterGoal(params: {
     shouldGate: typeDef.gated === true || entryRisk === 'high',
     goal: params.goal,
     risk: entryRisk,
-    typeGated: typeDef.gated === true,
+    wanted: {
+      paths: highRiskPaths(params.goal.scope, params.sensitivity),
+      goalTypes: typeDef.gated === true ? [params.goal.type] : [],
+    },
     store: params.store,
     now: params.now,
     onGate: params.onGate,

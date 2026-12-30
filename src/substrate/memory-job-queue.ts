@@ -103,6 +103,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       attempts: 0,
       brief: null,
       answer: null,
+      answeredBy: null,
       detail: null,
       kind: opts.kind ?? 'product',
       orgId: opts.orgId ?? null,
@@ -113,11 +114,11 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     return job;
   }
 
-  async answer(jobId: string, answer: string): Promise<JobCommandResult> {
+  async answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult> {
     const job = this.#jobs.get(jobId);
     if (!job) return { ok: false, error: 'not-found', message: `no job ${jobId}` };
     if (job.state !== 'parked') return { ok: false, error: 'conflict', message: `job ${jobId} is ${job.state}, not parked` };
-    this.#update(job, { state: 'queued', answer });
+    this.#update(job, { state: 'queued', answer, answeredBy: by ?? null });
     return { ok: true, job: structuredClone(job) };
   }
 
@@ -181,6 +182,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
         attempts: job.attempts + 1,
         brief: null,
         answer: null,
+        answeredBy: null,
         detail: null,
       });
       const worker = this.#workers.get(workerId);
@@ -277,8 +279,8 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     const resume = this.#resumes.get(jobId);
     this.#resumes.delete(jobId);
     if (!resume) return {};
-    const { question, answer, parkedOn } = resume;
-    return { brief: { question, options: [], deadline: 0 }, answer, affinityWorkerId: parkedOn ?? null };
+    const { question, answer, by, parkedOn } = resume;
+    return { brief: { question, options: [], deadline: 0 }, answer, answeredBy: by ?? null, affinityWorkerId: parkedOn ?? null };
   }
 
   /** Put jobs whose worker went silent back in the queue, or fail them once they are out of claims. */

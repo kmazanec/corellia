@@ -48,7 +48,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [comprehension-region-wallclock-exhaustion](comprehension-region-wallclock-exhaustion.md) | bug | fixed-pending-live-proof | engine, comprehend, wall-clock, recursion, partial-delivery, deliver-intent |
 | [decision-brief-notification-sink](decision-brief-notification-sink.md) | future-work | fixed-pending-live-proof | eventlog, daemon, observability, human-gate, notification |
 | [dive-anchor-hallucination-blocks-region](dive-anchor-hallucination-blocks-region.md) | bug | fixed-pending-live-proof | engine, comprehend, knowledge, dive-anchor, verify-on-read, region-facts, deliver-intent, model-quality |
-| [escalations-deny-themselves](escalations-deny-themselves.md) | bug | open | engine, listener, human-gate, decision-brief, daemon |
+| [escalations-deny-themselves](escalations-deny-themselves.md) | bug | fixed-pending-live-proof | engine, listener, human-gate, decision-brief, daemon |
 | [follow-pr-through-review](follow-pr-through-review.md) | future-work | open | listener, github, pull-request, review, autonomous-seam |
 | [github-app-identity-and-grants](github-app-identity-and-grants.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051 |
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
@@ -70,7 +70,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | Issue | Kind | Status | Tags |
 |---|---|---|---|
 | [anthropic-direct-provider](anthropic-direct-provider.md) | idea | fixed-pending-live-proof | brain, provider, anthropic, resilience, cost |
-| [baseline-red-checks](baseline-red-checks.md) | bug | open | engine, acceptance-criteria, milestone-loop, declared-scripts |
+| [baseline-red-checks](baseline-red-checks.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, declared-scripts |
 | [collect-review-manifest](collect-review-manifest.md) | idea | fixed-pending-live-proof | scope-safety, collect, review |
 | [critique-ui-capture-tool](critique-ui-capture-tool.md) | future-work | fixed-pending-live-proof | engine, broker, tool, critique-ui, capture, vision |
 | [daemon-declared-scripts](daemon-declared-scripts.md) | bug | fixed-pending-live-proof | daemon, acceptance-criteria, declared-scripts, milestone-loop, front-door |
@@ -93,7 +93,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [maintenance-schedule](maintenance-schedule.md) | future-work | open | listener, jobs, scheduler, consolidation, calibration, knowledge-refresh |
 | [milestone-loop-step-8-slice-nesting](milestone-loop-step-8-slice-nesting.md) | future-work | open | milestone-loop, engine |
 | [observability-pluggable-tracing](observability-pluggable-tracing.md) | idea | fixed-pending-live-proof | observability, eventlog, daemon, cli, tracing, langsmith, otel, dx |
-| [operator-checks-are-optional](operator-checks-are-optional.md) | bug | open | acceptance-criteria, declared-scripts, milestone-loop, commission |
+| [operator-checks-are-optional](operator-checks-are-optional.md) | bug | fixed-pending-live-proof | acceptance-criteria, declared-scripts, milestone-loop, commission |
 | [partial-delivery-on-blocked-dependency](partial-delivery-on-blocked-dependency.md) | idea | fixed-pending-live-proof | in-run-stall, engine, partial-delivery, collect |
 | [pattern-trust-promotion-unwired](pattern-trust-promotion-unwired.md) | bug | fixed-pending-live-proof | engine, flywheel, split-memo, pattern-trust, human-gate |
 | [provider-timeout-isomorphic-block](provider-timeout-isomorphic-block.md) | bug | fixed-pending-live-proof | engine, brain, retry, isomorphic-failure, timeout, robustness, step-loop |

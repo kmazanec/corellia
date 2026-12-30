@@ -32,7 +32,7 @@ import { anthropicWire } from './anthropic-wire.js';
 // Re-exported for callers/tests that consumed these from the brain before the
 // provider-wire codec seam extracted them into openai-wire.ts.
 export { readUsage, buildStepRequest };
-import type { Decision, ChildPlan, DecisionBrief } from '../contract/decision.js';
+import { PERSON_ANSWER_MS, type Decision, type ChildPlan, type DecisionBrief } from '../contract/decision.js';
 import type { Artifact, EmptyDiagnosis } from '../contract/report.js';
 import type { ToolDef, ToolCall } from '../contract/tool.js';
 import type { Verdict, Finding } from '../contract/verdict.js';
@@ -936,24 +936,22 @@ function normalizeDecisionBrief(raw: unknown): DecisionBrief {
   // reads. The remaining fields have natural defaults — the model routinely
   // omits them (same posture as normalizeChild for split children), and failing
   // the whole decide over a missing deadlineMs turns a meaningful "I am blocked
-  // because X" into an unparseable-decision block that says nothing.
+  // because X" into an unparseable-decision block that says nothing. A model has
+  // no sense of when a person is at a desk, so every question gets the same time.
   const question = stringField(raw, 'question');
   if (question.length === 0) throw new Error('block decision brief.question must be a non-empty string');
 
   const options = lenientStringArray(raw['options']);
   const links = lenientStringArray(raw['links']);
-  const deadlineMs = raw['deadlineMs'];
   const onTimeout = raw['onTimeout'];
 
   const teaching = raw['teaching'];
   return {
     question,
-    options: options.length > 0 ? options : ['deny', 'park', 'bounce'],
+    options: options.length > 0 ? options : ['deny'],
     links,
-    deadlineMs:
-      typeof deadlineMs === 'number' && Number.isFinite(deadlineMs) && deadlineMs >= 0
-        ? deadlineMs
-        : 30_000,
+    deadlineMs: PERSON_ANSWER_MS,
+    waits: true,
     onTimeout:
       onTimeout === 'deny' || onTimeout === 'park' || onTimeout === 'bounce' ? onTimeout : 'deny',
     ...(teaching === undefined ? {} : { teaching: normalizeBriefTeaching(teaching) }),

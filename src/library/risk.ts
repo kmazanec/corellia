@@ -38,6 +38,11 @@ export function classifyRisk(paths: string[], facts: SensitivityFact[]): RiskCla
   return highest;
 }
 
+/** The paths that are high risk on their own: what an authority gate asks about. */
+export function highRiskPaths(paths: readonly string[], facts: readonly SensitivityFact[]): string[] {
+  return paths.filter((path) => classifyRisk([path], [...facts]) === 'high');
+}
+
 /**
  * Match a pattern against a path by its segments and words, so a pattern never
  * matches part of a longer word: `auth` matches `src/auth/`, `auth-service/`, and

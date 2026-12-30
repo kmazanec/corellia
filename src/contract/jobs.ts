@@ -95,6 +95,8 @@ export interface JobRecord {
   brief: JobBrief | null;
   /** The operator's answer to {@link brief}, waiting to be resumed with. */
   answer: string | null;
+  /** Who gave {@link answer}, when that is known. */
+  answeredBy: string | null;
   /** A one-line reason for a terminal state other than `done`, or for what a queued job was put off by. */
   detail: string | null;
   kind: JobKind;
@@ -121,6 +123,8 @@ export interface WorkerRecord {
 export interface JobResume {
   question: string;
   answer: string;
+  /** Who answered, when that is known. */
+  by?: string;
   /** The worker the job parked on, whose disk its worktree is on. Absent when the queue does not know. */
   parkedOn?: string;
 }
@@ -237,8 +241,8 @@ export type JobCommandResult = { ok: true; job: JobRecord } | { ok: false; error
 export interface JobQueue {
   /** Queue a new job. Fails with `conflict` when the id is already taken. */
   enqueue(input: CommissionInput, repo: string, opts?: EnqueueOptions): Promise<JobCommandResult>;
-  /** Answer a parked job; it re-queues for its affinity worker. */
-  answer(jobId: string, answer: string): Promise<JobCommandResult>;
+  /** Answer a parked job, as `by` when known; it re-queues for its affinity worker. */
+  answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult>;
   /** Withdraw a job no worker has taken yet. */
   cancel(jobId: string): Promise<JobCommandResult>;
   get(jobId: string): Promise<JobRecord | null>;

@@ -5,7 +5,7 @@ export interface ModelCall {
   body: string;
 }
 
-/** Builds one file, runs `command` in its shell on the way, pushes, and opens a PR. Every request is added to `calls`. */
+/** Says when the work is done, builds one file, runs `command` in its shell on the way, pushes, and opens a PR. Every request is added to `calls`. */
 export function scriptedModel(calls: ModelCall[], command: string): typeof fetch {
   return (async (_url: unknown, init: RequestInit) => {
     const body = String(init.body);
@@ -40,11 +40,12 @@ function reply(body: string, command: string): Record<string, unknown> {
   }
   if (schema === 'decision') return { content: JSON.stringify({ kind: 'split', children: CHILDREN }) };
   if (schema === 'verdict') return { content: JSON.stringify({ pass: true, findings: [] }) };
-  return { content: 'ok' };
+  return { content: JSON.stringify({ criteria: [{ id: 'feature', claim: 'the feature exists', check: { file: 'src/feature.ts' } }] }) };
 }
 
 const CHILDREN = [
-  { localId: 'build', type: 'implement', title: 'Add the retry limit', spec: {}, dependsOn: [], scope: ['src/'], budgetShare: 0.6 },
+  { localId: 'criteria', type: 'author-acceptance-criteria', title: 'Say when it is done', spec: {}, dependsOn: [], scope: ['src/'], budgetShare: 0.2 },
+  { localId: 'build', type: 'implement', title: 'Add the retry limit', spec: {}, dependsOn: ['criteria'], scope: ['src/'], budgetShare: 0.4 },
   { localId: 'ship', type: 'open-pr', title: 'Open the PR', spec: {}, dependsOn: ['build'], scope: ['src/'], budgetShare: 0.4 },
 ];
 

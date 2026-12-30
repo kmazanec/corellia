@@ -18,7 +18,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Brain } from '../contract/brain.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
-import type { RiskClass, SensitivityFact } from '../contract/risk.js';
+import type { SensitivityFact } from '../contract/risk.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { ToolBroker } from '../contract/tool.js';
 import { lintLibrary } from '../library/constitution.js';
@@ -30,6 +30,7 @@ import {
   type SandboxAssembly,
   type SandboxConfig,
 } from './assembly.js';
+import type { GateAuthority } from './authority-gate.js';
 import {
   WORST_CASE_PRICE_PER_TOKEN,
   type TreeState,
@@ -58,9 +59,7 @@ export class Engine {
       ) => Promise<'deny' | 'park' | 'bounce' | 'answered'>)
     | undefined;
   private readonly sensitivity: SensitivityFact[];
-  private readonly onGate:
-    | ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>)
-    | undefined;
+  private readonly onGate: GateAuthority | undefined;
   private readonly patterns: PatternStore | undefined;
   private readonly broker: ToolBroker | undefined;
   private readonly sandbox: SandboxConfig | undefined;
@@ -110,11 +109,14 @@ export class Engine {
       ) => Promise<'deny' | 'park' | 'bounce' | 'answered'>)
     | undefined = undefined;
 
+  /** The grants people have given the runs in flight, from the same authority as {@link _activeOnBrief}. */
+  private _activeOnGate: GateAuthority | undefined = undefined;
+
   /**
-   * Register a per-run brief handler that overrides the constructor-level one.
-   * Called by the Listener before engine.run() and cleared after. Not part of
-   * the public API contract — callers outside the Listener should use onBrief
-   * at construction time.
+   * Register a per-run brief handler that overrides the constructor-level one,
+   * with the grants its answers have given. Called by the Listener before
+   * engine.run() and cleared after. Not part of the public API contract — callers
+   * outside the Listener should use onBrief and onGate at construction time.
    */
   _setActiveOnBrief(
     handler:
@@ -122,9 +124,15 @@ export class Engine {
           brief: import('../contract/decision.js').DecisionBrief,
         ) => Promise<'deny' | 'park' | 'bounce' | 'answered'>)
       | undefined,
+    onGate?: GateAuthority,
   ): void {
     this._activeOnBrief = handler;
+    this._activeOnGate = onGate;
   }
+
+  /** The operator's standing rule on a gated goal, else what a person has granted this run. */
+  private readonly ruleOnGate: GateAuthority = async (goal, risk, wanted) =>
+    (await this.onGate?.(goal, risk, wanted)) ?? this._activeOnGate?.(goal, risk, wanted);
 
   /** What the job being run brings; empty when the engine runs on its own brain and sandbox. */
   private job: JobBinding = {};
@@ -225,7 +233,7 @@ export class Engine {
       goldenCapture: this.goldenCapture,
       enforceToolCallBudget: this.enforceToolCallBudget,
       sensitivity: this.sensitivity,
-      onGate: this.onGate,
+      onGate: this.ruleOnGate,
       onBrief: () => this.effectiveOnBrief,
       patterns: this.patterns,
       knowledge: this.knowledge,

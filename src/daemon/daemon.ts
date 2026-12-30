@@ -105,10 +105,9 @@ let repl: ReturnType<typeof maybeStartRepl>;
 function startTick(): void {
   tickTimer = setInterval(() => {
     void listener.tick().then(
-      ({ bounced }) => {
-        if (bounced.length > 0) {
-          console.log(`[daemon] tick bounced: ${bounced.join(', ')}`);
-        }
+      ({ bounced, denied }) => {
+        if (bounced.length > 0) console.log(`[daemon] tick bounced: ${bounced.join(', ')}`);
+        if (denied.length > 0) console.log(`[daemon] tick denied, unanswered: ${denied.join(', ')}`);
       },
       (err: unknown) => {
         console.log(`[daemon] tick failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -128,8 +127,8 @@ function startTick(): void {
  *
  * Policy: preserve-don't-await (ADR-026). We record the preservation event and
  * exit immediately — we never wait for an in-flight engine.run() to finish.
- * On restart, the parked-intent events in the store show the intents as parked;
- * the worktrees are left on disk for inspection.
+ * On restart, the intents the store shows as parked are taken up again, so their
+ * questions can still be answered; the worktrees are left on disk for inspection.
  *
  * We derive the TreeWorktree descriptor from the running intent id using the
  * same sanitizeTreeId() function the engine uses, so the event matches what
@@ -204,9 +203,13 @@ async function start(): Promise<void> {
     engine: selectEngine({ store, patterns: patternHandle.patterns }),
     store,
     repoRoot,
+    holder: 'daemon',
     ...(standingEnvelope ? { standingEnvelope } : {}),
   });
   server = new FrontDoorServer({ listener, token, repoRoot });
+
+  const restored = await listener.restoreParks();
+  if (restored.length > 0) console.log(`[daemon] still waiting on an answer: ${restored.join(', ')}`);
 
   await server.listen(port, host);
   startTick();

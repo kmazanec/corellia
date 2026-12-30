@@ -29,6 +29,18 @@ export function declaredScriptsFor(input: CommissionInput): DeclaredScripts | un
 }
 
 /**
+ * The declared checks a commission's tree may cite without being held to them. A
+ * greenfield default nobody declared is a vocabulary, not part of what was asked.
+ */
+export function optionalChecksFor(input: CommissionInput): string[] {
+  const defaults =
+    input.greenfield === true
+      ? Object.keys(GREENFIELD_SCRIPTS).filter((name) => input.declaredScripts?.[name] === undefined)
+      : [];
+  return [...(input.optionalChecks ?? []), ...defaults];
+}
+
+/**
  * Give the repo the engine's trees run against its first commit.
  *
  * @throws When no repo root is known, when the commission names a different one

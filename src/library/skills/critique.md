@@ -184,7 +184,11 @@ coheres. Two things gate `pass`:
    neither green nor red: it looks for a name that was guessed before the code
    existed, and the line shows the name the code uses instead. Judge its CLAIM. If
    the code meets the claim, treat the check as green. If it does not, refuse and
-   say what is missing; passing would move the check to the new name.
+   say what is missing; passing would move the check to the new name. A check
+   marked STANDING FAILURE was red before this work began, with the same failures,
+   and is not counted. Refuse if the intent asks for those failures to be repaired,
+   or if they hide whether this work does what was asked. Otherwise leave them:
+   they are named to the person who commissioned the work.
 2. The assembly is genuinely shippable against the intent — the quality the
    scripts cannot express (the code is sound and not gamed, the green checks
    reflect real behavior rather than a stub that satisfies the letter of the

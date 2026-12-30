@@ -6,6 +6,7 @@ import type { CheckContext, GoalTypeDef, Registry } from '../../contract/goal-ty
 import type { Artifact, Report } from '../../contract/report.js';
 import type { RiskClass, SensitivityFact } from '../../contract/risk.js';
 import type { ToolBroker } from '../../contract/tool.js';
+import type { GateAuthority } from '../authority-gate.js';
 import { debitAttempt } from '../budget-events.js';
 import { checkVocabularyFrom, type CheckVocabulary } from '../leaf-grounding.js';
 import { createLeafTestimony, statesTestimony, type LeafTestimony } from '../leaf-testimony.js';
@@ -58,7 +59,7 @@ export interface AttemptRunnerDeps {
   sandboxRepoRoot: () => string | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
   sensitivity: readonly SensitivityFact[];
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: () => ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
   enforceToolCallBudget: boolean;
   goldenCapture: boolean;

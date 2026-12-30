@@ -48,6 +48,12 @@ export interface TreeState {
   ceilingEmitted?: boolean;
   /** The splits whose children have reported, counted for the flywheel when the tree ends. */
   splits: FinishedSplit[];
+  /**
+   * The question of an authority gate this run cannot get past, whatever a later
+   * round does (see `noteClosedGates`). The work behind it is not done, so the
+   * tree ends with the round in hand.
+   */
+  closedGate?: string;
 }
 
 export function createTreeState(

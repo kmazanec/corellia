@@ -229,7 +229,8 @@ its worktrees and history are durable.
 ## 7. Restart, upgrade & rollback
 
 - **Crash restart** — `restart: unless-stopped` in compose brings the daemon back
-  automatically; it re-projects state from the event log on boot.
+  automatically; it re-projects state from the event log on boot, and still waits
+  for an answer on every commission it had parked.
 - **Upgrade** — `scripts/deploy.sh <new-tag>`: graceful SIGTERM drain → pull →
   recreate → verify (§3).
 - **Rollback** — deploy a previous tag with the same drain-and-recreate flow:
@@ -256,6 +257,21 @@ its worktrees and history are durable.
   ```
 
   `docker compose -f compose.deploy.yaml ps` reports the same check as `healthy`.
+
+- **Is it waiting for me?** — `GET /status` lists each parked commission with its
+  question and deadline. A commission that touches a sensitive path (`auth`,
+  `migrations`, anything that looks like credentials) asks for a grant before it
+  goes on. Answer within 24 hours, or it is refused:
+
+  ```bash
+  curl -X POST -H "authorization: Bearer $FRONT_DOOR_TOKEN" \
+    -H 'content-type: application/json' \
+    -d '{"answer": "grant", "by": "sam"}' \
+    "http://127.0.0.1:${HOST_PORT:-8080}/intents/<id>/answer"
+  ```
+
+  `deny` ends the commission. A question that is not about authority takes any
+  answer, and the work starts again with it.
 
 - **What is it doing?** — daemon logs:
 

@@ -157,6 +157,25 @@ function dispatchBrain(plans: {
   };
 }
 
+/** What says the work is done: the declared test passes. A run that freezes no criteria never converges. */
+const CRITERIA_CHILD = {
+  localId: 'criteria',
+  type: 'author-acceptance-criteria',
+  title: 'criteria',
+  spec: {},
+  scope: ['src/'],
+  budgetShare: 0.2,
+  dependsOn: [],
+};
+const CRITERIA_OUTPUT: StepOutput = {
+  kind: 'artifact',
+  artifact: {
+    kind: 'text',
+    text: JSON.stringify({ criteria: [{ id: 'target', claim: 'the target is right', check: { script: 'test' } }] }),
+  },
+  usage: USAGE,
+};
+
 // Per-goal step cursors so a learn leaf and the code leaf each advance their own
 // scripted plan independently.
 function makeCursors() {
@@ -222,6 +241,7 @@ describe('convergence-eyes — full-stack scripted path', () => {
       rootDecision: () => ({
         kind: 'split',
         children: [
+          CRITERIA_CHILD,
           {
             localId: 'code',
             type: 'implement',
@@ -235,6 +255,7 @@ describe('convergence-eyes — full-stack scripted path', () => {
       }),
       stepFor: (goal, _transcript) => {
         const i = cursors.next(goal.id);
+        if (goal.type === 'author-acceptance-criteria') return CRITERIA_OUTPUT;
         if (goal.type === 'map-repo') {
           const cat = (goal.spec as { category?: string }).category;
           const ka = cat === 'conventions' ? conventionsArtifact : archArtifact;
@@ -411,11 +432,13 @@ describe('convergence-eyes — SHA drift triggers verify-on-read', () => {
       rootDecision: () => ({
         kind: 'split',
         children: [
+          CRITERIA_CHILD,
           { localId: 'code', type: 'implement', title: 'code', spec: {}, scope: ['src/'], budgetShare: 0.3, dependsOn: [] },
         ],
       }),
       stepFor: (goal) => {
         const i = cursors.next(goal.id);
+        if (goal.type === 'author-acceptance-criteria') return CRITERIA_OUTPUT;
         if (goal.type === 'map-repo') {
           const cat = (goal.spec as { category?: string }).category;
           return {

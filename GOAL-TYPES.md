@@ -172,7 +172,10 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 > SPLIT dispatch routes through the milestone loop (`runMilestone`): it mints an
 > `author-acceptance-criteria` checklist round-0, then re-decides round after round
 > (decide → split → integrate → assess) until a round is DONE — all deterministic
-> criteria pass **AND** `judge-acceptance` passes. Termination is budget-bounded:
+> criteria pass **AND** `judge-acceptance` passes. The scripts and captures the
+> commission itself declares are always among the criteria. A script that was
+> already failing before the tree began, in the same way, is reported and not held
+> against it. Termination is budget-bounded:
 > the per-tree dollar ceiling and a no-progress halt (deterministic `passingCount`
 > failing to strictly increase for two consecutive rounds), with `maxRounds`
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits

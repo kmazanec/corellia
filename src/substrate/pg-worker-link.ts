@@ -69,6 +69,7 @@ export const JOBS_DDL = [
      ADD COLUMN IF NOT EXISTS kind            text NOT NULL DEFAULT 'product',
      ADD COLUMN IF NOT EXISTS org_id          text,
      ADD COLUMN IF NOT EXISTS commissioned_by text,
+     ADD COLUMN IF NOT EXISTS answered_by     text,
      ADD COLUMN IF NOT EXISTS key_source      text,
      ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0,
      ADD COLUMN IF NOT EXISTS resume          jsonb,
@@ -89,7 +90,7 @@ export const JOBS_DDL = [
 const ANSWER_RESTORED = `
   brief = CASE WHEN resume IS NOT NULL
     THEN jsonb_build_object('question', resume->>'question', 'options', '[]'::jsonb, 'deadline', 0) END,
-  answer = resume->>'answer', affinity_worker_id = resume->>'parkedOn', resume = NULL`;
+  answer = resume->>'answer', answered_by = resume->>'by', affinity_worker_id = resume->>'parkedOn', resume = NULL`;
 
 /** The advisory-lock key that serialises changes to the running set (arbitrary, fixed). */
 const CLAIM_LOCK = 0x636f7231;
@@ -163,7 +164,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       const { rows } = await c.query<JobRow>(
         `UPDATE corellia_jobs
          SET state = 'running', worker_id = $2, affinity_worker_id = NULL, lease_until = $3,
-             attempts = attempts + 1, brief = NULL, answer = NULL, resume = $5, detail = NULL,
+             attempts = attempts + 1, brief = NULL, answer = NULL, answered_by = NULL, resume = $5, detail = NULL,
              not_before = NULL, updated_at = $4
          WHERE id = $1 RETURNING *`,
         [pick.id, workerId, now + JOB_LEASE_MS, now, resume && pgJson(resume)],

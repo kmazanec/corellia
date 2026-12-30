@@ -101,7 +101,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'parked':
       return `parked (ttl ${e.ttlMs}ms): ${e.brief.question}`;
     case 'resumed':
-      return `resumed: ${e.answer}`;
+      return `resumed: ${e.answer}${e.by !== undefined ? ` (${e.by})` : ''}`;
     case 'pattern-recorded':
       return `pattern-recorded: ${e.shape} → ${e.outcome}`;
     case 'pattern-trust-signed':

@@ -66,6 +66,17 @@ const farewellV1: Artifact = {
   ],
 };
 
+/** What done means: both commands exist. Frozen before anything is built. */
+const criteria: Artifact = {
+  kind: 'text',
+  text: JSON.stringify({
+    criteria: [
+      { id: 'hello', claim: 'a hello command exists', check: { file: 'out/greeting/hello.mjs' } },
+      { id: 'farewell', claim: 'a farewell command exists', check: { file: 'out/greeting/farewell.mjs' } },
+    ],
+  }),
+};
+
 const pass: Verdict = { pass: true, findings: [] };
 
 const helloV1Verdict: Verdict = {
@@ -108,11 +119,20 @@ function makeBrain(): ScriptedBrain {
           kind: 'split',
           children: [
             {
+              localId: 'criteria',
+              type: 'author-acceptance-criteria',
+              title: 'Say when the greeting CLI is done',
+              spec: {},
+              dependsOn: [],
+              scope: ['out/greeting/'],
+              budgetShare: 0.1,
+            },
+            {
               localId: 'contract',
               type: 'freeze-contract',
               title: 'Freeze greeting format contract',
               spec: {},
-              dependsOn: [],
+              dependsOn: ['criteria'],
               scope: ['out/greeting/'],
               budgetShare: 0.2,
             },
@@ -139,6 +159,7 @@ function makeBrain(): ScriptedBrain {
       ],
     },
     produce: {
+      'Say when the greeting CLI is done': [criteria],
       'Freeze greeting format contract': [formatMjs],
       'Implement hello command': [helloV1],
       'Implement farewell command': [farewellV1],

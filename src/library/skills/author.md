@@ -97,7 +97,8 @@ would have to read. Exactly three shapes are allowed:
 The script and capture names you may use are listed in your context under CHECK
 VOCABULARY. That list is complete and comes from the tree's configuration — it is
 not written in any repo file, so never read the repo hunting for script names, and
-never put a shell command line in a `{ script }` check.
+never put a shell command line in a `{ script }` check. A check the commission
+itself declares is held every round whether or not you cite it.
 
 **Greenfield scope.** When your context says the scope does not exist yet, the
 deliverable has not been built and the spec is your only ground truth. Do not

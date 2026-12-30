@@ -33,18 +33,29 @@ export function withRecordedChecks(registry: Registry, tapeFor: (goalId: string)
   );
 }
 
-/** Each criterion and declared need passes or fails as the goal's next round assessment says it did. */
+/** Each criterion and declared need passes, fails, or is set aside as the goal's next round assessment says it was. */
 export function recordedRoundChecks(tapeFor: (goalId: string) => GoalTape): RoundChecks {
-  const recorded = (goalId: string, id: string): { ok: boolean; detail: string } => {
+  const digestOf = (goalId: string): string[] => {
     const assessed = tapeFor(goalId).upcoming().find((e) => e.type === 'round-assessed');
-    const unmet = assessed?.type === 'round-assessed' && assessed.diffDigest.includes(`unmet:${id}`);
-    return { ok: !unmet, detail: unmet ? 'unmet in the recorded round' : 'met in the recorded round' };
+    return assessed?.type === 'round-assessed' ? assessed.diffDigest : [];
+  };
+  const wasSetAside = (goalId: string, id: string): boolean => digestOf(goalId).includes(`standing:${id}`);
+  const recorded = (goalId: string, id: string): { ok: boolean; detail: string } => {
+    const red = digestOf(goalId).includes(`unmet:${id}`) || wasSetAside(goalId, id);
+    return { ok: !red, detail: red ? 'unmet in the recorded round' : 'met in the recorded round' };
   };
   return {
     criterion: async (criterion, goal) => recorded(goal.id, criterion.id),
     // Asked with no worktree, the needs are all unmet; which ones there are is still today's answer.
     needs: async (goal) =>
       (await commissionNeedResults(goal, null, undefined)).map(({ id }) => ({ id, ...recorded(goal.id, id) })),
+    // The log names the script's criterion, not what failed in it.
+    setAside: async ({ goal, criteria, checkResults }) => ({
+      counted: checkResults.filter(({ id }) => !wasSetAside(goal.id, id)),
+      standing: criteria.flatMap(({ id, check }) =>
+        'script' in check && wasSetAside(goal.id, id) ? [{ criterionId: id, script: check.script, failures: [] }] : [],
+      ),
+    }),
   };
 }
 

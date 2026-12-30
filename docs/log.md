@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **The loop tells the truth** landed (ADR-008, 010, 031, 032 amended; live proof
+  pending). A commission's own checks bind, failures older than the tree are reported
+  and not charged to it, and a question for a person waits 24 hours for one, in the
+  daemon and on the job queue alike.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/14-the-loop-tells-the-truth.md).
 - **Console work views** landed (live proof pending). Each job has an artifacts page
   built from its events, goal types have stats limited to the jobs the reader may see,
   queued jobs say why they wait, and the commission form takes outside needs and

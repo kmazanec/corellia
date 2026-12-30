@@ -4,7 +4,7 @@ title: Let escalations reach a person
 description: Briefs the engine writes deny themselves at once, high-risk goals have no path to a grant, and a question asked below the root is lost.
 tags: [engine, listener, human-gate, decision-brief, daemon]
 timestamp: 2026-12-30
-status: open
+status: fixed-pending-live-proof
 kind: bug
 severity: high
 ---
@@ -37,3 +37,26 @@ Three paths that should ask a person fail instead:
 
 A commission scoped to `src/auth/` parks with a question, and granting it from
 the console lets the tree continue. Ignoring it denies at the deadline.
+
+## Resolution
+
+**2026-12-30: fixed-pending-live-proof.** A question only a person can answer now parks the
+commission, whichever goal asked it, for 24 hours
+([ADR-008](../adrs/ADR-008-listener-owns-brief.md) and
+[ADR-010](../adrs/ADR-010-risk-gating-policy.md) amendments). That covers authority
+gates, the spend ceiling, a finding a judge escalated, and the planner's own question,
+which is where a criterion that no round can meet surfaces. A grant lets that
+commission touch what it was asked about and nothing more. A refusal, or the deadline,
+ends it without another run. The daemon takes its parks up again after a restart, and a
+script with nobody to ask is refused at once.
+
+`tests/integration/questions-reach-a-person.test.ts` covers the hint in the daemon and
+on the in-memory queue: a commission scoped to `src/auth/` parks, a grant finishes it on
+another worker, and ignoring it ends it at the deadline.
+
+On the queue, the job row records who answered, and the resumed run's log names them. An
+ignored gate is logged as a denial of the question it asked, as the daemon logs it.
+
+Remaining:
+
+- A live run: commission something under `src/auth/`, and grant it from the console.

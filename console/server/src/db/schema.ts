@@ -54,6 +54,7 @@ export const corelliaJobs = pgTable('corellia_jobs', {
   attempts: integer('attempts').notNull().default(0),
   brief: jsonb('brief').$type<JobBrief>(),
   answer: text('answer'),
+  answeredBy: text('answered_by'),
   detail: text('detail'),
   kind: text('kind').$type<JobKind>().notNull().default('product'),
   orgId: text('org_id'),

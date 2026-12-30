@@ -82,7 +82,7 @@ export function commandRoutes(model: ReadModel, queue: JobQueue | undefined, ide
       if (!queue) return c.json(noQueue, 503);
       const job = await requireSteerableJob(c, model, c.req.valid('param').jobId);
       if (job.status === 'parked' && job.queue?.orgId && identity !== undefined) await requireModelKey(job.queue.orgId, identity);
-      const result = await settle(await queue.answer(job.jobId, c.req.valid('json').answer));
+      const result = await settle(await queue.answer(job.jobId, c.req.valid('json').answer, c.get('caller').user?.login));
       if (!result.ok) return c.json({ error: result.message }, result.error === 'not-found' ? 404 : 409);
       return c.json({ job: result.job }, 200);
     })

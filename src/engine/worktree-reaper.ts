@@ -13,6 +13,8 @@
  *   - the EXPLICIT pass (CORELLIA_REAP_WORKTREES=1 / reapAll) additionally prunes
  *     UNMERGED but CLEAN tree worktrees (nothing to lose: no uncommitted edits,
  *     and an unmerged branch tip survives the checkout removal).
+ *   - a checkout of a base commit (base-checkout.ts) goes in either pass: no
+ *     goal ever worked in it, and only a run that died leaves one behind.
  *
  * A worktree carrying uncommitted changes is ALWAYS preserved — those edits are
  * unrecoverable once the checkout is gone and are never captured by a merged
@@ -24,6 +26,7 @@
 import { execFileSync } from 'node:child_process';
 import { join, normalize } from 'node:path';
 import type { EventStore } from '../contract/events.js';
+import { isBaseCheckout } from './base-checkout.js';
 import { isHeld, releaseTree } from './tree-hold.js';
 
 /** One tree worktree as reported by `git worktree list --porcelain`. */
@@ -105,6 +108,10 @@ function decideReap(
   entry: TreeWorktreeEntry,
   reapAll: boolean,
 ): { reap: true; reason: string } | { reap: false; reason: string } {
+  if (entry.branch === undefined && isBaseCheckout(entry.path)) {
+    return { reap: true, reason: 'base checkout left behind by a run that stopped' };
+  }
+
   // Uncommitted changes are unrecoverable once the checkout is removed, and they
   // are never part of a merged branch tip — so a dirty worktree is ALWAYS
   // preserved, regardless of merge state or reapAll. Deleting work is the one

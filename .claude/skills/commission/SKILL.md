@@ -85,7 +85,8 @@ interface CommissionInput {
   scope: string[];       // path prefixes this intent OWNS (admission checks prefix-overlap)
   budget: Budget;        // { attempts, tokens, toolCalls, wallClockMs }
   intent?: Intent;       // 'production' | 'spike' | 'characterization'  (default 'production')
-  declaredScripts?: DeclaredScripts;  // optional capability pre-check
+  declaredScripts?: DeclaredScripts;  // checks the tree must pass; entry points are verified at receive
+  optionalChecks?: string[];  // declared names the tree may use but need not pass
   repoRoot?: string;     // required iff declaredScripts present
   external?: ExternalNeeds;  // optional files to vendor and values to look up (ADR-058)
 }
@@ -172,6 +173,8 @@ Ask only what you need; infer sensible defaults and state them. Cover:
 6. **declaredScripts** (optional) — if the commission promises specific script
    entry points (build/test/run commands), declare them so the listener
    capability-checks them at receive (missing entries bounce with zero spend).
+   Every one is an acceptance criterion: the tree is not done until it passes.
+   List any that is only a tool, such as a code generator, in `optionalChecks`.
 
 7. **external** (optional) — ask whether the outcome depends on a file somebody
    else publishes (a form, a dataset) or on a value the world decides (a rate, a

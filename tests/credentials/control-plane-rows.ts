@@ -60,6 +60,7 @@ export function jobFor(orgId: string | null, repo = 'acme/widgets'): JobRecord {
     attempts: 1,
     brief: null,
     answer: null,
+    answeredBy: null,
     detail: null,
     kind: 'product',
     orgId,

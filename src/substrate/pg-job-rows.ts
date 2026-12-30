@@ -18,6 +18,7 @@ export interface JobRow {
   attempts: number;
   brief: JobRecord['brief'];
   answer: string | null;
+  answered_by: string | null;
   detail: string | null;
   kind: JobRecord['kind'];
   org_id: string | null;
@@ -47,6 +48,7 @@ export function jobFromRow(r: JobRow): JobRecord {
     attempts: r.attempts,
     brief: r.brief,
     answer: r.answer,
+    answeredBy: r.answered_by,
     detail: r.detail,
     kind: r.kind,
     orgId: r.org_id,

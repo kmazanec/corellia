@@ -24,8 +24,8 @@ const doc = {
       ],
     },
     scope: ['examples/word-count/'],
-    // The operator-owned behavioral done-condition: the tree may cite
-    // { script: "smoke" } as a criterion but cannot author or edit it.
+    // The operator-owned behavioral done-condition: the tree is done only when
+    // this passes, and it cannot author or edit it.
     declaredScripts: { smoke: 'commissions/checks/word-count-smoke.mjs' },
     budget: {
       attempts: 3,

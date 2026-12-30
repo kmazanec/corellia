@@ -42,8 +42,8 @@ export class PgJobQueue implements JobQueue, HoldReporter {
     return this.#db.transaction((tx) => enqueueJob(tx, input, repo, opts, this.#now()));
   }
 
-  answer(jobId: string, answer: string): Promise<JobCommandResult> {
-    return this.#transition(jobId, 'parked', { state: 'queued', answer });
+  answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult> {
+    return this.#transition(jobId, 'parked', { state: 'queued', answer, answeredBy: by ?? null });
   }
 
   cancel(jobId: string): Promise<JobCommandResult> {

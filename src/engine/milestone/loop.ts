@@ -2,7 +2,7 @@ import type { ChildPlan, DecisionBrief } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal } from '../../contract/goal.js';
 import type { Artifact, Report } from '../../contract/report.js';
-import { blockedReport } from '../reports.js';
+import { blockedReport, ceilingBrief } from '../reports.js';
 import {
   hasReachedSpendCeiling,
   hasReachedTreeDeadline,
@@ -15,6 +15,7 @@ import {
   type MilestoneOutcome,
 } from './outcome.js';
 import type { RoundAssessment } from './round-assessment.js';
+import { withStandingFailures } from './standing-failures.js';
 import type { RoundReDecision } from './redecide-round.js';
 
 export interface MilestoneRoundResult {
@@ -52,7 +53,7 @@ export async function runMilestoneLoop(params: {
   let flatRounds = 0;
   let priorRoundRef: string | null = null;
   let roundChildren = params.initialChildren;
-  let openQuestion: DecisionBrief | undefined;
+  let openQuestion: string | undefined;
 
   let roundIndex = 0;
   let outcome: MilestoneOutcome = 'continue';
@@ -62,7 +63,11 @@ export async function runMilestoneLoop(params: {
       if (lastAssessment === null) {
         return params.ceilingReport();
       }
+      const asked = params.treeState.ceilingEmitted === true;
       await params.ceilingReachedOnce();
+      const brief = ceilingBrief(params.goal, params.treeState.spentUsd, params.treeState.ceilingUsd);
+      if (!asked) await params.raiseBrief(brief);
+      openQuestion = brief.question;
       outcome = 'halt-ceiling';
       await appendRoundAssessed(params, roundIndex, lastAssessment, outcome);
       break;
@@ -95,8 +100,8 @@ export async function runMilestoneLoop(params: {
     if (roundIndex > 0) {
       const reDecided = await params.reDecideRound(lastAssessment!, priorRoundRef);
       if ('halt' in reDecided) {
-        openQuestion = reDecided.brief;
-        if (openQuestion !== undefined) await params.raiseBrief(openQuestion);
+        openQuestion = reDecided.brief?.question;
+        if (reDecided.brief !== undefined) await params.raiseBrief(reDecided.brief);
         outcome = 'continue';
         break;
       }
@@ -129,22 +134,25 @@ export async function runMilestoneLoop(params: {
       roundIndex,
       effectiveMaxRounds: params.effectiveMaxRounds,
     });
-    outcome = outcomeDecision.outcome;
+    openQuestion = params.treeState.closedGate;
+    // Work behind a closed gate is not done, whatever the criteria say about the rest.
+    outcome = openQuestion !== undefined && outcomeDecision.outcome === 'done' ? 'continue' : outcomeDecision.outcome;
     flatRounds = outcomeDecision.flatRounds;
 
     await appendRoundAssessed(params, roundIndex, assessment, outcome);
 
-    if (outcome !== 'continue') break;
+    if (outcome !== 'continue' || openQuestion !== undefined) break;
 
     priorPassingCount = assessment.passingCount;
     priorRoundRef = committedRef ?? priorRoundRef;
     roundIndex += 1;
   }
 
-  const finalReport =
+  const assessedReport =
     outcome === 'done' || lastAssessment === null
       ? roundReport
-      : withUnmetAcceptanceBlockers(roundReport, lastAssessment, openQuestion?.question);
+      : withUnmetAcceptanceBlockers(roundReport, lastAssessment, openQuestion);
+  const finalReport = withStandingFailures(assessedReport, lastAssessment?.standing ?? []);
   await params.store.append({
     type: 'emitted',
     at: params.now(),

@@ -144,12 +144,11 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       expect(await h.queue.get(c.id)).toMatchObject({ state: 'parked', brief, affinityWorkerId: w1() });
       expect(await h.link.claim(w1(), [R])).toBeNull();
 
-      expect(await h.queue.answer(c.id, 'yes')).toMatchObject({ ok: true, job: { state: 'queued', answer: 'yes' } });
+      expect(await h.queue.answer(c.id, 'yes', 'octocat')).toMatchObject({ ok: true, job: { state: 'queued', answer: 'yes', answeredBy: 'octocat' } });
       expect(await h.link.claim(w2(), [R])).toBeNull();
       const resumed = await h.link.claim(w1(), [R]);
-      expect(resumed).toMatchObject({ job: { id: c.id, state: 'running', attempts: 2 }, resume: { question: 'Keep the API?', answer: 'yes' } });
-      expect(resumed!.job.brief).toBeNull();
-      expect(resumed!.job.answer).toBeNull();
+      expect(resumed).toMatchObject({ job: { id: c.id, state: 'running', attempts: 2 }, resume: { question: 'Keep the API?', answer: 'yes', by: 'octocat' } });
+      expect(resumed!.job).toMatchObject({ brief: null, answer: null, answeredBy: null });
     });
 
     it('lets any worker resume an answered park once its holder has left or gone silent', async () => {
@@ -182,9 +181,9 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       await h.queue.enqueue(c, R);
       await h.link.claim(w1(), [R]);
       await h.link.park(c.id, w1(), { question: 'q?', options: ['a', 'b'], deadline: t + 100 * JOB_LEASE_MS });
-      await h.queue.answer(c.id, 'a');
+      await h.queue.answer(c.id, 'a', 'octocat');
       await h.link.deregister(w1());
-      const resume = { question: 'q?', answer: 'a', parkedOn: w1() };
+      const resume = { question: 'q?', answer: 'a', by: 'octocat', parkedOn: w1() };
       expect((await h.link.claim(w2(), [R]))?.resume).toEqual(resume);
 
       at(t + JOB_LEASE_MS + 1);

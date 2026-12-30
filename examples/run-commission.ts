@@ -135,7 +135,9 @@ const engine = buildLiveEngine({
   sandbox: { repoRoot, declaredScripts },
   goldenCapture: true,
 });
-const listener = new Listener({ engine, store, repoRoot });
+// This process ends with the run, so a question only a person can answer is taken
+// as unanswered. Commission through the daemon or the console to be asked instead.
+const listener = new Listener({ engine, store, repoRoot, unattended: true });
 
 // ── Commission through the real front door ───────────────────────────────────────
 
@@ -212,6 +214,28 @@ for (const [type, s] of Object.entries(stats)) {
 console.log('');
 console.log('── learned ──────────────────────────────────────────────────────');
 console.log(report.learned || '(none)');
+
+const unanswered = allEvents.filter(
+  (event) => event.type === 'blocked' && (event.brief.waits === true || event.brief.authority !== undefined),
+);
+if (unanswered.length > 0) {
+  console.log('');
+  console.log('── questions nobody was here to answer ──────────────────────────');
+  for (const event of unanswered) if (event.type === 'blocked') console.log(`  ${event.resolution}: ${event.brief.question}`);
+}
+
+const standing = report.standingFailures ?? [];
+if (standing.length > 0) {
+  console.log('');
+  console.log('── already failing before this run, and not held against it ──────');
+  for (const failure of standing) console.log(`  ${failure.criterionId}: ${failure.script}`);
+}
+
+if (report.findings.length > 0) {
+  console.log('');
+  console.log('── findings ─────────────────────────────────────────────────────');
+  for (const finding of report.findings) console.log(`  ${finding}`);
+}
 
 console.log('');
 if (report.blockers.length > 0) {
