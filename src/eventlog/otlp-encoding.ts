@@ -1,32 +1,30 @@
 /**
- * OTLP/HTTP JSON encoding: the wire-format shapes and the pure functions that
- * turn the sink's in-memory spans into an OTLP `resourceSpans` request, plus the
- * deterministic id derivation and the per-event attribute mapping.
+ * OTLP/HTTP JSON encoding: how a closed {@link TraceGoal} looks as an OTLP span,
+ * the `resourceSpans` envelope around a batch of them, and the deterministic ids.
  *
- * This is the *format* half of the OTLP adapter — no I/O, no buffering. The sink
- * (`otlp-sink.ts`) owns folding events into spans and batch-exporting; this module
- * owns how a closed span looks on the wire. Kept separate so the mapping can grow
- * (new event kinds, new attributes) without touching the export machinery.
+ * This is the *format* half of the OTLP adapter — no I/O, no buffering. Which
+ * events matter and which of their fields are salient is the neutral projection's
+ * business (`trace-projection.ts`), not this module's.
  */
 
 import { createHash } from 'node:crypto';
-import type { FactoryEvent } from '../contract/events.js';
 import type { Usage } from '../contract/goal.js';
+import type { TraceFields, TraceGoal, TraceValue } from './trace-projection.js';
 
 // ── OTLP JSON value/attribute shapes ──────────────────────────────────────────
 
-export type OtlpValue =
+type OtlpValue =
   | { stringValue: string }
   | { intValue: string }
   | { doubleValue: number }
   | { boolValue: boolean };
 
-export interface OtlpAttribute {
+interface OtlpAttribute {
   key: string;
   value: OtlpValue;
 }
 
-export interface SpanEvent {
+interface SpanEvent {
   timeUnixNano: string;
   name: string;
   attributes: OtlpAttribute[];
@@ -45,7 +43,7 @@ export interface OtlpSpan {
   status: { code: number; message?: string };
 }
 
-export interface OtlpTraceRequest {
+interface OtlpTraceRequest {
   resourceSpans: {
     resource: { attributes: OtlpAttribute[] };
     scopeSpans: {
@@ -56,16 +54,16 @@ export interface OtlpTraceRequest {
 }
 
 /** SPAN_KIND_INTERNAL — the factory owns the whole tree. */
-export const SPAN_KIND_INTERNAL = 1;
-export const STATUS_UNSET = 0;
-export const STATUS_ERROR = 2;
+const SPAN_KIND_INTERNAL = 1;
+const STATUS_UNSET = 0;
+const STATUS_ERROR = 2;
 
 /** Wrap a set of encoded spans in the OTLP resource/scope envelope. */
 export function traceRequest(serviceName: string, spans: OtlpSpan[]): OtlpTraceRequest {
   return {
     resourceSpans: [
       {
-        resource: { attributes: [attr('service.name', str(serviceName))] },
+        resource: { attributes: attributes({ 'service.name': serviceName }) },
         scopeSpans: [
           { scope: { name: 'corellia.eventlog', version: '1' }, spans },
         ],
@@ -74,88 +72,70 @@ export function traceRequest(serviceName: string, spans: OtlpSpan[]): OtlpTraceR
   };
 }
 
+/** Render a closed goal as its span. */
+export function goalSpan(goal: TraceGoal): OtlpSpan {
+  return {
+    traceId: traceId(goal.rootId),
+    spanId: spanId(goal.goalId),
+    ...(goal.parentId !== null ? { parentSpanId: spanId(goal.parentId) } : {}),
+    name: goal.title,
+    kind: SPAN_KIND_INTERNAL,
+    startTimeUnixNano: msToNano(goal.startAt),
+    endTimeUnixNano: msToNano(goal.lastAt),
+    attributes: attributes({
+      'corellia.goal.id': goal.goalId,
+      'corellia.goal.type': goal.goalType,
+      ...(goal.usage !== undefined ? usageFields(goal.usage) : {}),
+      ...(goal.resolution !== undefined ? { 'corellia.block.resolution': goal.resolution } : {}),
+      ...(goal.incomplete ? { 'factory.incomplete': true } : {}),
+    }),
+    events: goal.steps.map((step) => ({
+      timeUnixNano: msToNano(step.at),
+      name: step.name,
+      attributes: attributes(step.fields),
+    })),
+    status: goal.error !== undefined ? { code: STATUS_ERROR, message: goal.error } : { code: STATUS_UNSET },
+  };
+}
+
+function usageFields(usage: Usage): TraceFields {
+  return {
+    'corellia.usage.prompt_tokens': { int: usage.promptTokens },
+    'corellia.usage.completion_tokens': { int: usage.completionTokens },
+    ...(usage.cachedPromptTokens !== undefined
+      ? { 'corellia.usage.cached_prompt_tokens': { int: usage.cachedPromptTokens } }
+      : {}),
+    ...(usage.costUsd !== undefined ? { 'corellia.usage.cost_usd': { double: usage.costUsd } } : {}),
+  };
+}
+
 // ── Ids ───────────────────────────────────────────────────────────────────────
 
 /** 16-byte trace id as 32 hex chars, derived deterministically from the root goalId. */
-export function traceId(rootGoalId: string): string {
+function traceId(rootGoalId: string): string {
   return createHash('sha256').update(`trace:${rootGoalId}`).digest('hex').slice(0, 32);
 }
 
 /** 8-byte span id as 16 hex chars, derived deterministically from the goalId. */
-export function spanId(goalId: string): string {
+function spanId(goalId: string): string {
   return createHash('sha256').update(`span:${goalId}`).digest('hex').slice(0, 16);
 }
 
-/** The tree-root segment of a slash-nested goalId (`root/a/b` → `root`). */
-export function rootFromGoalId(goalId: string): string {
-  const slash = goalId.indexOf('/');
-  return slash === -1 ? goalId : goalId.slice(0, slash);
-}
-
 /** Wall-clock ms → OTLP nanosecond string. */
-export function msToNano(ms: number): string {
+function msToNano(ms: number): string {
   return (BigInt(Math.trunc(ms)) * 1_000_000n).toString();
 }
 
-// ── Attribute construction ─────────────────────────────────────────────────────
+// ── Attributes ────────────────────────────────────────────────────────────────
 
-export function attr(key: string, value: OtlpValue): OtlpAttribute {
-  return { key, value };
+function attributes(fields: TraceFields): OtlpAttribute[] {
+  return Object.entries(fields).map(([key, value]) => ({ key, value: otlpValue(value) }));
 }
 
-export function str(value: string): OtlpValue {
-  return { stringValue: value };
-}
-
-export function int(value: number): OtlpValue {
-  return { intValue: Math.trunc(value).toString() };
-}
-
-export function spanEvent(nano: string, name: string, attributes: OtlpAttribute[]): SpanEvent {
-  return { timeUnixNano: nano, name, attributes };
-}
-
-// ── Per-event mapping ──────────────────────────────────────────────────────────
-
-/** The `usage` field of any event that carries one, or undefined. */
-export function usageOf(event: FactoryEvent): Usage | undefined {
-  return 'usage' in event ? event.usage : undefined;
-}
-
-/** The salient fields of a step-shaped event, as OTLP attributes on its span event. */
-export function stepEventAttributes(event: FactoryEvent): OtlpAttribute[] {
-  switch (event.type) {
-    case 'decided':
-      return [attr('decision.kind', str(event.decision.kind))];
-    case 'tool-call':
-      return [
-        attr('tool', str(event.tool)),
-        attr('outcome', str(event.outcome)),
-        ...(event.reason !== undefined ? [attr('reason', str(event.reason))] : []),
-      ];
-    case 'step':
-      return [attr('index', int(event.index)), attr('outputKind', str(event.outputKind))];
-    case 'judge-verdict':
-      return [
-        attr('judgeType', str(event.judgeType)),
-        attr('tier', str(event.tier)),
-        attr('pass', { boolValue: event.verdict.pass }),
-      ];
-    case 'deterministic-checked':
-      return [attr('pass', { boolValue: event.verdict.pass })];
-    case 'tier-escalated':
-      return [attr('from', str(event.from)), attr('to', str(event.to))];
-    case 'repair-applied':
-      return [attr('prescriptions', str(event.prescriptions.join('; ')))];
-    case 'script-ran':
-      return [attr('command', str(event.command)), attr('exitStatus', int(event.exitStatus ?? -1))];
-    case 'capture-ran':
-      return [attr('captureName', str(event.captureName)), attr('ok', { boolValue: event.ok })];
-    case 'ceiling-reached':
-      return [attr('spentUsd', { doubleValue: event.spentUsd }), attr('ceilingUsd', { doubleValue: event.ceilingUsd })];
-    case 'budget-exhausted':
-      return [attr('dimension', str(event.dimension))];
-    default:
-      return [];
-  }
+function otlpValue(value: TraceValue): OtlpValue {
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'boolean') return { boolValue: value };
+  return 'int' in value
+    ? { intValue: Math.trunc(value.int).toString() }
+    : { doubleValue: value.double };
 }

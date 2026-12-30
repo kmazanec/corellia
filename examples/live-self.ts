@@ -200,7 +200,9 @@ console.log('');
 
 // For the live:self run, we use the daemon's substrate selection so the event
 // log persists if DATABASE_URL or CORELLIA_EVENTS_PATH is configured.
-const { store } = buildStore({ targetRepoRoot: corelliaRoot });
+const { store, close: closeStore } = buildStore({ targetRepoRoot: corelliaRoot });
+// Once nothing is left to run, improvement trees included, send the last trace batch.
+process.once('beforeExit', () => void closeStore());
 const standingEnvelope = buildStandingEnvelope();
 
 const runNonce = randomBytes(4).toString('hex');
@@ -295,6 +297,7 @@ try {
   console.error('═══ LIVE:SELF RUN FAILED ═══════════════════════════════════════════════');
   console.error('Error:', err instanceof Error ? err.message : String(err));
   const events = await store.list();
+  await closeStore();
   if (events.length > 0) {
     console.error('');
     console.error('Partial goal tree:');

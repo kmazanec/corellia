@@ -255,7 +255,8 @@ its worktrees and history are durable.
   The profile lives in `compose.yaml`, **not** in `compose.deploy.yaml`: a
   production host should not run an unauthenticated all-in-one UI. For a durable
   backend on a real host, set `CORELLIA_OTLP_ENDPOINT` (via `.env`) to Honeycomb,
-  Grafana Tempo, or an OTel collector — see docs/observability.md.
+  Grafana Tempo, or an OTel collector, or set `LANGSMITH_API_KEY` to send traces
+  to LangSmith — see docs/observability.md.
 
 - **Get pushed the moments that matter** — set `CORELLIA_NOTIFY_WEBHOOK` (via
   `.env`) to a webhook URL and the daemon POSTs a compact JSON payload when a tree
@@ -263,10 +264,6 @@ its worktrees and history are durable.
   outcome (done/failed/partial) — so an operator is not polling `GET /status`.
   Optional `CORELLIA_NOTIFY_HEADERS` (a JSON object) carries webhook auth. Payload
   schema and the curated event set are in docs/observability.md.
-
-Pluggable external tracing is tracked separately
-([observability-pluggable-tracing](issues/observability-pluggable-tracing.md));
-this covers the basic "is it alive, what is it doing" path.
 
 ## 9. The fleet: control plane + queue workers (ADR-051)
 

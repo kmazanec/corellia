@@ -4,7 +4,7 @@ title: "Pluggable observability: an EventSink fan-out (LangSmith-first) + a `cor
 description: Fan the event log out to external tracing backends via a thin EventSink interface (LangSmith first, OTLP/generic as follow-ons), and add a `corellia logs --follow` CLI for local ergonomics — both reading the existing event log without changing it as the source of truth.
 tags: [observability, eventlog, daemon, cli, tracing, langsmith, otel, dx]
 timestamp: 2026-06-25
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: idea
 severity: medium
 ---
@@ -128,6 +128,30 @@ shape.
   follow-on, so the EventSink interface is proven generic against ≥2 backends.
 
 ## Resolution
+
+### Update 2026-12-30 — LangSmith adapter shipped; live proof remains
+
+`src/eventlog/langsmith-sink.ts` exports the goal tree to LangSmith's batch
+ingestion API over plain `fetch`, on when `LANGSMITH_API_KEY` is set
+(`LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, and `LANGSMITH_WORKSPACE_ID` are
+optional). Goals are nested `chain` runs, model steps `llm` runs with token counts
+and cost, tool calls `tool` runs, and a blocked goal is in error.
+
+- **One mapping.** `src/eventlog/trace-projection.ts` folds events into goals and
+  steps, and both adapters render it. The batching and failure discipline is
+  shared too (`src/eventlog/batch-exporter.ts`). The OTLP sink's output on three
+  recorded live runs is unchanged by the extraction.
+- **The key stays out of sight.** It travels only in the request header, and is
+  removed from any diagnostic an HTTP client might quote it in.
+- **Nothing is lost at exit.** Closing the store drains the sinks. Before, a run's
+  last batch left with the process.
+- Tests, all against an injected fetch: `tests/eventlog/langsmith-sink.test.ts`,
+  `tests/eventlog/batch-exporter.test.ts`, `tests/daemon/config-sinks.test.ts`.
+
+**Remaining proof:** one run with a real LangSmith key and one with a real OTLP
+backend, checking that each trace matches the factory's goal tree. `corellia logs`
+still reads only JSONL; following the Postgres log was named here as a follow-on
+and is not built.
 
 ### Update 2026-07-06 (b) — OTLP adapter shipped; LangSmith remains open
 

@@ -20,6 +20,7 @@ import { InMemoryPatternStore } from '../substrate/memory-pattern-store.js';
 import { SinkFanoutStore } from '../eventlog/sink-fanout-store.js';
 import { StdoutSink } from '../eventlog/stdout-sink.js';
 import { OtlpSink } from '../eventlog/otlp-sink.js';
+import { LangSmithSink } from '../eventlog/langsmith-sink.js';
 import { NotificationSink } from '../eventlog/notification-sink.js';
 import { projectPatternMemos } from '../eventlog/projections.js';
 import type { EventSink, EventStore } from '../contract/events.js';
@@ -32,7 +33,7 @@ import type { DeclaredScripts } from '../library/script-runner.js';
 
 export interface StoreHandle {
   store: EventStore;
-  /** Close the underlying connection (no-op for JSONL). */
+  /** Drain the export sinks, then close the underlying connection (none for JSONL). */
   close: () => Promise<void>;
   /** The Postgres store under any sinks, when DATABASE_URL selected it: schema and job stamping (ADR-051). */
   pg?: PgEventStore;
@@ -62,19 +63,20 @@ export function buildStore(opts: BuildStoreOptions = {}): StoreHandle {
   const dbUrl = process.env['DATABASE_URL'];
   if (dbUrl) {
     const pg = new PgEventStore(dbUrl);
-    return {
-      store: wrapWithSinks(pg, sinks),
-      close: () => pg.close(),
-      pg,
-    };
+    return { ...withSinks(pg, sinks, () => pg.close()), pg };
   }
 
   const eventsPath = process.env['CORELLIA_EVENTS_PATH'] ?? defaultEventsPath(opts.targetRepoRoot);
-  const jsonl = new JsonlEventStore(eventsPath);
-  return {
-    store: wrapWithSinks(jsonl, sinks),
-    close: () => Promise.resolve(),
-  };
+  return withSinks(new JsonlEventStore(eventsPath), sinks, () => Promise.resolve());
+}
+
+/**
+ * Open the log a CLI command works on: the JSONL file it was given, else the
+ * store the daemon and its workers write ({@link buildStore}).
+ */
+export function openEventLog(path?: string): StoreHandle {
+  if (path === undefined) return buildStore();
+  return { store: new JsonlEventStore(path), close: () => Promise.resolve() };
 }
 
 // ── Pattern store (the split-memo flywheel) ────────────────────────────────
@@ -119,13 +121,11 @@ export async function buildPatternStore(store: EventStore): Promise<PatternStore
 }
 
 /**
- * Register the optional export sinks from the environment. Two concrete sinks
- * ship: the ndjson debug sink (CORELLIA_SINK_STDOUT) and the OTLP/HTTP JSON trace
- * exporter (CORELLIA_OTLP_ENDPOINT) — proving the fan-out seam generic against a
- * real backend (docs/observability.md). The notification sink
- * (CORELLIA_NOTIFY_WEBHOOK) pushes the small curated set of human-facing moments
- * to a webhook. The LangSmith adapter remains the documented follow-on, registered
- * here behind its own env guard without touching the core.
+ * Register the optional export sinks from the environment, each behind its own
+ * guard (docs/observability.md): the ndjson debug sink (CORELLIA_SINK_STDOUT), the
+ * two trace adapters, OTLP/HTTP JSON (CORELLIA_OTLP_ENDPOINT) and LangSmith
+ * (LANGSMITH_API_KEY), and the notification sink (CORELLIA_NOTIFY_WEBHOOK), which
+ * pushes the small curated set of human-facing moments to a webhook.
  */
 export function buildSinks(): EventSink[] {
   const sinks: EventSink[] = [];
@@ -135,6 +135,10 @@ export function buildSinks(): EventSink[] {
   const otlp = buildOtlpSink();
   if (otlp !== undefined) {
     sinks.push(otlp);
+  }
+  const langsmith = buildLangSmithSink();
+  if (langsmith !== undefined) {
+    sinks.push(langsmith);
   }
   const notify = buildNotificationSink();
   if (notify !== undefined) {
@@ -155,6 +159,28 @@ function buildOtlpSink(): OtlpSink | undefined {
 
   const headers = parseJsonHeaders(process.env['CORELLIA_OTLP_HEADERS'], 'CORELLIA_OTLP_HEADERS');
   return new OtlpSink({ endpoint, ...(headers !== undefined ? { headers } : {}) });
+}
+
+/**
+ * Build the LangSmith sink when LANGSMITH_API_KEY is set. The variables are the
+ * ones LangSmith's own SDKs read, so an environment already set up for LangSmith
+ * works unchanged: LANGSMITH_ENDPOINT for another region or a self-hosted install,
+ * LANGSMITH_PROJECT to file runs under a project, LANGSMITH_WORKSPACE_ID when the
+ * key belongs to several workspaces.
+ */
+function buildLangSmithSink(): LangSmithSink | undefined {
+  const apiKey = nonBlank(process.env['LANGSMITH_API_KEY']);
+  if (apiKey === undefined) return undefined;
+
+  const endpoint = nonBlank(process.env['LANGSMITH_ENDPOINT']);
+  const project = nonBlank(process.env['LANGSMITH_PROJECT']);
+  const workspaceId = nonBlank(process.env['LANGSMITH_WORKSPACE_ID']);
+  return new LangSmithSink({
+    apiKey,
+    ...(endpoint !== undefined ? { endpoint } : {}),
+    ...(project !== undefined ? { project } : {}),
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+  });
 }
 
 /**
@@ -195,9 +221,26 @@ function parseJsonHeaders(raw: string | undefined, envName: string): Record<stri
   }
 }
 
-/** Wrap the inner store in the fan-out only when at least one sink is registered. */
-function wrapWithSinks(inner: EventStore, sinks: readonly EventSink[]): EventStore {
-  return sinks.length > 0 ? new SinkFanoutStore(inner, sinks) : inner;
+/**
+ * Wrap the inner store in the fan-out when at least one sink is registered.
+ * Closing drains the sinks first: the trace adapters export in batches, and the
+ * last batch of a run would otherwise leave with the process.
+ */
+function withSinks(inner: EventStore, sinks: readonly EventSink[], closeInner: () => Promise<void>): StoreHandle {
+  if (sinks.length === 0) return { store: inner, close: closeInner };
+  const store = new SinkFanoutStore(inner, sinks);
+  return {
+    store,
+    close: async () => {
+      await store.flush();
+      await closeInner();
+    },
+  };
+}
+
+function nonBlank(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 function isEnabled(value: string | undefined): boolean {

@@ -11,7 +11,7 @@
  *
  * COMMANDS
  *   logs       view the event log — replay a finished run, or --follow a live one.
- *   label      attach an exogenous outcome to a tree's golden candidates.
+ *   label      attach an exogenous outcome to every verdict in a tree.
  *   calibrate  replay a judge's golden set and print its agreement score.
  *   patterns   list split memos with their trust plane and recurrence/outcome stats.
  *   trust      promote a memo provisional → trusted (the authority gap; --by required).
@@ -24,7 +24,7 @@ import { parseLabelArgs, runLabel } from '../src/eventlog/label-cli.js';
 import { parseConformArgs, runConform } from '../src/eventlog/conform-cli.js';
 import { parseCalibrateArgs, runCalibrate } from '../src/eval/golden/calibrate-cli.js';
 import { parseTrustArgs, runTrust, runPatternsList } from '../src/eventlog/patterns-cli.js';
-import { buildStore, buildPatternStore } from '../src/daemon/config.js';
+import { buildStore, buildPatternStore, openEventLog } from '../src/daemon/config.js';
 import { loadDotEnv } from '../src/env.js';
 
 const io: LogsConsole = {
@@ -76,7 +76,8 @@ async function main(): Promise<number> {
       return code;
     }
     case 'label': {
-      const { code } = await runLabel(parseLabelArgs(rest), io, process.env);
+      loadDotEnv();
+      const { code } = await runLabel(parseLabelArgs(rest), io, openEventLog);
       return code;
     }
     case 'calibrate': {

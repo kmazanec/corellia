@@ -147,9 +147,10 @@ export type FactoryEvent =
   /**
    * An exogenous ground-truth outcome attached to a captured golden candidate
    * (golden-outcome-labels): the operator's merge/rejection of the eventual PR,
-   * or a human verdict confirming/refuting a judged criterion. Joined to
-   * `golden-candidate` events by `goalId` (the tree/candidate reference), so the
-   * `goldenCandidates` projection can report labeled pairs ready for curation.
+   * or a human verdict confirming/refuting a judged criterion. `goalId` is the
+   * goal the outcome is about, usually a tree's root; it covers every
+   * `golden-candidate` recorded in that goal's subtree, so the `goldenCandidates`
+   * projection can report labeled pairs ready for curation.
    *
    * Labels are exogenous BY CONSTRUCTION — never produced by any eval. This is
    * the justification regress terminating outside the system (DESIGN.md): the

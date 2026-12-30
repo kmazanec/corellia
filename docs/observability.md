@@ -1,31 +1,32 @@
 ---
 type: reference
 title: "Observability: the EventSink fan-out and the event → span mapping"
-description: The `corellia logs` CLI (replay + `--follow` live tail), the `EventSink` fan-out seam that exports the event log to external tracing backends, and the neutral event→span mapping the LangSmith and OTLP adapters derive from.
+description: The `corellia logs` CLI (replay + `--follow` live tail), the `EventSink` fan-out seam that exports the event log to external tracing backends, and the neutral event→span mapping the LangSmith and OTLP adapters render.
 tags: [observability, eventlog, cli, tracing, langsmith, otel, sink]
-timestamp: 2026-07-06
+timestamp: 2026-12-30
 ---
 
 # Observability: the EventSink fan-out and the event → span mapping
 
 Corellia's observability is the **event log itself** (ADR-003): every decision,
 tool call, verdict, block, and spend is an append-only `FactoryEvent`. This note
-covers the two seams that let that log be *watched* and *exported* without
-changing it as the source of truth:
+covers the ways that log is *watched* and *exported* without changing
+it as the source of truth:
 
 1. `corellia logs` — the local viewer (replay + `--follow` live tail).
 2. The `EventSink` fan-out — the seam that ships the log to an external tracing
    backend (LangSmith, OTLP/Tempo/Datadog/Honeycomb).
 
-The core stays dependency-free (ADR-001): the seam and the one reference sink
-live in the eventlog layer; vendor SDKs live only in optional adapter modules
-that a future change registers in `src/daemon/config.ts`.
+The core stays dependency-free (ADR-001): the adapters speak each backend's
+public HTTP API through plain `fetch`, with no vendor SDK, and are registered in
+`src/daemon/config.ts`.
 
 ## The `corellia logs` CLI
 
 The `corellia` binary is a tiny subcommand dispatcher (`scripts/corellia.ts`).
-Its first subcommand is `logs`, which reads the same store the daemon writes
-(JSONL at `CORELLIA_EVENTS_PATH`, or Postgres via `DATABASE_URL`).
+Its first subcommand is `logs`, which reads a JSONL log: the path it is given,
+else `CORELLIA_EVENTS_PATH`, else `out/events.jsonl`. It does not read the
+Postgres log.
 
 ```
 npm run logs -- [path] [--follow|-f] [--tree] [--cost] [--goal <substr>] [--type <evt>]
@@ -75,37 +76,42 @@ interface EventSink {
   durability.** `list` delegates unchanged.
 - **Wiring.** `buildStore()` (`src/daemon/config.ts`) registers sinks from env
   and wraps the concrete store only when at least one sink is present (zero
-  overhead and zero behavior change when none are). Today's implicit behavior —
-  just persist to JSONL/PG — is the empty sink list.
+  overhead and zero behavior change when none are). Closing the store drains the
+  sinks first, so the last batch of a run is not lost with the process.
 - **Reference sink.** `StdoutSink` (`src/eventlog/stdout-sink.ts`) writes each
-  event as one NDJSON line. Enable with `CORELLIA_SINK_STDOUT=1`. It proves the
-  seam end-to-end with no dependency; the vendor adapters below replace the line
-  writer with an SDK call and follow the exact same shape.
+  event as one NDJSON line. Enable with `CORELLIA_SINK_STDOUT=1`.
 
 ## The neutral event → span mapping
 
-The goal tree already *is* a trace tree. Both the LangSmith and OTLP adapters
-derive from this one mapping so they cannot drift; an adapter is mechanical once
-this table is fixed.
+The goal tree already *is* a trace tree. `TraceProjection`
+(`src/eventlog/trace-projection.ts`) is the one place that says how: it folds the
+event stream into goals and steps, and each adapter only encodes those for its
+backend, so the adapters cannot drift.
 
-| FactoryEvent | Span / run role | Notes |
+| FactoryEvent | In the trace | Notes |
 | --- | --- | --- |
-| `goal-received` | **opens a span/run** for `goalId` | Root goal → root trace; child goal → child span. Run type from `goal.kind`: `make` → `chain`, `judge`/`decide`/`produce` → `llm`, a leaf's tool phase → `tool`. Name = `goal.title`. |
-| `child-spawned` | **child span** nested under the parent | `childId` is the child's span id; `dependsOn` → span links. |
-| `decided` | span **event** on the goal's span | `decision.kind`; `usage` → token counts on the span (see `usage`). |
-| `tool-call` | span **event** (or short child `tool` span) | Attributes: `tool`, `outcome` (`ran`/`refused`), `reason`, bounded `args`. |
-| `step` | span **event** | `index`, `outputKind`; `usage` → tokens. |
-| `script-ran` / `capture-ran` | span **event** | `command`/`captureName`, `exitStatus`/`ok`, `durationMs`. |
-| `deterministic-checked` / `judge-verdict` | span **event**; `pass=false` → sets **error status** | `judgeType`, `tier`, gating findings → attributes / run metadata. |
-| `repair-applied` / `tier-escalated` | span **event** | Repair prescriptions; tier `from`→`to`. |
-| `produced` / any `usage` | **token metrics** on the span | `promptTokens`, `completionTokens`, `cachedPromptTokens`, `costUsd`. |
-| `ceiling-reached` / `budget-exhausted` | span **event**, warning | Spend/limit or exhausted dimension. |
-| `blocked` | **closes the span with error status** | `brief.question`, `resolution` → status detail. |
-| `emitted` | **closes the span** | ok if `report.blockers` is empty, else error status carrying the blockers. |
-| `knowledge-*`, `pattern-*`, `worktree-*`, `pr-opened`, `branch-pushed`, `round-*` | span **events** with the event's salient fields as attributes | Non-load-bearing for the tree shape; carried as timeline events. |
+| `goal-received` | **opens a goal** | A root goal starts a trace; a child nests under `goal.parentId`. Name = `goal.title`. |
+| `decided`, `produced`, `step`, `judge-verdict`, `repair-applied`, when they carry `usage` | **model step** | Decision kind; step `index` and `outputKind`; `judgeType`, `tier`, `pass`; prescriptions. `usage` is kept on the step and summed on the goal. |
+| `tool-call` | **tool step** | `tool`, `outcome` (`ran`/`refused`), `reason`. Never the arguments. |
+| `child-spawned` | **event** | Child id, type, and `dependsOn`. The nesting itself comes from the child's own `parentId`. |
+| `deterministic-checked`, `judge-verdict` with `pass=false` | sets the goal's **error** | Even before the goal closes. |
+| `tier-escalated`, `script-ran`, `capture-ran`, `ceiling-reached`, `budget-exhausted` | **event** | Tier `from`→`to`; command and exit status; capture name and `ok`; spend and limit; exhausted dimension. |
+| `blocked` | **closes the goal in error** | `brief.question`, `resolution`. |
+| `emitted` | **closes the goal** | ok if `report.blockers` is empty, else in error with the blockers. |
+| Everything else on an open goal (`round-*`, `knowledge-*`, `pattern-*`, `worktree-*`, `pr-opened`, …) | **event** | Name and time only. |
 
-Span timing: `at` (wall-clock ms) is the event time; a span's start is its
-`goal-received.at` and its end is the `emitted`/`blocked` `at` for that `goalId`.
+A goal runs from its `goal-received.at` to its `emitted`/`blocked` `at`. The log
+records when a step finished, never when it began, so a step's start is inferred:
+the moment of the goal's previous activity.
+
+Both adapters export through `BatchExporter` (`src/eventlog/batch-exporter.ts`).
+`emit()` only buffers; a request leaves at **50 items** or every **5 s**,
+whichever comes first, and nothing awaits it. One request is on the wire at a
+time and each is abandoned after 5 s. A failure drops its batch and is logged **at
+most once per burst**: a success re-arms the next log, so a down backend never
+spams the operator. There is no retry, because the event log is the durable
+record. Credentials are removed from anything logged. `flush()` drains everything
+and marks any goal still open `factory.incomplete=true`.
 
 ### OTLP / generic adapter (shipped) — `src/eventlog/otlp-sink.ts`
 
@@ -117,15 +123,13 @@ and any OTLP collector.
 
 **Mapping to OTLP spans** (from the table above):
 
-- `goal-received` **opens** a span: `name = goal.title`, `kind = INTERNAL`,
+- A goal is a span: `name = goal.title`, `kind = INTERNAL`,
   `startTimeUnixNano = at`, attributes `corellia.goal.id` / `corellia.goal.type`.
 - Parent linkage comes from `goal.parentId` (`parentSpanId = spanId(parentId)`);
   the root goal (`parentId === null`) is the trace root. `child-spawned` is also
   recorded as a span event carrying `dependsOn`.
-- Step-shaped events (`tool-call`, `decided`, `step`, `judge-verdict`,
-  `deterministic-checked`, `tier-escalated`, `repair-applied`, `script-ran`,
-  `capture-ran`, `ceiling-reached`, `budget-exhausted`) become **span events** with
-  their salient fields as attributes.
+- Every step, whatever its kind, becomes a **span event** with its fields as
+  attributes.
 - Any `usage` accumulates onto the span as `corellia.usage.prompt_tokens` /
   `completion_tokens` / `cached_prompt_tokens` / `cost_usd`.
 - A failing `judge-verdict` / `deterministic-checked` sets the span's status to
@@ -139,14 +143,7 @@ and any OTLP collector.
 via `node:crypto` (not a dependency). The trace id is resolved by walking
 `parentId` links to the root, so every span in a tree shares one trace id.
 
-**Batching & failure discipline.** `emit()` only folds into the in-memory span
-buffer — it never blocks a run. A span is exportable **only once closed**; closed
-spans POST in batches (default **50 spans** or every **5 s**, whichever first),
-fire-and-forget. `flush()` drains everything at shutdown and marks any still-open
-span `factory.incomplete=true` rather than dropping it. Every network error is
-caught (the fan-out already guards against throws) and logged **at most once per
-burst** — a success re-arms the next log — so a down collector never spams the
-operator.
+A span is exportable **only once closed**, so OTLP batches hold finished goals.
 
 **Config** (env-gated in `buildSinks()`):
 
@@ -172,6 +169,35 @@ export CORELLIA_OTLP_HEADERS='{"Authorization":"Basic <base64(instanceID:token)>
 
 A local collector (Grafana Tempo, an OpenTelemetry Collector, Jaeger's OTLP
 receiver) needs only `CORELLIA_OTLP_ENDPOINT="http://localhost:4318"`.
+
+### LangSmith adapter (shipped) — `src/eventlog/langsmith-sink.ts`
+
+`LangSmithSink` shows a tree as a LangSmith trace over the public batch ingestion
+API (`POST <endpoint>/runs/batch`), with **no vendor SDK**.
+
+- A goal is a `chain` run, nested by `parent_run_id` and `dotted_order`. It is
+  posted when the goal opens and patched when it closes, so a tree is visible
+  while it works.
+- A model step is a child `llm` run named for the event or the judge, with
+  `usage_metadata` (input, output, cached, and total tokens, and `total_cost`).
+  LangSmith sums usage up the trace, so goal runs carry none of their own.
+- A tool step is a child `tool` run; a refused call is in error with its reason.
+- Everything else is an entry in the goal run's `events`.
+- A goal that closes blocked has its `error` set to the question or the blockers.
+- Run ids are UUIDv7s derived from the goal id and its start time. Running the
+  same root again is a new trace.
+
+Runs carry goal ids, types, and titles, step fields, and blockers. Prompts,
+artifact bodies, and tool arguments are never sent.
+
+**Config** (env-gated in `buildSinks()`; the names LangSmith's own SDKs read):
+
+| Env var | Effect |
+| --- | --- |
+| `LANGSMITH_API_KEY` | Presence **enables** the sink. |
+| `LANGSMITH_ENDPOINT` | Optional API base URL, for another region or a self-hosted install. Default `https://api.smith.langchain.com`. |
+| `LANGSMITH_PROJECT` | Optional project the runs are filed under. Default: LangSmith's `default` project. |
+| `LANGSMITH_WORKSPACE_ID` | Optional; needed when the key belongs to several workspaces. |
 
 ### Notification webhook (shipped) — `src/eventlog/notification-sink.ts`
 
@@ -236,10 +262,3 @@ trace waterfall. All-in-one is **in-memory only** — a fresh start drops prior
 traces; it is a live-watch surface, not durable storage. For a durable/production
 backend, point `CORELLIA_OTLP_ENDPOINT` at Honeycomb or Grafana Tempo (above); the
 `observe` profile deliberately does **not** ship in the production `compose.deploy.yaml`.
-
-### LangSmith adapter (remains open)
-
-The LangSmith run-tree adapter (gated on `LANGSMITH_API_KEY`) is still the one
-documented-but-unbuilt follow-on. It maps the same events to LangSmith's nested
-`run` model; it would live in its own module and register in `buildSinks()` the
-same way `OtlpSink` does, keeping the LangSmith SDK out of `src/` core.
