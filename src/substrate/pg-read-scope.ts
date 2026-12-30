@@ -70,9 +70,10 @@ function isAbout(place: Place): string {
 /**
  * The job whose repo the memory written by `event` is about: the job that wrote
  * it, unless that is an improvement job writing under another repo's name. Then
- * it is the job the queue made it to answer.
+ * it is the job the queue made it to answer, or, for a revision of its pull
+ * request, the one that its commission to revise names.
  */
 const subjectOf = (event: string): string =>
   `(SELECT CASE WHEN by.kind = 'improvement' AND lower(by.repo) <> lower(${event}.payload#>>'{pointer,namespace}')
-      THEN by.input#>>'{spec,originatingGoalId}' ELSE by.id END
+      THEN COALESCE(by.input#>>'{spec,originatingGoalId}', by.input#>>'{spec,commissioned,spec,originatingGoalId}') ELSE by.id END
     FROM corellia_jobs by WHERE by.id = ${event}.job_id)`;

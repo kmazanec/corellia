@@ -13,7 +13,7 @@ import type { GitHubSignals } from './github-signals.js';
 const QUEUE_EVERY_MS = 60_000;
 /** Asks GitHub a handful of questions per enabled repo and open pull request; webhooks are the prompt path. */
 const GITHUB_EVERY_MS = 10 * 60_000;
-/** Reads only the database, and asks GitHub about the pull requests that are due. */
+/** Reads only the database, and puts the pull requests that are due in line to be looked at. */
 const DUE_EVERY_MS = 15_000;
 
 export interface Standing {
@@ -40,8 +40,7 @@ export function keepProposalsCurrent({ proposals, findings, github, pullRequests
         ]),
   ];
   return async () => {
-    await Promise.all(loops.map((stop) => stop()));
-    await pullRequests?.idle();
+    await Promise.all([...loops.map((stop) => stop()), pullRequests?.stop()]);
   };
 }
 

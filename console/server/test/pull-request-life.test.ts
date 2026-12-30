@@ -128,6 +128,7 @@ describe.skipIf(!DB_URL)('the life of a pull request', () => {
     const looks = async (after = 5 * MINUTE) => {
       skew += after;
       await pullRequests.poll();
+      await pullRequests.idle();
     };
     const revisions = async (): Promise<JobRecord[]> => (await queue.list()).filter((j) => j.input.rootType === 'revise-pr').sort((a, b) => a.createdAt - b.createdAt);
     const standing = async () => (await log('pr-standing-changed')).at(-1)!;
@@ -149,6 +150,7 @@ describe.skipIf(!DB_URL)('the life of a pull request', () => {
     });
     expect(await queue.get(jobId), lines.join('\n')).toMatchObject({ state: 'done' });
     const pull = github.pulls.find(REPO, 1)!;
+    pull.files.splice(0, pull.files.length, FILE);
     expect(contents(pull.branch)).toBe('export const limit = 5;');
 
     // Somebody who may not write to the repo asks for something, and CI fails.

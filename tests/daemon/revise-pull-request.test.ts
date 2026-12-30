@@ -110,7 +110,7 @@ it('puts a commit on the pull request for a comment on a line, and answers in it
   }
 
   // The next revision is held to both, each under an id of its own.
-  expect(criteriaOf(await store.list(), JOB)).toEqual([CARRIED, { id: 'limits*', claim: 'the limit is ten', check: { file: 'src/limiter.ts', anchor: 'limit = 10' } }]);
+  expect(criteriaOf(await store.list(), JOB).criteria).toEqual([CARRIED, { id: 'limits*', claim: 'the limit is ten', check: { file: 'src/limiter.ts', anchor: 'limit = 10' } }]);
   await expectWellFormed();
 
   const readable = JSON.stringify({ log: await store.list(), job, lines: w.lines, prompts: w.prompts, posts: w.posts.map((p) => p.body) });
@@ -217,7 +217,7 @@ describe('what it is held to', () => {
     const w = worker(store, dir, { ...renames, checklist: { ...renames.checklist, overruled: [{ criterion: 'limits', item: 'comment-7' }] } });
     expect(await runJob(store, w, revision(head, asked)), w.lines.join('\n')).toMatchObject({ state: 'done' });
     expect(await eventsOf(store, 'criterion-overruled')).toMatchObject([{ goalId: JOB, criterionId: 'limits', claim: 'it limits', item: 'comment-7' }]);
-    expect(criteriaOf(await store.list(), JOB).map((c) => c.id)).toEqual(['renamed']);
+    expect(criteriaOf(await store.list(), JOB).criteria.map((c) => c.id)).toEqual(['renamed']);
     await expectWellFormed();
   });
 
@@ -274,7 +274,7 @@ describe('a pull request it may not revise', () => {
   it('one that GitHub says is over, before any model is asked', async () => {
     const w = worker(store, dir, raisesTheLimit, { pull: () => ({ state: 'closed', merged: true, head: { ref: BRANCH } }) });
     const job = await runJob(store, w, revision(head, toTen));
-    expect(job).toMatchObject({ state: 'failed', detail: expect.stringContaining(`${PR} has been merged`) as string });
+    expect(job).toMatchObject({ state: 'failed', detail: `Withdrawn because ${PR} has been merged.` });
     expect(w.prompts).toEqual([]);
   });
 
@@ -282,7 +282,7 @@ describe('a pull request it may not revise', () => {
     let merged = false;
     const w = worker(store, dir, { ...raisesTheLimit, beforeShip: () => void (merged = true) }, { pull: () => ({ state: merged ? 'closed' : 'open', merged, head: { ref: BRANCH } }) });
     const job = await runJob(store, w, revision(head, toTen));
-    expect(job).toMatchObject({ state: 'failed', detail: expect.stringContaining(`${PR} has been merged`) as string });
+    expect(job).toMatchObject({ state: 'failed', detail: `Withdrawn because ${PR} has been merged.` });
     expect(host.git(REPO, 'rev-parse', BRANCH)).toBe(head);
     expect(w.posts).toEqual([]);
   });

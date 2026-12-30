@@ -9,13 +9,12 @@
 
 import { createHash } from 'node:crypto';
 
-import type { FakeRepos, RepoAnswer } from './fake-github-repos.js';
+import type { CheckDetails, CheckResult, FakeCi, StatusState } from './fake-ci.js';
+import type { FakeFile, FakeRepos, RepoAnswer } from './fake-github-repos.js';
 
 /** The bot GitHub makes of the App in `fake-github.ts`. */
 export const FACTORY_BOT = 'corellia-test[bot]';
-const LOG_HOST = 'logs.blobs.example';
 
-export type CheckResult = 'success' | 'failure' | 'timed_out' | 'cancelled' | 'skipped';
 export type ReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED';
 
 interface Author {
@@ -33,6 +32,7 @@ interface LineComment {
   original_line: number;
   body: string;
   created_at: string;
+  updated_at: string;
 }
 interface Review {
   id: number;
@@ -46,43 +46,13 @@ interface Comment {
   user: Author;
   body: string;
   created_at: string;
-}
-interface Annotation {
-  path: string;
-  start_line: number;
-  end_line: number;
-  annotation_level: 'failure' | 'warning' | 'notice';
-  title: string | null;
-  message: string;
-}
-/** What a check says besides its conclusion. A log makes it a GitHub Actions job. */
-export interface CheckDetails {
-  summary?: string;
-  annotations?: Annotation[];
-  log?: string;
-}
-interface CheckRun {
-  id: number;
-  name: string;
-  status: 'in_progress' | 'completed';
-  conclusion: CheckResult | null;
-  started_at: string;
-  completed_at: string | null;
-  app: { slug: string };
-  output: { title: string | null; summary: string | null; text: null; annotations_count: number };
-}
-interface Status {
-  id: number;
-  context: string;
-  state: 'pending' | 'success' | 'failure' | 'error';
-  description: string | null;
   updated_at: string;
 }
-
 /** What the pull requests need to know of the rest of GitHub. */
 export interface Surroundings {
   now: () => number;
   repos: FakeRepos;
+  ci: FakeCi;
   repoId: (slug: string) => number;
   account: (login: string) => Author;
   /** What `login` may do on the repo, in the words of the permission endpoint; null for nobody GitHub knows. */
@@ -103,10 +73,12 @@ export interface RepoRequest {
 export class FakePull {
   readonly slug: string;
   readonly number: number;
-  readonly branch: string;
+  /** GitHub keeps a pull request open when its branch is renamed. */
+  branch: string;
   readonly title: string;
-  readonly files: string[];
+  readonly files: (string | FakeFile)[];
   base = 'main';
+  draft = false;
   mergeable: boolean | null = true;
   state: 'open' | 'closed' = 'open';
   mergedAs: string | null = null;
@@ -119,14 +91,12 @@ export class FakePull {
   readonly resolved = new Set<number>();
   readonly #world: Surroundings;
   readonly #nextId: () => number;
-  readonly #runs = new Map<string, CheckRun[]>();
-  readonly #statuses = new Map<string, Status[]>();
-  readonly #annotations = new Map<number, Annotation[]>();
-  readonly #logs = new Map<number, string>();
+  /** Every commit the branch has been at. */
+  readonly #commits = new Set<string>();
   #headSha: string;
   #ended: { by: Author; at: string } | null = null;
 
-  constructor(world: Surroundings, nextId: () => number, at: { slug: string; number: number; branch: string; files: string[]; title: string }) {
+  constructor(world: Surroundings, nextId: () => number, at: { slug: string; number: number; branch: string; files: (string | FakeFile)[]; title: string }) {
     this.#world = world;
     this.#nextId = nextId;
     this.slug = at.slug;
@@ -135,6 +105,7 @@ export class FakePull {
     this.files = at.files;
     this.title = at.title;
     this.#headSha = this.#sha('first');
+    this.#commits.add(this.#headSha);
   }
 
   get headSha(): string {
@@ -150,34 +121,18 @@ export class FakePull {
   /** A commit lands on the branch, whose checks start over. Returns its sha. */
   push(sha = this.#sha(`push ${this.#nextId()}`)): string {
     this.#headSha = sha;
+    this.#commits.add(sha);
     return sha;
   }
 
-  /** A check run reports on the head, or is still running when `result` is null. A second one under a name replaces the first as the latest. */
-  check(name: string, result: CheckResult | null, { summary, annotations = [], log }: CheckDetails = {}): number {
-    const id = this.#nextId();
-    const at = this.#time();
-    this.#on(this.#runs).push({
-      id,
-      name,
-      status: result === null ? 'in_progress' : 'completed',
-      conclusion: result,
-      started_at: at,
-      completed_at: result === null ? null : at,
-      app: { slug: log === undefined ? 'some-ci' : 'github-actions' },
-      output: { title: null, summary: summary ?? null, text: null, annotations_count: annotations.length },
-    });
-    this.#annotations.set(id, annotations);
-    if (log !== undefined) this.#logs.set(id, log);
-    return id;
+  /** A check run reports on the head, or is still running when `result` is null. */
+  check(name: string, result: CheckResult | null, details?: CheckDetails): number {
+    return this.#world.ci.check(this.headSha, { repoId: this.#world.repoId(this.slug), name: this.branch }, name, result, details);
   }
 
   /** Older CI reports a commit status on the head. */
-  status(context: string, state: Status['state'], description: string | null = null): void {
-    const statuses = this.#on(this.#statuses);
-    const before = statuses.findIndex((s) => s.context === context);
-    if (before !== -1) statuses.splice(before, 1);
-    statuses.push({ id: this.#nextId(), context, state, description, updated_at: this.#time() });
+  status(context: string, state: StatusState, description?: string): void {
+    this.#world.ci.status(this.headSha, context, state, description);
   }
 
   /** `login` submits a review, with comments on lines when it has any. */
@@ -195,9 +150,14 @@ export class FakePull {
 
   /** `login` writes in the conversation. */
   say(login: string, body: string): Comment {
-    const comment = { id: this.#nextId(), user: this.#world.account(login), body, created_at: this.#time() };
+    const comment = { id: this.#nextId(), user: this.#world.account(login), body, created_at: this.#time(), updated_at: this.#time() };
     this.conversation.push(comment);
     return comment;
+  }
+
+  /** Somebody rewrites a comment, which stays where it was. */
+  edit(comment: Comment | LineComment, body: string): void {
+    Object.assign(comment, { body, updated_at: this.#time() });
   }
 
   /** Lands on the base branch as one merge commit. Returns its sha. */
@@ -233,6 +193,9 @@ export class FakePull {
       // An open one has the sha of the merge GitHub tried.
       merge_commit_sha: mergedAs ?? this.#sha('trial merge'),
       mergeable: state === 'open' ? mergeable : null,
+      draft: this.draft,
+      comments: this.conversation.length,
+      review_comments: this.lines.length,
       changed_files: files.length,
       head: { ref: this.branch, sha: headSha, repo: this.fromRepoId === null ? repo : { id: this.fromRepoId } },
       base: { ref: this.base, repo },
@@ -250,26 +213,13 @@ export class FakePull {
       .map((c) => ({ isResolved: this.resolved.has(c.id), comments: { nodes: [{ fullDatabaseId: String(c.id) }] } }));
   }
 
-  /** The latest run of each name on `sha`; undefined when it is no commit of this pull request that anything reported on. */
-  runsOn(sha: string): CheckRun[] | undefined {
-    const runs = this.#runs.get(sha);
-    return runs && [...new Map(runs.map((r) => [r.name, r])).values()];
-  }
-
-  statusesOn(sha: string): Status[] | undefined {
-    return this.#statuses.get(sha);
-  }
-
-  annotationsOf(run: number): Annotation[] | undefined {
-    return this.#annotations.get(run);
-  }
-
-  logOf(job: number): string | undefined {
-    return this.#logs.get(job);
+  /** Whether `sha` is a commit the branch has been at. */
+  has(sha: string): boolean {
+    return this.headSha === sha || this.#commits.has(sha);
   }
 
   #line(review: Review, comment: Pick<LineComment, 'path' | 'body' | 'in_reply_to_id'> & { line: number }): LineComment {
-    const posted = { ...comment, id: this.#nextId(), pull_request_review_id: review.id, user: review.user, original_line: comment.line, created_at: this.#time() };
+    const posted = { ...comment, id: this.#nextId(), pull_request_review_id: review.id, user: review.user, original_line: comment.line, created_at: this.#time(), updated_at: this.#time() };
     this.lines.push(posted);
     return posted;
   }
@@ -277,12 +227,6 @@ export class FakePull {
   #end(login: string): void {
     this.state = 'closed';
     this.#ended = { by: this.#world.account(login), at: this.#time() };
-  }
-
-  #on<T>(reports: Map<string, T[]>): T[] {
-    const known = reports.get(this.headSha) ?? [];
-    reports.set(this.headSha, known);
-    return known;
   }
 
   #time(): string {
@@ -295,8 +239,6 @@ export class FakePull {
 }
 
 export class FakePullRequests {
-  /** Tokens that were sent along to blob storage. Always empty unless a client is careless. */
-  readonly leaked: string[] = [];
   /** While set, GraphQL answers with errors, as it does when it is overloaded. */
   graphqlDown = false;
   /** While set, GitHub takes no comments. */
@@ -309,7 +251,7 @@ export class FakePullRequests {
     this.#world = world;
   }
 
-  open(slug: string, number: number, branch: string, { files = ['src/a.ts'], title = 'Add search' }: { files?: string[]; title?: string } = {}): FakePull {
+  open(slug: string, number: number, branch: string, { files = ['src/a.ts'], title = 'Add search' }: { files?: (string | FakeFile)[]; title?: string } = {}): FakePull {
     const pull = new FakePull(this.#world, () => ++this.#lastId, { slug, number, branch, files, title });
     this.#pulls.set(`${slug}#${number}`, pull);
     return pull;
@@ -317,6 +259,11 @@ export class FakePullRequests {
 
   find(slug: string, number: number): FakePull | undefined {
     return this.#pulls.get(`${slug}#${number}`);
+  }
+
+  /** Whether `sha` is a commit of any pull request on `slug`. */
+  has(slug: string, sha: string): boolean {
+    return [...this.#pulls.values()].some((p) => p.slug === slug && p.has(sha));
   }
 
   /** The answer to a call about pull requests, or null when it is about something else. */
@@ -334,25 +281,16 @@ export class FakePullRequests {
       if (about === 'pulls/') return found('pull_requests', pull.describe());
       if (about === 'pulls/comments') return found('pull_requests', pull.lines, { paged: true });
       if (about === 'pulls/reviews') return found('pull_requests', pull.reviews, { paged: true });
-      if (about === 'pulls/files') return found('pull_requests', pull.files.map((filename) => ({ filename, status: 'modified' })), { paged: true });
+      if (about === 'pulls/files') return found('pull_requests', pull.files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)), { paged: true });
       if (about === 'issues/comments') return found('pull_requests', pull.conversation, { paged: true });
       if (about === 'issues/events') return found('pull_requests', pull.events(), { paged: true });
     }
 
-    const pulls = [...this.#pulls.values()].filter((p) => p.slug === slug);
     if (method === 'POST' && path === '/pulls') {
       const { title, head } = body as { title: string; head: string };
-      return found('pull_requests', null, { status: 201, write: () => this.open(slug, pulls.length + 1, head, { title }).describe() });
+      const number = [...this.#pulls.values()].filter((p) => p.slug === slug).length + 1;
+      return found('pull_requests', null, { status: 201, write: () => this.open(slug, number, head, { title }).describe() });
     }
-    const reported = /^\/commits\/([0-9a-f]+)\/(check-runs|status)$/.exec(path);
-    const on = reported && pulls.find((p) => p.headSha === reported[1] || p.runsOn(reported[1]!) || p.statusesOn(reported[1]!));
-    if (on && reported[2] === 'check-runs') return found('checks', on.runsOn(reported[1]!) ?? [], { paged: true, member: 'check_runs' });
-    if (on) return found('statuses', on.statusesOn(reported![1]!) ?? [], { paged: true, member: 'statuses' });
-
-    const annotated = /^\/check-runs\/(\d+)\/annotations$/.exec(path);
-    if (annotated) return found('checks', pulls.map((p) => p.annotationsOf(Number(annotated[1]))).find((a) => a !== undefined));
-    const logged = /^\/actions\/jobs\/(\d+)\/logs$/.exec(path);
-    if (logged) return found('actions', pulls.some((p) => p.logOf(Number(logged[1])) !== undefined) ? '' : undefined, { status: 302, location: `https://${LOG_HOST}/${logged[1]}?sig=signed` });
     return null;
   }
 
@@ -361,15 +299,6 @@ export class FakePullRequests {
     if (this.graphqlDown) return { data: null, errors: [{ message: 'Something went wrong' }] };
     const nodes = this.find(slug, variables.number)?.threads() ?? [];
     return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } } };
-  }
-
-  /** The log behind a signed address, or null for any other address. */
-  download(url: URL, headers: Headers): Response | null {
-    if (url.host !== LOG_HOST) return null;
-    const token = headers.get('authorization');
-    if (token !== null) this.leaked.push(token);
-    const job = Number(url.pathname.slice(1));
-    return new Response([...this.#pulls.values()].map((p) => p.logOf(job)).find((log) => log !== undefined));
   }
 
   #post(pull: FakePull, about: string, { body }: { body: string }, found: (needs: RepoAnswer['needs'], what: unknown, more?: Partial<RepoAnswer>) => RepoAnswer): RepoAnswer {

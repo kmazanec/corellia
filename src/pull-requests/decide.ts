@@ -6,10 +6,10 @@
 import type { PrStanding } from '../contract/pull-request.js';
 import type { JobState } from '../contract/jobs.js';
 import { oneLine } from '../triage/quoted-evidence.js';
-import { brokenBefore, inWords, named, outstanding, unansweredChecks, type Outstanding } from './outstanding.js';
-import { wasOvertaken } from './overtaken.js';
+import { whatHangs, whatIsPending, whatMayFollow } from './awaited.js';
+import { brokenBefore, inWords, named, outstanding, unansweredChecks, type Outstanding, type Round } from './outstanding.js';
 import { itemsForRevision } from './review-items.js';
-import { countedRounds, lastDirection, whyNotRevise } from './revision-limits.js';
+import { countedRounds, lastDirection, whyNotFinished, whyNotRevise, type Obstacle } from './revision-limits.js';
 import type { PrDecision, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from './types.js';
 
 const MINUTE_MS = 60_000;
@@ -17,30 +17,23 @@ const MINUTE_MS = 60_000;
 export const QUIET_MS = 2 * MINUTE_MS;
 /** How long after the first failure to wait for the checks still running. */
 export const OTHER_CHECKS_MS = 15 * MINUTE_MS;
-/** How long a new commit may have no checks before it is taken to have none. */
-export const CHECKS_APPEAR_MS = 5 * MINUTE_MS;
-/** How long after a check finishes the ones that waited for it may take to appear. */
-export const CHECKS_FOLLOW_MS = MINUTE_MS;
-/** How long GitHub is given to work out whether the branch merges. */
-export const MERGEABLE_MS = MINUTE_MS / 2;
 
 export function decide(record: PullRequestRecord, snapshot: PullRequestSnapshot, terms: RevisionTerms): PrDecision {
   const stopped = whyStopped(record, snapshot, terms);
   if (stopped !== null) return stands('stopped', stopped);
 
-  const underWay = UNDER_WAY[terms.lastRevision?.state ?? 'done'];
+  const underWay = UNDER_WAY[terms.jobs.get(record.revisions.at(-1)?.jobId ?? '')?.state ?? 'done'];
   if (underWay !== undefined) return stands('revising', underWay);
 
-  const rounds = countedRounds(record, snapshot);
-  // One that somebody pushed ahead of had no chance to deal with what it was given.
-  const open = outstanding(record, snapshot, wasOvertaken(terms.lastRevision) ? rounds.slice(0, -1) : rounds);
-  if (open.length === 0) return whenNothingIsOpen(record, snapshot, terms.now);
+  const rounds = countedRounds(record, snapshot, terms);
+  const open = outstanding(record, snapshot, rounds);
+  if (open.length === 0) return whenNothingIsOpen(record, snapshot, rounds, terms);
 
   const early = whyTooEarly(open, snapshot, terms.now);
   if (early !== null) return stands('settling', early.reason, early.until);
 
-  const stuck = whyNotRevise(open, rounds, terms);
-  if (stuck !== null) return stands('stuck', stuck);
+  const obstacle = whyNotRevise(open, rounds, snapshot, terms);
+  if (obstacle !== null) return stuckOn(obstacle);
 
   return { ...stands('revising', `A revision is to deal with ${inWords(open)}.`), revise: itemsForRevision(open) };
 }
@@ -71,40 +64,48 @@ function whyTooEarly(open: readonly Outstanding[], { checks }: PullRequestSnapsh
   return now < enoughAt ? { reason: `Other checks have not finished yet, beside ${inWords(open)}.`, until: enoughAt } : null;
 }
 
-/** Ready, unless something is still unknown, or only a person can find it out. */
-function whenNothingIsOpen(record: PullRequestRecord, snapshot: PullRequestSnapshot, now: number): PrDecision {
-  const { checks, mergeable } = snapshot;
-  if (checks.some((c) => c.state === 'running')) return stands('settling', 'Not every check has finished.');
-  if (mergeable === null) return stands('settling', 'GitHub is working out whether it merges cleanly.', now + MERGEABLE_MS);
+/** Where it stands once nothing is left to come; until then it settles. */
+function whenNothingIsOpen(record: PullRequestRecord, snapshot: PullRequestSnapshot, rounds: readonly Round[], terms: RevisionTerms): PrDecision {
+  const hanging = whatHangs(record, snapshot, terms.now);
+  const pending = hanging === null ? whatIsPending(record, snapshot, terms.now) : null;
+  if (pending !== null) return stands('settling', pending.reason, pending.until);
 
-  const appearedBy = checks.length === 0 ? checksDueBy(record, snapshot, now) : Math.max(...checks.map((c) => c.finishedAt ?? 0)) + CHECKS_FOLLOW_MS;
-  if (now < appearedBy) {
-    return stands('settling', checks.length === 0 ? 'No check has started on the latest commit yet.' : 'The checks have only just finished, and more may follow.', appearedBy);
-  }
-
-  const unanswered = unansweredChecks(snapshot);
-  if (unanswered.here.length > 0) {
-    const them = unanswered.here.length === 1 ? 'it' : 'them';
-    return stands('stuck', `${named(unanswered.here)} finished without an answer. Somebody has to run ${them} again or let ${them} go on.`);
-  }
-
-  const base = oneLine(snapshot.base, 80);
-  const broken = brokenBefore(snapshot);
-  const before = [
-    ...(broken.length === 0 ? [] : [`${named(broken)} ${broken.length === 1 ? 'fails' : 'fail'} both here and on ${base}`]),
-    ...(unanswered.onBaseToo.length === 0 ? [] : [`${named(unanswered.onBaseToo)} ${unanswered.onBaseToo.length === 1 ? 'has' : 'have'} passed neither here nor on ${base}`]),
-  ];
-  if (before.length > 0) return stands('ready', `Nothing is unanswered and it merges cleanly, but ${before.join(', and ')}.`);
-  return stands('ready', `${checks.length === 0 ? 'It has no checks' : 'Its checks pass'}, nothing is unanswered, and it merges cleanly.`);
+  const end = whereItEnds(snapshot, whyNotFinished(rounds, snapshot, terms), hanging ?? whatNeedsAnswering(snapshot));
+  const more = whatMayFollow(record, snapshot, terms.now);
+  // Where it already stands on this commit, that was waited for.
+  const isKnown = record.standing?.headSha === snapshot.headSha && record.standing.is === end.standing;
+  return more === null || isKnown ? end : stands('settling', more.reason, more.until);
 }
 
-/** When a commit with no checks is taken to have none. A commit is as old as the first look that found it. */
-function checksDueBy({ standing }: PullRequestRecord, { headSha }: PullRequestSnapshot, now: number): number {
-  if (standing?.headSha !== headSha) return now + CHECKS_APPEAR_MS;
-  // Its checks were waited for before it was called ready.
-  return standing.is === 'ready' ? standing.since : standing.since + CHECKS_APPEAR_MS;
+function whereItEnds(snapshot: PullRequestSnapshot, shortfall: Obstacle | null, needsAPerson: string | null): PrDecision {
+  if (shortfall !== null) return stuckOn(shortfall);
+  if (needsAPerson !== null) return stands('stuck', needsAPerson);
+  return snapshot.draft ? stands('settling', `It is a draft. ${inShort(snapshot)}`) : stands('ready', inShort(snapshot));
+}
+
+/** What to say of the checks that finished without an answer here only, or null when there are none. */
+function whatNeedsAnswering(snapshot: PullRequestSnapshot): string | null {
+  const { here } = unansweredChecks(snapshot);
+  if (here.length === 0) return null;
+  const them = here.length === 1 ? 'it' : 'them';
+  return `${named(here)} finished without an answer. Somebody has to run ${them} again or let ${them} go on.`;
+}
+
+/** What is to be said of one that needs nothing more. */
+function inShort(snapshot: PullRequestSnapshot): string {
+  const base = oneLine(snapshot.base, 80);
+  const broken = brokenBefore(snapshot);
+  const unanswered = unansweredChecks(snapshot).onBaseToo;
+  const before = [
+    ...(broken.length === 0 ? [] : [`${named(broken)} ${broken.length === 1 ? 'fails' : 'fail'} both here and on ${base}`]),
+    ...(unanswered.length === 0 ? [] : [`${named(unanswered)} ${unanswered.length === 1 ? 'has' : 'have'} passed neither here nor on ${base}`]),
+  ];
+  if (before.length > 0) return `Nothing is unanswered and it merges cleanly, but ${before.join(', and ')}.`;
+  return `${snapshot.checks.length === 0 ? 'It has no checks' : 'Its checks pass'}, nothing is unanswered, and it merges cleanly.`;
 }
 
 function stands(standing: PrStanding, reason: string, lookAgainAt: number | null = null): PrDecision {
   return { standing, reason, revise: [], lookAgainAt };
 }
+
+const stuckOn = (obstacle: Obstacle): PrDecision => ({ ...stands('stuck', obstacle.reason), ...obstacle });

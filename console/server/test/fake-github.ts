@@ -4,14 +4,16 @@
  * them. It checks what GitHub checks (the client secret, PKCE, one-time codes and
  * refresh tokens, the App's JWT signature, an installation token's repo and
  * permissions), so a flow that would fail there fails here. What a repo holds is
- * in `fake-github-repos.ts`, and its pull requests in `fake-pull-requests.ts`.
+ * in `fake-github-repos.ts`, its pull requests in `fake-pull-requests.ts`, and what
+ * CI says of its commits in `fake-ci.ts`.
  */
 
 import { createHash, createHmac, createVerify, generateKeyPairSync, randomBytes } from 'node:crypto';
 
 import type { GitHubApp } from '../src/identity/app-registry.js';
+import { FakeCi } from './fake-ci.js';
 import { FakeRepos, type RepoAnswer } from './fake-github-repos.js';
-import { FakePullRequests } from './fake-pull-requests.js';
+import { FakePullRequests, githubTime } from './fake-pull-requests.js';
 
 export type Permission = 'pull' | 'triage' | 'push' | 'maintain' | 'admin';
 
@@ -94,8 +96,12 @@ export class FakeGitHub {
   readonly manifestCodes = new Set<string>();
   /** Where a branch is, for a test whose git is real. */
   headOf: ((slug: string, branch: string) => string) | null = null;
-  /** Branches, commits, checks, and issues. */
-  readonly repos = new FakeRepos();
+  /** While set, what every call as an installation is turned down with. */
+  refusal: { status: number; headers?: Record<string, string> } | null = null;
+  /** Checks, statuses, and runs of GitHub Actions. */
+  readonly ci: FakeCi;
+  /** Branches, commits, and issues. */
+  readonly repos: FakeRepos;
   readonly pulls: FakePullRequests;
 
   readonly #now: () => number;
@@ -112,10 +118,14 @@ export class FakeGitHub {
 
   constructor(now: () => number) {
     this.#now = now;
+    const repoId = (slug: string) => this.repo(slug).id;
+    this.ci = new FakeCi({ time: () => githubTime(now()), commitAt: (slug, ref) => this.repos.commitAt(slug, ref) ?? (this.pulls.has(slug, ref) ? ref : undefined) });
+    this.repos = new FakeRepos({ ci: this.ci, repoId });
     this.pulls = new FakePullRequests({
       now,
       repos: this.repos,
-      repoId: (slug) => this.repo(slug).id,
+      ci: this.ci,
+      repoId,
       account: (login) => this.#person(login),
       permission: (login, slug) => this.#collaborator(login, slug),
       headOf: (slug, branch) => this.headOf?.(slug, branch) ?? null,
@@ -242,7 +252,7 @@ export class FakeGitHub {
     const headers = new Headers(init?.headers);
     const token = headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
     const answer =
-      url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : (this.pulls.download(url, headers) ?? this.#api(url, token, init));
+      url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : (this.ci.download(url, headers) ?? this.#api(url, token, init));
     await this.onAnswer?.(url.pathname);
     // Redirects are followed for whoever does not ask to see them, with the headers they sent.
     const next = answer.headers.get('location');
@@ -332,6 +342,7 @@ export class FakeGitHub {
 
   #asInstallation(url: URL, token: InstallationToken, method: string, body: unknown): Response {
     if (token.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
+    if (this.refusal !== null) return Response.json({ message: 'Not now' }, this.refusal);
     if (url.pathname === '/installation/repositories') return json({ total_count: token.repos.length, repositories: token.repos });
     const answer = url.pathname === '/graphql' ? this.#graphql(body) : this.#aboutRepo(url, method, body);
     if (answer === null || !token.repos.some((r) => r.full_name === answer.repo)) return json({ message: 'Not Found' }, 404);
@@ -344,7 +355,7 @@ export class FakeGitHub {
 
   #aboutRepo(url: URL, method: string, body: unknown): RepoAnswer | null {
     const [, slug, path = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname) ?? [];
-    return slug === undefined ? null : (this.pulls.answer({ method, slug, path, body }) ?? this.repos.answer(url));
+    return slug === undefined ? null : (this.pulls.answer({ method, slug, path, body }) ?? this.ci.answer(slug, path, url.searchParams) ?? this.repos.answer(url));
   }
 
   #graphql(body: unknown): RepoAnswer {

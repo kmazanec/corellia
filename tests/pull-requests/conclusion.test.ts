@@ -10,7 +10,7 @@ import { expectedPass } from '../../src/eval/golden/golden-set.js';
 import { goldenCandidates, labeledGoldenCandidates } from '../../src/eventlog/projections.js';
 import { conclude } from '../../src/pull-requests/conclusion.js';
 import { projectPullRequests, type LoggedEvent } from '../../src/pull-requests/record.js';
-import { REVERT_WINDOW_MS, revertsIn, type LandedCommit } from '../../src/pull-requests/reverts.js';
+import { REVERT_WINDOW_MS, revertsIn, takesBack, type LandedCommit } from '../../src/pull-requests/reverts.js';
 import type { PullRequestSnapshot } from '../../src/pull-requests/types.js';
 import { answered, concluded, DAY, HOUR, MERGE, NOW, opened, ORIGIN, pushed, recordOf, revised, snapshot, stood, URL } from './fixtures.js';
 
@@ -61,7 +61,7 @@ describe('merging and then reverting a pull request', () => {
     expect(labels()).toEqual([[ORIGIN, ...merged], ['leaf', ...merged], ['fix', ...merged], ['elsewhere', undefined, undefined, undefined]]);
 
     const landed = commit(`Revert "Limit requests per key (#12)"\n\nThis reverts commit ${MERGE}.\n\nIt locked out every\u202e customer on one key.`);
-    const [found] = revertsIn([landed], [record()], NOW + DAY);
+    const [found] = revertsIn([landed], [record()], 'acme/widgets', NOW + DAY);
     add(conclude(found!.record, found!.revert, NOW + DAY));
     const rejected = ['rejected', 'github:pull-request', 'It locked out every customer on one key.'];
     expect(labels()).toEqual([[ORIGIN, ...rejected], ['leaf', ...rejected], ['fix', ...rejected], ['elsewhere', undefined, undefined, undefined]]);
@@ -74,18 +74,18 @@ describe('merging and then reverting a pull request', () => {
 
     // GitHub still calls it merged, and the revert is still in the history.
     expect(conclude(record(), over('merged', 'Nice, thank you.'), NOW + 2 * DAY)).toEqual([]);
-    expect(revertsIn([landed], [record()], NOW + 2 * DAY)).toEqual([]);
+    expect(revertsIn([landed], [record()], 'acme/widgets', NOW + 2 * DAY)).toEqual([]);
   });
 });
 
 describe('conclude', () => {
   const labels = (events: FactoryEvent[]) => events.flatMap((e) => (e.type === 'golden-label' ? [[e.goalId, e.outcome]] : []));
 
-  it('labels the opener and the revisions that changed the branch, and no others', () => {
-    const record = recordOf(revised(1, ['a']), pushed(1), revised(2, ['b']), answered(2, 'b', { outcome: 'answered' }), revised(3, ['c']), answered(3, 'c'));
+  it('labels the opener and the revisions that pushed to the branch, and no others', () => {
+    const record = recordOf(revised(1, ['a']), pushed(1), revised(2, ['b']), answered(2, 'b', { outcome: 'answered' }), revised(3, ['c']), answered(3, 'c'), revised(4, ['d']), pushed(4));
     const events = conclude(record, over('closed', null), NOW);
     expect(events[0]).toEqual({ type: 'pr-concluded', at: NOW - HOUR, goalId: ORIGIN, url: URL, conclusion: 'closed', by: 'ada' });
-    expect(labels(events)).toEqual([[ORIGIN, 'rejected'], [`${ORIGIN}-revision-1`, 'rejected'], [`${ORIGIN}-revision-3`, 'rejected']]);
+    expect(labels(events)).toEqual([[ORIGIN, 'rejected'], [`${ORIGIN}-revision-1`, 'rejected'], [`${ORIGIN}-revision-4`, 'rejected']]);
     expect(events.slice(1).every((e) => e.type === 'golden-label' && e.note === undefined && e.at === NOW)).toBe(true);
   });
 
@@ -119,13 +119,14 @@ describe('conclude', () => {
 
 describe('revertsIn', () => {
   const merged = recordOf(concluded('merged', { sha: MERGE, at: NOW - 13 * DAY }));
-  const found = (message: string, now = NOW) => revertsIn([commit('An unrelated change'), commit(message)], [merged], now);
+  const found = (message: string, now = NOW) => revertsIn([commit('An unrelated change'), commit(message)], [merged], 'acme/gizmos', now);
 
   it.each([
     ['the commit', `Revert "Limit"\n\nThis reverts commit ${MERGE}.`],
     ['a merge commit', `Revert "Merge pull request #12"\n\nThis reverts commit ${MERGE}, reversing\nchanges made to ${'e'.repeat(40)}.`],
     ['the start of its sha', `Revert "Limit"\n\nThis reverts commit ${MERGE.slice(0, 9)}.`],
     ['the pull request', 'Revert "Limit" (#13)\n\nReverts Acme/Widgets#12'],
+    ['the pull request, by the name its repo has now', 'Revert "Limit" (#13)\n\nReverts acme/Gizmos#12'],
     ['the pull request by number', 'Revert "Limit" (#13)\n\nReverts #12'],
   ])('knows a revert by %s, and that nobody gave a reason', (_label, message) => {
     expect(found(message)).toEqual([{ record: merged, revert: { sha: REVERT, by: 'grace', reason: null } }]);
@@ -140,10 +141,21 @@ describe('revertsIn', () => {
     expect(found(message)).toEqual([]);
   });
 
+  it('gives every commit that claims to be one, since the first may not be', () => {
+    const claims = [commit('Reverts #12', 'e'.repeat(40)), commit(`This reverts commit ${MERGE}.\n\nIt was slow.`)];
+    expect(revertsIn(claims, [merged], 'acme/widgets', NOW).map(({ revert }) => [revert.sha, revert.reason])).toEqual([['e'.repeat(40), null], [REVERT, 'It was slow.']]);
+  });
+
+  it('is borne out by a commit that touches something the pull request changed', () => {
+    expect(takesBack(['docs/a.md', 'src/limit.ts'], ['src/limit.ts'])).toBe(true);
+    expect(takesBack(['src/limits.ts'], ['src/limit.ts'])).toBe(false);
+    expect(takesBack([], ['src/limit.ts'])).toBe(false);
+  });
+
   it('looks back a fixed time, and only at what stands merged', () => {
     const message = `This reverts commit ${MERGE}.`;
     expect(found(message, NOW - 13 * DAY + REVERT_WINDOW_MS)).toHaveLength(1);
     expect(found(message, NOW - 13 * DAY + REVERT_WINDOW_MS + 1)).toEqual([]);
-    expect(revertsIn([commit(message)], [recordOf(), recordOf(concluded('closed'))], NOW)).toEqual([]);
+    expect(revertsIn([commit(message)], [recordOf(), recordOf(concluded('closed'))], 'acme/widgets', NOW)).toEqual([]);
   });
 });

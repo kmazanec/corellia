@@ -63,7 +63,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
   const asked = async (body: string) => {
     const { id } = pull.comment('ana', 'src/a.ts', 3, body);
     h.console.advance(5 * MINUTE);
-    await h.console.pullRequests.poll();
+    await h.poll();
     return { item: `comment-${id}`, jobId: (await h.revisions()).at(-1)!.id };
   };
 
@@ -106,7 +106,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
     h.console.advance(MINUTE);
     const merged = await opened('job-2', 8);
     merged.merge('ben');
-    await h.console.pullRequests.poll();
+    await h.poll();
 
     const shown = await list(ana);
     expect(shown.map((p) => [p.number, p.standing?.is ?? null, p.ended?.as ?? null])).toEqual([
@@ -160,7 +160,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
 
     await h.console.pullRequests.idle();
     expect((await only()).standing).toMatchObject({ is: 'stopped', reason: 'ana told the factory to leave this pull request alone.' });
-    await h.console.pullRequests.poll();
+    await h.poll();
     expect(await revisions()).toEqual(['cancelled']);
   });
 
@@ -198,13 +198,35 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
     expect((await resume(ana)).status).toBe(200);
   });
 
+  it('takes dollars only from somebody who has room for them under their own cap, whoever the job is for', async () => {
+    const { identity, github } = h.console;
+    const ben = await h.console.signIn('ben');
+    const cap = (login: string, capUsd: number | null) => identity.spendCaps.capUser(h.orgId, String(github.user(login).id), { capUsd, by: 'ada' });
+    await cap('ben', 1);
+    expect((await resume(ben, { allowUsd: 4 })).status).toBe(422);
+    expect((await resume(ana, { allowUsd: 4 })).status).toBe(200);
+    await cap('ben', null);
+    await cap('ana', 1);
+    expect((await resume(ben, { allowUsd: 4 })).status).toBe(422);
+    expect(await told()).toHaveLength(1);
+    expect((await resume(ben)).status).toBe(200);
+  });
+
+  it('shows no sum for improvement work that its envelope bounds, and takes no dollars for it', async () => {
+    await h.console.pool.query(`UPDATE corellia_jobs SET kind = 'improvement', input = input - 'spendCeilingUsd'`);
+    expect((await only()).money).toMatchObject({ allowedUsd: null, leftUsd: null });
+    const res = await resume(ana, { allowUsd: 4 });
+    expect([res.status, await res.json()]).toEqual([422, { error: expect.stringContaining('standing envelope of acme/widgets') }]);
+    expect((await resume(ana)).status).toBe(200);
+  });
+
   it('directs nothing that has ended, and does not promise to go on where pull requests are not followed', async () => {
     await h.console.identity.repos.configure(REPO, { followPullRequests: false }, 'ada');
     expect((await only()).unwatched).toBe('not-followed');
     expect(await (await resume(ana)).json()).toEqual({ error: expect.stringContaining('not set to follow pull requests on acme/widgets') });
 
     pull.merge('ben');
-    await h.console.pullRequests.poll();
+    await h.poll();
     for (const act of [stop, resume]) {
       const res = await act(ana);
       expect(res.status).toBe(409);

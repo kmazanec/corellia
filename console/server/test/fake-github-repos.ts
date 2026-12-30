@@ -1,6 +1,8 @@
-/** What repos on the fake GitHub hold: a default branch and its commits, checks on them, and issues. */
+/** What repos on the fake GitHub hold: a default branch and its commits, and issues. What CI says of the commits is in `fake-ci.ts`. */
 
 import { createHash } from 'node:crypto';
+
+import type { CheckDetails, CheckResult, FakeCi } from './fake-ci.js';
 
 export interface FakeFile {
   filename: string;
@@ -12,7 +14,6 @@ interface Commit {
   commit: { message: string };
   author: { login: string } | null;
   files: FakeFile[];
-  checks: { id: number; name: string; status: string; conclusion: string | null; started_at: string; completed_at: string | null }[];
 }
 interface Issue {
   number: number;
@@ -50,6 +51,13 @@ class Repo {
 
 export class FakeRepos {
   readonly #repos = new Map<string, Repo>();
+  readonly #ci: FakeCi;
+  readonly #repoId: (slug: string) => number;
+
+  constructor(deps: { ci: FakeCi; repoId: (slug: string) => number }) {
+    this.#ci = deps.ci;
+    this.#repoId = deps.repoId;
+  }
 
   /** The repo `slug`, created empty when it is new. */
   repo(slug: string): Repo {
@@ -69,21 +77,22 @@ export class FakeRepos {
   land(slug: string, message: string, files: (string | FakeFile)[], author: string | null = null): string {
     const { commits } = this.repo(slug);
     const sha = createHash('sha1').update(`${slug}:${commits.length}`).digest('hex');
-    commits.push({ sha, commit: { message }, author: author === null ? null : { login: author }, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
+    commits.push({ sha, commit: { message }, author: author === null ? null : { login: author }, files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
     return sha;
   }
 
-  /** Report checks on the head commit: a conclusion for each name, or null while it still runs. */
-  check(slug: string, results: Record<string, 'success' | 'failure' | 'timed_out' | 'skipped' | 'cancelled' | 'action_required' | null>): void {
-    const at = '2026-12-30T00:00:00Z';
-    this.repo(slug).commits.at(-1)!.checks = Object.entries(results).map(([name, conclusion], i) => ({
-      id: i + 1,
-      name,
-      conclusion,
-      status: conclusion === null ? 'in_progress' : 'completed',
-      started_at: at,
-      completed_at: conclusion === null ? null : at,
-    }));
+  /** Report checks on the head commit in place of those it had: a conclusion for each name, or null while it still runs. */
+  check(slug: string, results: Record<string, CheckResult | null>, details?: CheckDetails): void {
+    const { defaultBranch, commits } = this.repo(slug);
+    const { sha } = commits.at(-1)!;
+    this.#ci.clear(sha);
+    for (const [name, result] of Object.entries(results)) this.#ci.check(sha, { repoId: this.#repoId(slug), name: defaultBranch }, name, result, details);
+  }
+
+  /** The commit that `ref`, a sha or the default branch, is; undefined for one the repo does not have. */
+  commitAt(slug: string, ref: string): string | undefined {
+    const { defaultBranch, commits } = this.#repos.get(slug) ?? new Repo();
+    return ref === `heads/${defaultBranch}` ? commits.at(-1)?.sha : commits.find((c) => c.sha === ref)?.sha;
   }
 
   openIssue(slug: string, number: number, title: string, body: string | null, ...labels: string[]): Issue {
@@ -104,13 +113,8 @@ export class FakeRepos {
 
     if (path === '') return found('metadata', { full_name: slug, default_branch: repo.defaultBranch });
     if (path === `/commits/${encodeURIComponent(`heads/${repo.defaultBranch}`)}`) return found('contents', repo.commits.find((c) => c.sha === repo.movedBackTo) ?? repo.commits.at(-1));
-    const reported = /^\/commits\/([^/]+)\/(check-runs|status)$/.exec(path);
-    if (reported) {
-      const onHead = reported[1] === encodeURIComponent(`heads/${repo.defaultBranch}`);
-      const commit = onHead ? repo.commits.at(-1) : repo.commits.find((c) => c.sha === reported[1]);
-      if (reported[2] === 'status') return { ...found('statuses', commit && []), paged: true, member: 'statuses' };
-      return { ...found('checks', commit?.checks), paged: true, member: 'check_runs' };
-    }
+    const commit = /^\/commits\/([0-9a-f]+)$/.exec(path);
+    if (commit) return found('contents', repo.commits.find((c) => c.sha === commit[1]));
     const compared = /^\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(path);
     if (compared) return found('contents', this.#compare(repo, compared[1]!, compared[2]!));
     if (path === '/issues') return found('issues', this.#list(slug, repo, url.searchParams));

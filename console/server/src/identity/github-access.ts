@@ -9,12 +9,12 @@
  */
 
 import type { AccountType, OrgRole, RepoPermission } from '../db/schema.js';
-import { GitHubApiError, githubRequest } from '../factory.js';
+import { GitHubApiError, githubRequest, isRateLimited } from '../factory.js';
 import { parseRepoSlug, repoKey } from './repo-slug.js';
 
 const PAGE = 100;
 const PAGES_AT_ONCE = 5;
-/** Repos past this many pages are treated as not reachable. */
+/** What a list has past this many pages is not read: repos there are treated as not reachable. */
 const MAX_PAGES = 100;
 
 /** An installation as GitHub describes it, for a user or for the App. */
@@ -124,33 +124,44 @@ async function ifPermitted<T, R>(read: () => Promise<T>, refused: R): Promise<T 
   try {
     return await read();
   } catch (err) {
-    if (err instanceof GitHubApiError && (err.status === 404 || (err.status === 403 && !/rate limit/i.test(err.message)))) return refused;
+    if (err instanceof GitHubApiError && (err.status === 404 || (err.status === 403 && !isRateLimited(err)))) return refused;
     throw err;
   }
 }
 
-/** Every page of a list endpoint, with the pages after the first read a few at a time. */
+/** Everything a list endpoint has. */
 export async function readPages<T>(path: string, member: string | null, token: string, fetchImpl: typeof fetch): Promise<T[]> {
+  const items: T[] = [];
+  await eachPage<T>(path, member, token, fetchImpl, (page) => void items.push(...page));
+  return items;
+}
+
+/**
+ * Give `take` every page of a list endpoint in order, so that a long list need not
+ * be held whole. Pages after the first are read a few at a time where GitHub says
+ * how many there are.
+ */
+export async function eachPage<T>(path: string, member: string | null, token: string, fetchImpl: typeof fetch, take: (page: T[]) => void | Promise<void>): Promise<void> {
   const read = async (page: number): Promise<{ items: T[]; total: number | null }> => {
-    const body = await githubRequest<unknown>({ path: `${path}?per_page=${PAGE}&page=${page}`, token, operation: `list ${path}` }, fetchImpl);
+    const query = `${path.includes('?') ? '&' : '?'}per_page=${PAGE}&page=${page}`;
+    const body = await githubRequest<unknown>({ path: `${path}${query}`, token, operation: `list ${path}` }, fetchImpl);
     if (member === null) return { items: body as T[], total: null };
     const wrapped = body as Record<string, unknown>;
-    return { items: wrapped[member] as T[], total: wrapped['total_count'] as number };
+    return { items: wrapped[member] as T[], total: (wrapped['total_count'] as number | undefined) ?? null };
   };
   const first = await read(1);
-  const items = [...first.items];
+  await take(first.items);
   if (first.total === null) {
-    for (let page = 2, last = first.items.length; last === PAGE && page <= MAX_PAGES; page++) {
+    for (let page = 2, last = first.items.length; last >= PAGE && page <= MAX_PAGES; page++) {
       const next = await read(page);
-      items.push(...next.items);
+      await take(next.items);
       last = next.items.length;
     }
-    return items;
+    return;
   }
   const pages = Math.min(Math.ceil(first.total / PAGE), MAX_PAGES);
   for (let page = 2; page <= pages; page += PAGES_AT_ONCE) {
     const batch = Array.from({ length: Math.min(PAGES_AT_ONCE, pages - page + 1) }, (_, i) => read(page + i));
-    for (const { items: more } of await Promise.all(batch)) items.push(...more);
+    for (const { items } of await Promise.all(batch)) await take(items);
   }
-  return items;
 }

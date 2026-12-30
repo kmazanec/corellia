@@ -4,12 +4,13 @@
  * says when to look.
  *
  * Null answers mean "not ours to read": the installation does not cover the
- * repo, or has not granted the permission. Outages throw.
+ * repo, or has not granted the permission. Outages throw, and so does having asked too much.
  */
 
 import { GitHubApiError, githubRequest, RepoTokens, type ChangedPath, type LandedCommit } from '../factory.js';
 import type { AppRegistry } from '../identity/app-registry.js';
 import { readPages } from '../identity/github-access.js';
+import type { RateLimits } from '../identity/rate-limits.js';
 import { repoKey } from '../identity/repo-slug.js';
 import type { ReadyRepo } from '../proposals/ready-repos.js';
 
@@ -64,12 +65,14 @@ interface RawIssue {
 
 export class GitHubReader {
   readonly #fetch: typeof fetch;
+  readonly #limits: RateLimits;
   readonly #code: RepoTokens;
   /** Apart from {@link #code}, so an installation that has not granted issues still has its merges and CI read. */
   readonly #issues: RepoTokens;
 
-  constructor({ apps, fetchImpl, now }: { apps: AppRegistry; fetchImpl: typeof fetch; now: () => number }) {
+  constructor({ apps, fetchImpl, limits, now }: { apps: AppRegistry; fetchImpl: typeof fetch; limits: RateLimits; now: () => number }) {
     this.#fetch = fetchImpl;
+    this.#limits = limits;
     const appKey = () => apps.required();
     this.#code = new RepoTokens({ appKey, fetchImpl, now, permissions: { contents: 'read', checks: 'read', metadata: 'read' } });
     this.#issues = new RepoTokens({ appKey, fetchImpl, now, permissions: { issues: 'read', metadata: 'read' } });
@@ -98,14 +101,9 @@ export class GitHubReader {
 
   /** The checks on one commit, taken together. One failure decides it; passing needs all of them finished. */
   async ciState(repo: ReadyRepo, sha: string): Promise<CiState> {
-    const token = await this.#code.tokenFor(repo.installationId, repo);
-    if (token === null) return { state: 'undecided' };
-    const runs = await readPages<{ name: string; status: string; conclusion: string | null }>(
-      `/repos/${repo.repo}/commits/${sha}/check-runs`,
-      'check_runs',
-      token.token,
-      this.#fetch,
-    );
+    const path = `/repos/${repo.repo}/commits/${sha}/check-runs`;
+    const runs = await this.#ask(this.#code, repo, (token) => readPages<{ name: string; status: string; conclusion: string | null }>(path, 'check_runs', token, this.#fetch));
+    if (runs === null) return { state: 'undecided' };
     const checks = runs.filter((r) => FAILED.has(r.conclusion ?? '')).map((r) => r.name);
     if (checks.length > 0) return { state: 'failing', checks };
     return runs.length > 0 && runs.every((r) => r.status === 'completed') ? { state: 'passing' } : { state: 'undecided' };
@@ -127,15 +125,23 @@ export class GitHubReader {
     return found?.number === number ? found : 'gone';
   }
 
-  async #read<T>(tokens: RepoTokens, repo: ReadyRepo, path: string, operation: string): Promise<T | null> {
-    const token = await tokens.tokenFor(repo.installationId, repo);
-    if (token === null) return null;
-    try {
-      return await githubRequest<T>({ path: `/repos/${repo.repo}${path}`, token: token.token, operation }, this.#fetch);
-    } catch (err) {
-      if (err instanceof GitHubApiError && (err.status === 404 || err.status === 410)) return null;
-      throw err;
-    }
+  #read<T>(tokens: RepoTokens, repo: ReadyRepo, path: string, operation: string): Promise<T | null> {
+    return this.#ask(tokens, repo, async (token) => {
+      try {
+        return await githubRequest<T>({ path: `/repos/${repo.repo}${path}`, token, operation }, this.#fetch);
+      } catch (err) {
+        if (err instanceof GitHubApiError && (err.status === 404 || err.status === 410)) return null;
+        throw err;
+      }
+    });
+  }
+
+  /** Ask with one of `tokens`, or not at all when there is none to be had. */
+  #ask<T>(tokens: RepoTokens, repo: ReadyRepo, ask: (token: string) => Promise<T>): Promise<T | null> {
+    return this.#limits.keep(repo.installationId, async () => {
+      const token = await tokens.tokenFor(repo.installationId, repo);
+      return token === null ? null : ask(token.token);
+    });
   }
 }
 

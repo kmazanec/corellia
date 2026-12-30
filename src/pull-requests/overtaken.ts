@@ -4,7 +4,7 @@
  * says so in its detail, which is all the control plane sees of why it ended.
  */
 
-import type { RevisionTerms } from './types.js';
+import type { RevisionJob } from './types.js';
 
 const OVERTAKEN = 'Somebody pushed to this pull request while it was being revised';
 
@@ -15,6 +15,6 @@ export class Overtaken extends Error {
   }
 }
 
-export function wasOvertaken(job: RevisionTerms['lastRevision']): boolean {
-  return job?.state === 'failed' && job.detail?.startsWith(OVERTAKEN) === true;
+export function wasOvertaken({ state, detail }: RevisionJob): boolean {
+  return state === 'failed' && detail?.startsWith(OVERTAKEN) === true;
 }

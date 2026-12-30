@@ -40,7 +40,7 @@ export function withReview(run: readonly FactoryEvent[], stepMs = 1_500): Factor
   const [record] = projectPullRequests([{ jobId: root.goalId, event: opened }]);
 
   const waiting: FactoryEvent = { type: 'pr-standing-changed', at: tick(), ...about, standing: 'settling', reason: 'Not every check has finished.', headSha: HEAD };
-  const { standing, reason, revise } = decide(record!, reviewed(at), { followed: true, leftUsd: 10, lastRevision: null, now: at });
+  const { standing, reason, revise } = decide(record!, reviewed(at), { followed: true, leftUsd: 10, jobs: new Map(), now: at });
   const found: FactoryEvent = { type: 'pr-standing-changed', at: tick(), ...about, standing, reason, headSha: HEAD };
   const queuedAt = tick();
   const revision = revisionOf(record!, revise, root.goal, tick());
@@ -59,24 +59,23 @@ export function withReview(run: readonly FactoryEvent[], stepMs = 1_500): Factor
 /** The pull request once a check has failed on it and a reviewer has been through it. */
 function reviewed(now: number): PullRequestSnapshot {
   const then = now - 30 * MINUTE;
+  const check = { startedAt: then, finishedAt: then, onBase: null };
   const comment = { on: 'line' as const, by: 'mara', path: 'src/ingress/rate-limit.ts', at: then };
   return {
     state: 'open',
+    draft: false,
     base: 'main',
     headSha: HEAD,
     mergeable: true,
     checks: [
-      { name: 'typecheck', state: 'passed', finishedAt: then, output: '' },
-      { name: 'test', state: 'failed', finishedAt: then, output: FAILED_TEST },
+      { ...check, key: 'typecheck', name: 'typecheck', state: 'passed', output: '' },
+      { ...check, key: 'test', name: 'test', state: 'failed', output: FAILED_TEST },
     ],
-    failingOnBase: [],
-    unansweredOnBase: [],
     feedback: [
       { ...comment, id: 'comment-9001', githubId: 9001, line: 12, text: '`take` says nothing about what it takes. Could this be `takeToken`?' },
       { ...comment, id: 'comment-9002', githubId: 9002, line: 3, text: 'Does a key start with a full bucket after a restart?\n\nI could not find a test that says so.' },
     ],
     directions: [],
-    paths: ['src/ingress/rate-limit.ts'],
     ending: null,
   };
 }
@@ -96,7 +95,7 @@ Error: Process completed with exit code 1.`;
 /** The revision's own job, which answers everything it was given. */
 function revisionOf(record: PullRequestRecord, items: ReviewItem[], { title, spec, scope, budget }: Goal, startAt: number): FactoryEvent[] {
   const origin: CommissionInput = { id: record.pullRequest.openedBy, title, spec, scope, budget };
-  const commission = revisionCommission({ record, snapshot: { base: 'main', headSha: HEAD }, items, origin, criteria: [], leftUsd: 10 });
+  const commission = revisionCommission({ record, snapshot: { base: 'main', headSha: HEAD }, items, origin, held: { criteria: [], unmet: [] }, leftUsd: 10 });
   const { id, title: named, spec: given } = commission;
   const rootGoal: Goal = { id, type: 'revise-pr', parentId: null, title: named, spec: given, intent: 'production', scope, budget: commission.budget, memories: [] };
   const run = sampleRun({ jobId: id, title: named, startAt, modules: ['Deal with the review and the failed check'], rootGoal });

@@ -13,7 +13,7 @@
  */
 
 import type { EventSource } from '../events/event-source.js';
-import type { CommissionInput, HoldReporter, JobHold, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
+import type { CommissionInput, HoldReporter, JobHold, JobKind, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
 import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { JobIndex } from './job-index.js';
 import { jobView, type JobView } from './job-view.js';
@@ -65,6 +65,10 @@ export class ReadModel {
   /** What a job was commissioned with, when it came through the queue. */
   commission(jobId: string): CommissionInput | undefined {
     return this.#records.get(jobId)?.input;
+  }
+
+  kind(jobId: string): JobKind | undefined {
+    return this.#records.get(jobId)?.kind;
   }
 
   workers(): WorkerRecord[] {

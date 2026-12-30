@@ -1,7 +1,7 @@
 /**
  * When to look at which of the factory's pull requests (ADR-066): when GitHub says
  * something happened to one, when an earlier look said to look again, and every so
- * often at all that are open.
+ * often at all that are open or were closed lately.
  *
  * A delivery is trusted only to say where to look, so a forged, late, or repeated
  * one can at most cause a look that finds nothing new. One that fails costs nobody
@@ -14,7 +14,10 @@ import type pg from 'pg';
 
 import { corelliaJobs } from '../db/schema.js';
 import { readPullRequests, REVERT_WINDOW_MS, revertsIn, TERMINAL_JOB_STATES, type LandedCommit, type PullRequestRecord } from '../factory.js';
+import { RateLimited } from '../identity/rate-limits.js';
 import { readyRepo, type ReadyRepo } from '../proposals/ready-repos.js';
+import { BackOff } from './back-off.js';
+import { LookLine } from './look-line.js';
 import type { NextLook, PullRequestWatch } from './pull-request-watch.js';
 
 /** The parts of a delivery that say where to look. Anything may be missing or of another type. */
@@ -27,8 +30,8 @@ export interface PullRequestDelivery {
   branches?: unknown;
 }
 
-/** How long after a look failed to make it again. */
-const RETRY_MS = 60_000;
+/** How long after a pull request was closed to see whether it has been opened again. */
+const REOPENED_WITHIN_MS = 14 * 24 * 60 * 60_000;
 /** Whether a commit may be a revert, which `revertsIn` says for certain. */
 const MAY_REVERT = /\brevert/i;
 
@@ -39,14 +42,17 @@ export class PullRequestFollower {
   readonly #log: (line: string) => void;
   /** By url, every open pull request that has been looked at. A process that starts has none, and looks at them all. */
   readonly #next = new Map<string, NextLook>();
-  /** The looks being made, and whether something happened since each began. */
-  readonly #looking = new Map<string, { again: boolean; done: Promise<void> }>();
+  readonly #line: LookLine;
+  readonly #failures: BackOff;
 
-  constructor(deps: { pool: pg.Pool; watch: PullRequestWatch; now: () => number; log?: (line: string) => void }) {
+  constructor(deps: { pool: pg.Pool; watch: PullRequestWatch; now: () => number; wait?: ((ms: number) => Promise<void>) | undefined; log: (line: string) => void }) {
+    const { now, wait } = deps;
     this.#pool = deps.pool;
     this.#watch = deps.watch;
-    this.#now = deps.now;
-    this.#log = deps.log ?? ((line) => console.log(line));
+    this.#now = now;
+    this.#log = deps.log;
+    this.#line = new LookLine({ look: (url) => this.#look(url), now, wait });
+    this.#failures = new BackOff(now);
   }
 
   /** Look where one authenticated delivery points, without keeping GitHub waiting for the look. */
@@ -57,27 +63,27 @@ export class PullRequestFollower {
     const repo = await readyRepo(drizzle(this.#pool), slug);
     if (repo === null) return;
     const about = (await readPullRequests(this.#pool, { repo })).filter((r) => mayChange(r) && pointsAt(r));
-    for (const { pullRequest } of about) void this.#look(pullRequest.url);
+    for (const { pullRequest } of about) this.lookAt(pullRequest.url);
   }
 
-  /** Look at one soon, because a person told the factory something about it, without keeping them waiting for the look. */
+  /** Look at one soon, without keeping whoever asks waiting for the look. */
   lookAt(url: string): void {
-    void this.#look(url);
+    void this.#line.join(url);
   }
 
-  /** Look at every open pull request, for hosts GitHub cannot reach and deliveries that were lost. */
+  /** Have every pull request that may have changed looked at, for hosts GitHub cannot reach and deliveries that were lost. */
   async poll(): Promise<void> {
-    for (const url of await this.#open()) await this.#look(url);
+    for (const url of await this.#mayHaveChanged()) if (this.#failures.until(url) === null) this.#lookOnceMore(url);
   }
 
-  /** Look at those whose time has come, whose job has finished, or that no look has been made at yet. */
+  /** Have those looked at whose time has come, whose job has finished, or that no look has been made at yet. */
   async lookAtDue(): Promise<void> {
     const open = await this.#open();
     for (const url of this.#next.keys()) if (!open.includes(url)) this.#next.delete(url);
     const finished = await this.#finished([...this.#next.values()].flatMap(({ afterJob }) => afterJob ?? []));
     for (const url of open) {
       const next = this.#next.get(url);
-      if (next === undefined || (next.at !== null && next.at <= this.#now()) || (next.afterJob !== null && finished.has(next.afterJob))) await this.#look(url);
+      if (next === undefined || (next.at !== null && next.at <= this.#now()) || (next.afterJob !== null && finished.has(next.afterJob))) this.#lookOnceMore(url);
     }
   }
 
@@ -85,45 +91,45 @@ export class PullRequestFollower {
   async landed(repo: ReadyRepo, commits: readonly LandedCommit[]): Promise<void> {
     if (!commits.some((c) => MAY_REVERT.test(c.message))) return;
     // One merged and reverted since the last look is known to be merged only after this one.
-    for (const url of await this.#open(repo)) await this.#look(url);
+    await Promise.all((await this.#mayHaveChanged(repo)).map((url) => this.#line.join(url)));
     const now = this.#now();
-    const merged = await readPullRequests(this.#pool, { repo, mergedSince: now - REVERT_WINDOW_MS });
-    for (const { record, revert } of revertsIn(commits, merged, now)) await this.#watch.reverted(record.pullRequest.url, revert);
-  }
-
-  /** Resolves when no look is being made. */
-  async idle(): Promise<void> {
-    while (this.#looking.size > 0) await Promise.all([...this.#looking.values()].map((l) => l.done));
-  }
-
-  /** Look now, or once more after the look that is being made: what happened since it began, it may have missed. */
-  #look(url: string): Promise<void> {
-    const underWay = this.#looking.get(url);
-    if (underWay !== undefined) {
-      underWay.again = true;
-      return underWay.done;
+    for (const record of await readPullRequests(this.#pool, { repo, ended: { as: 'merged', since: now - REVERT_WINDOW_MS } })) {
+      const claims = revertsIn(commits, [record], repo.repo, now).map(({ revert }) => revert);
+      await this.#watch.reverted(repo, record, claims);
     }
-    const looking = { again: true, done: Promise.resolve() };
-    this.#looking.set(url, looking);
-    looking.done = this.#lookUntilCurrent(url, looking);
-    return looking.done;
   }
 
-  async #lookUntilCurrent(url: string, looking: { again: boolean }): Promise<void> {
-    while (looking.again) {
-      looking.again = false;
-      this.#next.set(url, await this.#lookOnce(url));
-    }
-    this.#looking.delete(url);
+  /** Resolves when no look is being made or waiting to be. */
+  idle(): Promise<void> {
+    return this.#line.idle();
   }
 
-  async #lookOnce(url: string): Promise<NextLook> {
+  /** Begin no more looks. Resolves when those being made have ended. */
+  stop(): Promise<void> {
+    return this.#line.stop();
+  }
+
+  /** Nothing is known to have happened, so one that is in line, or being looked at, is not looked at again for this. */
+  #lookOnceMore(url: string): void {
+    if (!this.#line.has(url)) this.lookAt(url);
+  }
+
+  async #look(url: string): Promise<void> {
     try {
-      return await this.#watch.look(url);
+      const next = await this.#watch.look(url);
+      this.#failures.succeeded(url);
+      if (next === 'overtaken') this.lookAt(url);
+      else this.#next.set(url, next);
     } catch (err) {
       this.#log(`[console] looking at ${url} failed: ${err instanceof Error ? err.message : 'unknown error'}`);
-      return { at: this.#now() + RETRY_MS, afterJob: null };
+      this.#next.set(url, { at: this.#failures.failed(url, err instanceof RateLimited ? err.until : 0), afterJob: null });
     }
+  }
+
+  /** Those that are open, and those that somebody closed without merging and may have opened again. */
+  async #mayHaveChanged(repo?: ReadyRepo): Promise<string[]> {
+    const closed = await readPullRequests(this.#pool, { ended: { as: 'closed', since: this.#now() - REOPENED_WITHIN_MS }, ...(repo === undefined ? {} : { repo }) });
+    return [...(await this.#open(repo)), ...closed.map((r) => r.pullRequest.url)];
   }
 
   async #open(repo?: ReadyRepo): Promise<string[]> {

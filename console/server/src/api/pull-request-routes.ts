@@ -52,7 +52,7 @@ const stop = createRoute({
   method: 'post',
   path: '/jobs/{jobId}/pull-requests/{number}/stop',
   tags: ['pull requests'],
-  summary: 'Have the factory leave a pull request alone; a revision that has not started is withdrawn. Name the job that opened it',
+  summary: 'Have the factory leave a pull request alone; a revision that has not started is withdrawn, and one that is running stops before it pushes or answers. Name the job that opened it',
   request: { params: oneOfAJob },
   responses: { 200: json(onePullRequest, 'Stopped'), ...refusals, 409: ended },
 });
@@ -96,7 +96,7 @@ export function pullRequestRoutes(model: ReadModel, directions: PullRequestDirec
       if (!directions) return c.json(noDatabase, 503);
       const { url, openedBy, orgId } = await requireSteerable(c, model, c.req.valid('param'));
       const { allowUsd } = c.req.valid('json');
-      const told = await directions.resume(url, { by: actorOf(c), allowUsd, seesSpend: orgId === null || (await seesSpend(c, orgId)) });
+      const told = await directions.resume(url, { by: actorOf(c), byId: c.get('caller').user?.id ?? null, allowUsd, seesSpend: orgId === null || (await seesSpend(c, orgId)) });
       if (!told.ok) return c.json({ error: told.message }, statusOf(told));
       return c.json(await afterwards(model, openedBy, url), 200);
     });

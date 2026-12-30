@@ -3,7 +3,7 @@
  * becomes a proposal, how often, and what never does.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FactoryEvent, KnowledgeArtifact, KnowledgeCategory, ProposalRecord } from '../src/factory.js';
 import { DB_URL, MINUTE, openConsole, type ConsoleHarness } from './console-harness.js';
@@ -338,6 +338,25 @@ describe.skipIf(!DB_URL)('GitHub signals', () => {
       await console_.signals.poll();
       expect(await open()).toHaveLength(1);
     });
+  });
+
+  it('are not looked for, on any repo of an installation, until GitHub takes calls for it again', async () => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => void said.push(line));
+    repos.openIssue(REPO, 7, 'Search is slow', null, 'corellia');
+    console_.github.refusal = { status: 403, headers: { 'retry-after': '600' } };
+    await console_.signals.poll();
+    console_.github.refusal = null;
+    console_.github.calls.length = 0;
+    console_.advance(9 * MINUTE);
+    await console_.signals.poll();
+    expect((await issueEvent(7)).status).toBe(503);
+    expect([console_.github.calls, await open()]).toEqual([[], []]);
+    expect(said).toContainEqual(expect.stringContaining('GitHub takes no more calls for this installation until'));
+    log.mockRestore();
+    console_.advance(MINUTE);
+    await console_.signals.poll();
+    expect(await open()).toHaveLength(1);
   });
 
   it('puts no GitHub credential in the log or in a proposal', async () => {

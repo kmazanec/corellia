@@ -7,6 +7,7 @@
 
 import type { EventStore } from '../contract/events.js';
 import type { ToolImpl } from '../contract/tool.js';
+import { withdrawnBecause } from '../pull-requests/withdrawn.js';
 import type { SandboxConfig } from './assembly.js';
 import { operatorGitToken } from './git-token.js';
 import { onePerJob } from './job-pull-request.js';
@@ -56,7 +57,7 @@ function revisingTools(tree: BoundTree, boundary: Boundary, revision: NonNullabl
     const notOurs = await whyNotOurs(pullRequest, { store, repoRoot: worktree.repoRoot, defaultBranch: boundary.defaultBranch });
     if (notOurs !== null) return notOurs;
     const notNow = await whyNotNow(pullRequest, { store, repo: boundary.repoSlug, gitToken, fetchTransport });
-    if (notNow?.over) ended(new Error(`Nothing more goes onto the pull request: ${notNow.because}.`));
+    if (notNow?.over) ended(new Error(withdrawnBecause(notNow.because)));
     return notNow?.because ?? null;
   };
   return [

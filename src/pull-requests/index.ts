@@ -3,8 +3,9 @@
 export type * from './types.js';
 export { parsePullRequestUrl, projectPullRequests, type LoggedEvent } from './record.js';
 export { decide } from './decide.js';
-export { lastDirection } from './revision-limits.js';
+export { lastDirection, MORE_IN_CONSOLE } from './revision-limits.js';
+export { withdrawnBecause } from './withdrawn.js';
 export { nextRound, revisionCommission } from './revision-commission.js';
-export { criteriaOf } from './governing-criteria.js';
+export { criteriaOf, type GoverningCriteria } from './governing-criteria.js';
 export { conclude, type Revert } from './conclusion.js';
-export { REVERT_WINDOW_MS, revertsIn, type LandedCommit } from './reverts.js';
+export { REVERT_WINDOW_MS, revertsIn, takesBack, type LandedCommit } from './reverts.js';

@@ -1,6 +1,7 @@
 /** A console whose repo has pull requests that finished jobs opened, for the tests of what becomes of them. */
 
 import { appendEvent, type CommissionInput, type FactoryEvent, type JobRecord, type JobState } from '../src/factory.js';
+import { RateLimits } from '../src/identity/rate-limits.js';
 import { followPullRequests } from '../src/pull-requests/follow-pull-requests.js';
 import type { PullRequestFollower } from '../src/pull-requests/pull-request-follower.js';
 import { openConsole, type ConsoleHarness } from './console-harness.js';
@@ -14,6 +15,9 @@ export interface PullRequestHarness {
   installation: number;
   /** A pull request opened by a job of `ana`'s, which spent two of its ten dollars and has finished, or is in `state`. */
   opened(jobId: string, number: number, state?: JobState): Promise<FakePull>;
+  /** Have every pull request that may have changed looked at, or those that are due, and wait for the looks. By this process unless another is given. */
+  poll(by?: PullRequestFollower): Promise<void>;
+  lookAtDue(by?: PullRequestFollower): Promise<void>;
   /** Send a webhook, and wait for the looks it leads to. */
   deliver(event: string, payload?: Record<string, unknown>): Promise<void>;
   /** Another process of the control plane, which remembers nothing of this one. */
@@ -28,7 +32,7 @@ export interface PullRequestHarness {
 
 export async function openPullRequests(label: string): Promise<PullRequestHarness> {
   const console_ = await openConsole(label);
-  const { github, pool, queue, identity, pullRequests, now } = console_;
+  const { github, pool, queue, identity, pullRequests, now, wait } = console_;
   const acme = github.org('acme');
   const orgId = String(acme.id);
   const installation = github.install(acme, ['widgets']);
@@ -63,12 +67,20 @@ export async function openPullRequests(label: string): Promise<PullRequestHarnes
       await end(jobId, state, null, 2);
       return pull;
     },
+    poll: async (by = pullRequests) => {
+      await by.poll();
+      await by.idle();
+    },
+    lookAtDue: async (by = pullRequests) => {
+      await by.lookAtDue();
+      await by.idle();
+    },
     deliver: async (event, payload = {}) => {
       const res = await console_.deliver(event, { repository: { full_name: REPO }, ...payload });
       if (res.status !== 204) throw new Error(`the webhook answered ${res.status}`);
       await pullRequests.idle();
     },
-    another: () => followPullRequests({ pool, now, access: { apps: identity.apps, ...identity.oauth }, keyProblem: (org) => identity.modelKeys.problem(org) }),
+    another: () => followPullRequests({ pool, now, wait, access: { apps: identity.apps, ...identity.oauth, limits: new RateLimits(now) }, keyProblem: (org) => identity.modelKeys.problem(org) }),
     revisions: async () => (await queue.list()).filter((j) => j.input.rootType === 'revise-pr'),
     finish: async (jobId, { state = 'done', detail = null, push, answers = [], spentUsd = 1 } = {}) => {
       const goalId = `${jobId}/update-pr`;

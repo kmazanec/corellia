@@ -5,7 +5,7 @@
 
 import { digestOf } from '../triage/candidate.js';
 import { oneLine } from '../triage/quoted-evidence.js';
-import type { Feedback, PullRequestRecord, PullRequestSnapshot } from './types.js';
+import type { CheckSnapshot, Feedback, PullRequestRecord, PullRequestSnapshot } from './types.js';
 
 export type Outstanding = {
   id: string;
@@ -27,8 +27,8 @@ const CONFLICT = 'conflict';
 const MAX_NAME_CHARS = 80;
 const MAX_NAMES = 3;
 
-/** A check is known by its name, on every commit. */
-export const checkItemId = (name: string): string => `check-${digestOf(name)}`;
+/** The item a check is, on every commit. */
+export const checkItemId = (key: string): string => `check-${digestOf(key)}`;
 
 /** Whether an item is something a person wrote. */
 export const isWords = (itemId: string): boolean => itemId !== CONFLICT && !itemId.startsWith('check-');
@@ -47,32 +47,30 @@ export function outstanding(record: PullRequestRecord, snapshot: PullRequestSnap
 }
 
 /** The names of the failing checks that fail on the base branch too. */
-export function brokenBefore({ checks, failingOnBase }: PullRequestSnapshot): string[] {
-  const failing = checks.filter((c) => c.state === 'failed').map((c) => c.name);
-  return [...new Set(failing)].filter((name) => failingOnBase.includes(name));
-}
+export const brokenBefore = ({ checks }: PullRequestSnapshot): string[] => namesOf(checks.filter((c) => c.state === 'failed' && c.onBase === 'failed'));
 
 /** The names of the checks that finished without an answer, by whether the base branch passes them. */
-export function unansweredChecks({ checks, failingOnBase, unansweredOnBase }: PullRequestSnapshot): { here: string[]; onBaseToo: string[] } {
-  const names = [...new Set(checks.filter((c) => c.state === 'unanswered').map((c) => c.name))];
-  const isOnBaseToo = (name: string) => failingOnBase.includes(name) || unansweredOnBase.includes(name);
-  return { here: names.filter((name) => !isOnBaseToo(name)), onBaseToo: names.filter(isOnBaseToo) };
+export function unansweredChecks({ checks }: PullRequestSnapshot): { here: string[]; onBaseToo: string[] } {
+  const unanswered = checks.filter((c) => c.state === 'unanswered');
+  return { here: namesOf(unanswered.filter((c) => c.onBase === null)), onBaseToo: namesOf(unanswered.filter((c) => c.onBase !== null)) };
 }
 
-/** The checks this pull request broke, those of one name taken together. */
-function brokenChecks({ checks, failingOnBase }: PullRequestSnapshot): { id: string; name: string; output: string; failedAt: number }[] {
-  const broken = checks.filter((c) => c.state === 'failed' && !failingOnBase.includes(c.name));
-  return [...new Set(broken.map((c) => c.name))].map((name) => {
-    const same = broken.filter((c) => c.name === name);
+/** The checks this pull request broke. Results that cannot be told apart are one check, and any that failed fails it. */
+function brokenChecks({ checks }: PullRequestSnapshot): { id: string; name: string; output: string; failedAt: number }[] {
+  const broken = checks.filter((c) => c.state === 'failed' && c.onBase !== 'failed');
+  return [...new Set(broken.map((c) => c.key))].map((key) => {
+    const same = broken.filter((c) => c.key === key);
     return {
-      id: checkItemId(name),
-      name,
+      id: checkItemId(key),
+      name: same[0]!.name,
       output: same.map((c) => c.output).join('\n'),
       // One that does not say when it failed is not waited for.
       failedAt: Math.min(...same.map((c) => c.finishedAt ?? 0)),
     };
   });
 }
+
+export const namesOf = (checks: readonly CheckSnapshot[]): string[] => [...new Set(checks.map((c) => c.name))];
 
 /** The items as a person would say them: `2 comments, the failing check “test”, and a conflict with main`. */
 export function inWords(items: readonly Outstanding[]): string {

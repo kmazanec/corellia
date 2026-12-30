@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { FactoryEvent } from '../../src/contract/events.js';
 import type { ReviewItem, RevisePrSpec } from '../../src/contract/pull-request.js';
 import type { AcceptanceCriterion } from '../../src/library/acceptance-criteria.js';
-import { criteriaOf } from '../../src/pull-requests/governing-criteria.js';
+import { criteriaOf as heldTo } from '../../src/pull-requests/governing-criteria.js';
 
 const file = (id: string, anchor: string): AcceptanceCriterion => ({ id, claim: `${id} holds`, check: { file: 'src/a.ts', anchor } });
 
@@ -27,6 +27,19 @@ const authored = (id: string, parent: string, criteria: unknown[] | null): Facto
 ];
 const amended = (goalId: string, criterionId: string, to: string): FactoryEvent => ({ type: 'criterion-amended', at: 3, goalId, criterionId, from: 'x', to, evidence: 'e' });
 
+const assessed = (goalId: string, round: number, ...diffDigest: string[]): FactoryEvent => ({
+  type: 'round-assessed',
+  at: 4,
+  goalId,
+  round,
+  passingCount: 0,
+  criteriaTotal: 2,
+  judgeVerdict: { pass: false, findings: [] },
+  outcome: 'halt-no-progress',
+  diffDigest,
+});
+
+const criteriaOf = (events: FactoryEvent[], id: string) => heldTo(events, id).criteria;
 const root = received('root', 'deliver-intent', null);
 
 describe('criteriaOf', () => {
@@ -47,6 +60,24 @@ describe('criteriaOf', () => {
     expect(criteriaOf([root, ...authored('c', 'module', [file('one', 'a')]), emitted('root', '{"criteria":[]}')], 'root')).toEqual([]);
     expect(criteriaOf([root, received('c', 'author-acceptance-criteria', 'root'), emitted('c', 'I could not.')], 'root')).toEqual([]);
     expect(criteriaOf([root, ...authored('c', 'root', [file('one', 'a'), null, { id: 'two', claim: 'looks nice', check: 'it does' }])], 'root')).toEqual([file('one', 'a')]);
+  });
+});
+
+describe('what a job did not meet', () => {
+  const unmetOf = (...events: FactoryEvent[]) => heldTo(events, 'root').unmet;
+  const held = [root, ...authored('c', 'root', [file('one', 'a'), file('two', 'b')])];
+
+  it('is what its last assessed round found unmet, and nothing that round excused', () => {
+    expect(unmetOf(...held, assessed('root', 0, 'unmet:one', 'unmet:two'), assessed('root', 1, 'unmet:two', 'standing:one'))).toEqual(['two']);
+    expect(unmetOf(...held, assessed('root', 0))).toEqual([]);
+    // A round may also fall short of what is no criterion, and a child has rounds of its own.
+    expect(unmetOf(...held, assessed('root', 0, 'unmet:every-item-answered'), assessed('module', 0, 'unmet:one'))).toEqual([]);
+  });
+
+  it('is everything when no round was assessed against the checklist', () => {
+    expect(unmetOf(...held)).toEqual(['one', 'two']);
+    expect(unmetOf(...held, assessed('root', 0), root, ...authored('d', 'root', [file('three', 'c')]))).toEqual(['three']);
+    expect(unmetOf(root)).toEqual([]);
   });
 });
 
@@ -83,6 +114,12 @@ describe('criteriaOf a revision', () => {
 
   it('keeps one that only a failing check would drop', () => {
     expect(criteriaOf([revision, ...checklist([file('three', 'b')], [{ criterion: 'one', item: 'check-1' }])], 'again').map((c) => c.id)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('has met none of it until a round says so', () => {
+    expect(heldTo([revision], 'again').unmet).toEqual(['one', 'two']);
+    expect(heldTo([revision, assessed('again', 0, 'unmet:two')], 'again').unmet).toEqual(['two']);
+    expect(heldTo([revision, assessed('again', 0), revision], 'again').unmet).toEqual(['one', 'two']);
   });
 
   it('starts over with each run of the job', () => {

@@ -57,11 +57,12 @@ export function itemsForRevision(open: readonly Outstanding[]): ReviewItem[] {
 function reviewItem(open: Outstanding): ReviewItem {
   switch (open.kind) {
     case 'words': {
-      const { id, githubId, on, by, path, line, text } = open.feedback;
+      const { id, githubId, threadOf, on, by, path, line, text } = open.feedback;
       return {
         id,
         kind: 'comment',
         githubId,
+        ...(threadOf === undefined ? {} : { threadOf }),
         on,
         by: oneLine(by, MAX_NAME_CHARS),
         ...(path === undefined ? {} : { path: oneLine(path, MAX_PATH_CHARS) }),

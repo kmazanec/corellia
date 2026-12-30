@@ -551,7 +551,7 @@ new permissions. Everything else works until it does:
 | Missing | Until then |
 |---|---|
 | permission Issues | issues labelled for the factory are not seen |
-| permission Actions | a failed GitHub Actions job is fixed from its summary and annotations, without its log |
+| permission Actions | a failed GitHub Actions job is fixed from its summary and annotations, without its log. Nor can the factory tell which branch a job ran for, so on its pull requests every one counts, also from a fork that has the same commit, and a name passes only when all of that name do |
 | permission Commit statuses | CI that reports statuses instead of checks is not seen on pull requests |
 | events | the same things are found by looking, within ten minutes |
 
@@ -641,17 +641,33 @@ closes, or resolves a thread.
 Only people who can push to the repo are heard, asked of GitHub at each look. They can write
 on a line, in a review, or in the conversation in a comment that starts with `/corellia`.
 `/corellia stop`, anywhere on the pull request, has the factory leave it alone, and
-`/corellia resume` has it go on. When it can go no further it says why in one comment.
+`/corellia resume` has it go on. A revision that has not started when it is told to stop is
+withdrawn, and one that is running stops before it pushes or answers. When the factory can go
+no further it says so in one comment, and the console has the details: what a job died of or
+what is left to spend is not written on GitHub.
+
+A draft is worked on like any other, and never called ready. A check that has run for six
+hours is left to a person.
 
 The console's **Pull requests** page has them all, first those that need a person: ready to
 merge, or stuck and why. On the page of the job that opened one, anyone who can write to the
 repo can have the factory leave it alone, or go on with more dollars: each time at most what
-the repo allows one job, and within the org's caps.
+the repo allows one job, and within the org's caps, both their own and those of whoever the
+first job was for.
 
 **What it costs.** Every revision is paid from what the first job left of its spend ceiling
 ($15 for a job that named none), counts against the org's caps, and runs on the repo's
 settings as they are then. There are at most ten for a pull request, and three in a row in
-which no person has said anything new, until somebody says to resume.
+which no person has said anything new, until somebody says to resume. Revisions of what an
+improvement job opened are improvement work too, and draw on its envelope.
+
+**What it asks of GitHub.** One look at an open pull request takes about five requests when its
+checks pass and nobody has written, and about ten with a conversation, a few reviewers, and a
+failing check. Each is looked at every ten minutes, and when something happens on it, at most
+four times a minute. GitHub allows an installation at least 5,000 requests an hour, which
+serves about 80 open pull requests that are busy, or 150 that are not. When it turns requests
+down, the console asks nothing more about that installation's repos until GitHub says it may,
+and no pull request changes where it stands meanwhile.
 
 It is on for every enabled repo, and for the pull requests that were open before the control
 plane could do this: comment `/corellia stop` on those it should leave alone before you
@@ -662,8 +678,10 @@ api -X PATCH $URL/api/repos/acme/widgets -d '{"followPullRequests":false}'
 ```
 
 How each pull request ends, merged, closed, or reverted within 14 days, is recorded either
-way. One that was closed and is opened again is noticed only by webhook. A pull request that
-the single-process daemon opened is not followed.
+way. A commit counts as a revert only if it touches a file the pull request changed. One that
+was closed and is opened again is noticed within ten minutes for 14 days, and after that only
+by webhook. One that the factory can no longer read, or whose branch was renamed, is shown as
+stuck. A pull request that the single-process daemon opened is not followed.
 
 ## 11. Spend caps and billing (ADR-063)
 

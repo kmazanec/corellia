@@ -36,10 +36,11 @@ describe('projectPullRequests', () => {
       stood('ready', NOW - 1),
     );
     expect(record.standing).toEqual({ is: 'ready', reason: 'It was ready.', headSha: HEAD, since: NOW - 1 });
-    expect(record.revisions.map((r) => [r.jobId, r.round, r.items, r.pushed])).toEqual([
-      ['limiter-revision-1', 1, ['comment-1', 'check-x'], true],
-      ['limiter-revision-2', 2, ['comment-2'], false],
-      ['limiter-revision-3', 3, ['comment-3'], true],
+    // An answer of `done` may be about a change that was there already: only a push says who made one.
+    expect(record.revisions.map((r) => [r.jobId, r.round, r.items, r.pushes])).toEqual([
+      ['limiter-revision-1', 1, ['comment-1', 'check-x'], [HEAD]],
+      ['limiter-revision-2', 2, ['comment-2'], []],
+      ['limiter-revision-3', 3, ['comment-3'], []],
     ]);
     expect(record.answers.get('comment-1')).toEqual({ outcome: 'declined', at: 9, replyId: null });
     expect(record.directed).toEqual({ action: 'resume', by: 'ada', at: NOW - 2 });
@@ -51,10 +52,10 @@ describe('projectPullRequests', () => {
     const unstamped = { ...answered(1, 'comment-1'), jobId: null };
     const otherOpener = stood('ready', NOW);
     otherOpener.event.goalId = 'somebody-else';
-    const record = recordOf(revised(1, ['comment-1']), bystander, unstamped, otherOpener, pushed(1, 'main'));
+    const record = recordOf(revised(1, ['comment-1']), bystander, unstamped, otherOpener, pushed(1, { branch: 'main' }));
     expect(record.answers.size).toBe(0);
     expect(record.standing).toBeNull();
-    expect(record.revisions[0]!.pushed).toBe(false);
+    expect(record.revisions[0]!.pushes).toEqual([]);
   });
 
   it('has no record of one no job opened, or that is not on github.com', () => {

@@ -32,8 +32,8 @@ const textOf = (item: Feedback | CheckSnapshot): string => ('at' in item ? given
 const unquoted = (text: string): string[] => text.split('\n').filter((line) => !line.startsWith('> '));
 
 describe('revisionCommission', () => {
-  const commissionFor = (record = recordOf()) =>
-    revisionCommission({ record, snapshot: snapshot({ base: 'develop' }), items: givenTo([comment(1)]), origin, criteria, leftUsd: 3.25 });
+  const commissionFor = (record = recordOf(), leftUsd: number | null = 3.25) =>
+    revisionCommission({ record, snapshot: snapshot({ base: 'develop' }), items: givenTo([comment(1)]), origin, held: { criteria, unmet: ['limit-is-per-key'] }, leftUsd });
 
   it('works inside what the pull request was commissioned with, on what that has left', () => {
     const commission = commissionFor();
@@ -53,8 +53,14 @@ describe('revisionCommission', () => {
         commissioned: { title: origin.title, spec: origin.spec },
         items: [expect.objectContaining({ id: 'comment-1', kind: 'comment', githubId: 1, by: 'ada', path: 'src/limit.ts', line: 4 })],
         criteria,
+        unmet: ['limit-is-per-key'],
       } satisfies RevisePrSpec,
     });
+  });
+
+  it('names no ceiling where the job that opened the pull request had none, and never one below nothing', () => {
+    expect(commissionFor(recordOf(), null)).not.toHaveProperty('spendCeilingUsd');
+    expect(commissionFor(recordOf(), -2).spendCeilingUsd).toBe(0);
   });
 
   it('has the same id until the revision is in the log, so that queueing it twice collides', () => {

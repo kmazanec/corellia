@@ -8,6 +8,7 @@ import type { EventStore } from '../../contract/events.js';
 import type { Goal } from '../../contract/goal.js';
 import type { Report } from '../../contract/report.js';
 import { revisePrInput, revisionOf } from '../../library/revise-pr-spec.js';
+import { withdrawnBecause } from '../../pull-requests/withdrawn.js';
 import type { SandboxConfig } from '../assembly.js';
 import { blockedReport, buildReport } from '../reports.js';
 import { operatorGitToken } from '../git-token.js';
@@ -40,7 +41,7 @@ async function reportOf({ goal, sandbox, store }: Parameters<typeof endedBeforeT
     const { repoSlug: repo, gitToken = operatorGitToken(), fetchTransport = realFetchTransport } = prBoundary;
     const notNow = await whyNotNow(spec.pullRequest, { store, repo, gitToken, fetchTransport });
     // An answer that did not come is asked for again before anything is pushed.
-    return notNow?.over ? blockedReport(`${spec.pullRequest.url} cannot be revised: ${notNow.because}.`) : null;
+    return notNow?.over ? blockedReport(withdrawnBecause(notNow.because)) : null;
   }
   return blockedReport(`${spec.pullRequest.url} cannot be revised here: its branch was not fetched, or there is nowhere to push it back to.`);
 }

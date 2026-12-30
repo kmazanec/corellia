@@ -49,16 +49,18 @@ export async function improvementCommission(
   };
 }
 
-/** The repo whose run an improvement commission answers, or null when it does not say. */
-export function originatingRepo(commission: CommissionInput): string | null {
-  const { originatingRepo: repo } = commission.spec as { originatingRepo?: unknown };
-  return typeof repo === 'string' ? repo : null;
-}
+/** The repo whose run improvement work answers, or null when its commission does not say. */
+export const originatingRepo = (commission: CommissionInput): string | null => said(commission, 'originatingRepo');
 
-/** The run an improvement commission answers, by its commission id, or null when it does not say. */
-export function originatingRun(commission: CommissionInput): string | null {
-  const { originatingGoalId: id } = commission.spec as { originatingGoalId?: unknown };
-  return typeof id === 'string' ? id : null;
+/** The run improvement work answers, by its commission id, or null when its commission does not say. */
+export const originatingRun = (commission: CommissionInput): string | null => said(commission, 'originatingGoalId');
+
+/** A revision of the pull request that an improvement job opened answers the same run, which is in what it was commissioned to revise. */
+function said({ spec }: CommissionInput, member: 'originatingRepo' | 'originatingGoalId'): string | null {
+  const { commissioned } = spec as { commissioned?: { spec?: unknown } };
+  const about = (commissioned?.spec ?? spec) as Record<string, unknown> | null;
+  const value = about?.[member];
+  return typeof value === 'string' ? value : null;
 }
 
 /** Record that each of `run`'s blockers was routed to `commissionId`. */

@@ -1,32 +1,42 @@
 /**
  * What GitHub says of a pull request the factory opened (ADR-066). A webhook only
- * says when to look; everything the factory acts on is read here, and every word
- * in it is from somebody who can write to the repo.
+ * says when to look; everything the factory acts on is read here. What is asked of
+ * it and the last word on it are from people who can write to the repo. A check's
+ * name and output are from whatever ran it, and are quoted as such.
  */
 
-import type { PullRequestRecord, PullRequestSnapshot } from '../factory.js';
+import { GitHubApiError, type PullRequestRecord, type PullRequestSnapshot } from '../factory.js';
+import type { AppRegistry } from '../identity/app-registry.js';
 import type { ReadyRepo } from '../proposals/ready-repos.js';
 import { CheckOutputs } from './check-output.js';
-import { notPassingOn, readChecks } from './checks.js';
-import { PullRequestTokens, RepoReads, type GitHubAccess } from './repo-reads.js';
-import { readWords } from './reviewer-words.js';
-import { Writers } from './writers.js';
+import { readChecks } from './checks.js';
+import { readLastWord } from './last-word.js';
+import { RepoReads, type PullRequestTokens } from './repo-reads.js';
+import { readWords, type Self } from './reviewer-words.js';
+import { Strangers, Writers } from './writers.js';
 
 export interface Reading {
   snapshot: PullRequestSnapshot;
   /** What the App itself wrote in the conversation, for finding the notices it has left there. */
   own: string[];
 }
+/** The pull request cannot be read, or is not the one the factory opened. `lost` says which, for a person. */
+export interface Lost {
+  lost: string;
+}
 
 interface RawPull {
   state: 'open' | 'closed';
   merged: boolean;
+  draft?: boolean;
   merged_at: string | null;
   closed_at: string | null;
   merged_by: { login: string } | null;
   merge_commit_sha: string | null;
   mergeable: boolean | null;
-  changed_files: number;
+  /** How much has been written in the conversation, and on lines. */
+  comments: number;
+  review_comments: number;
   head: { ref: string; sha: string; repo: { id: number } | null };
   base: { ref: string; repo: { id: number } };
 }
@@ -35,54 +45,88 @@ interface RawFile {
   previous_filename?: string;
 }
 
-/** GitHub lists at most this many files of a pull request. */
-const MAX_LISTED_FILES = 3_000;
 const SHA = /^[0-9a-f]{40,64}$/;
 
 export class PullRequestReader {
-  readonly #access: GitHubAccess;
+  readonly #apps: AppRegistry;
   readonly #tokens: PullRequestTokens;
+  readonly #strangers: Strangers;
   readonly #outputs = new CheckOutputs();
 
-  constructor(access: GitHubAccess) {
-    this.#access = access;
-    this.#tokens = new PullRequestTokens(access);
+  constructor(deps: { apps: AppRegistry; tokens: PullRequestTokens; now: () => number }) {
+    this.#apps = deps.apps;
+    this.#tokens = deps.tokens;
+    this.#strangers = new Strangers(deps.now);
   }
 
   /**
-   * The pull request as it is now, or null when it is not the factory's to act on:
-   * the App may not read it, or the answer is about another repo, a fork, or
-   * another branch than the one the log says it was opened from. Where pull
-   * requests are not followed, an open one is only asked whether it has ended.
+   * The pull request as it is now, or null when it was known to be closed and still
+   * is, which one request tells. Where pull requests are not followed, an open one
+   * is only asked whether it has ended.
    */
-  async read(repo: ReadyRepo, { pullRequest: { number, branch }, answers }: PullRequestRecord): Promise<Reading | null> {
-    const reads = new RepoReads(this.#tokens, repo);
-    const pull = await reads.one<RawPull>('pulls', `/pulls/${number}`, 'read pull request');
-    if (pull === null || !isFrom(pull, repo, branch)) return null;
-    const about = { ...UNREAD, state: stateOf(pull), base: pull.base.ref, headSha: pull.head.sha, mergeable: pull.mergeable };
+  async read(repo: ReadyRepo, { pullRequest: { number, branch }, answers, conclusion }: PullRequestRecord): Promise<Reading | Lost | null> {
+    const reads = this.#of(repo);
+    const pull = await readPull(reads, number);
+    if (pull === null) return { lost: 'GitHub does not let the factory read this pull request any more.' };
+    if (!isFrom(pull, repo, branch)) return { lost: `This is no longer the pull request the factory opened: it is not from ${branch} in ${repo.repo}.` };
+    const { draft = false, head, base, mergeable } = pull;
+    const about = { ...UNREAD, state: stateOf(pull), draft, base: base.ref, headSha: head.sha, mergeable };
+    if (about.state === 'closed' && conclusion?.is === 'closed') return null;
     if (about.state === 'open' && !repo.followPullRequests) return { snapshot: about, own: [] };
 
-    const { slug } = await this.#access.apps.required();
-    const self = { bot: `${slug}[bot]`, replies: new Set([...answers.values()].flatMap(({ replyId }) => replyId ?? [])) };
-    const { lastWord, own, feedback, directions } = await readWords(reads, new Writers(reads), number, self);
-    if (about.state !== 'open') return { snapshot: { ...about, directions, ending: await endingOf(reads, number, pull, lastWord) }, own };
+    const writers = new Writers(reads, repo.repoId, this.#strangers);
+    const self = await this.#self(answers);
+    if (about.state !== 'open') return { snapshot: { ...about, ending: await endingOf(reads, number, pull, await readLastWord(reads, writers, number, self)) }, own: [] };
 
-    const [checks, paths] = await Promise.all([readChecks(reads, this.#outputs, pull.head.sha), changedPaths(reads, number, pull)]);
-    const isInDoubt = checks.some((c) => c.state === 'failed' || c.state === 'unanswered');
-    const { failing: failingOnBase, unanswered: unansweredOnBase } = isInDoubt ? await notPassingOn(reads, pull.base.ref) : { failing: [], unanswered: [] };
-    return { snapshot: { ...about, checks, failingOnBase, unansweredOnBase, feedback, directions, paths }, own };
+    const [words, checks] = await Promise.all([
+      readWords(reads, writers, number, self, { lines: pull.review_comments > 0, conversation: pull.comments > 0 }),
+      readChecks(reads, this.#outputs, head.sha, { repoId: repo.repoId, name: branch }, base.ref),
+    ]);
+    const { own, feedback, directions } = words;
+    return { snapshot: { ...about, checks, feedback, directions }, own };
+  }
+
+  /** What the App has written in the conversation by now. */
+  async ownWords(repo: ReadyRepo, number: number): Promise<string[]> {
+    const { bot } = await this.#self(new Map());
+    const own: string[] = [];
+    await this.#of(repo).each<{ user: { login: string } | null; body?: string | null }>('pulls', `/issues/${number}/comments`, null, (page) => {
+      own.push(...page.filter((c) => c.user?.login === bot).map((c) => c.body ?? ''));
+    });
+    return own;
+  }
+
+  /** The files that a pull request changes; null where they may not be read. */
+  pathsChangedBy(repo: ReadyRepo, number: number): Promise<string[] | null> {
+    return pathsAt(this.#of(repo), 'pulls', `/pulls/${number}/files`, null);
+  }
+
+  /** The files that a commit changes, a merge by what it brings in; null where they may not be read. */
+  pathsIn(repo: ReadyRepo, sha: string): Promise<string[] | null> {
+    return pathsAt(this.#of(repo), 'contents', `/commits/${sha}`, 'files');
+  }
+
+  #of(repo: ReadyRepo): RepoReads {
+    return new RepoReads(this.#tokens, repo);
+  }
+
+  async #self(answers: PullRequestRecord['answers']): Promise<Self> {
+    const { slug } = await this.#apps.required();
+    return { bot: `${slug}[bot]`, replies: new Set([...answers.values()].flatMap(({ replyId }) => replyId ?? [])) };
   }
 }
 
-const UNREAD: Pick<PullRequestSnapshot, 'checks' | 'failingOnBase' | 'unansweredOnBase' | 'feedback' | 'directions' | 'paths' | 'ending'> = {
-  checks: [],
-  failingOnBase: [],
-  unansweredOnBase: [],
-  feedback: [],
-  directions: [],
-  paths: 'too-many',
-  ending: null,
-};
+const UNREAD: Pick<PullRequestSnapshot, 'checks' | 'feedback' | 'directions' | 'ending'> = { checks: [], feedback: [], directions: [], ending: null };
+
+/** Null when GitHub will not show it: it is gone, or the App was not given it. */
+async function readPull(reads: RepoReads, number: number): Promise<RawPull | null> {
+  try {
+    return await reads.one<RawPull>('pulls', `/pulls/${number}`, 'read pull request');
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.status === 403) return null;
+    throw err;
+  }
+}
 
 /** By GitHub's id for the repo: a name can pass to another one. */
 function isFrom({ head, base }: RawPull, { repoId }: ReadyRepo, branch: string): boolean {
@@ -100,9 +144,13 @@ async function endingOf(reads: RepoReads, number: number, pull: RawPull, lastWor
   return { by: closing?.actor?.login ?? null, at: Date.parse(pull.closed_at!), mergeSha: null, lastWord };
 }
 
-/** Both names of a file that was renamed. */
-async function changedPaths(reads: RepoReads, number: number, { changed_files: changed }: RawPull): Promise<PullRequestSnapshot['paths']> {
-  const files = changed > MAX_LISTED_FILES ? null : await reads.all<RawFile>('pulls', `/pulls/${number}/files`);
-  if (files === null || files.length < changed) return 'too-many';
-  return files.flatMap(({ filename, previous_filename: before }) => (before === undefined ? [filename] : [before, filename]));
+/** The files something changes, with both names of one that was renamed. Null when GitHub will not say. */
+async function pathsAt(reads: RepoReads, subject: 'pulls' | 'contents', path: string, member: string | null): Promise<string[] | null> {
+  try {
+    const files = await reads.all<RawFile>(subject, path, member);
+    return files?.flatMap(({ filename, previous_filename: before }) => (before === undefined ? [filename] : [before, filename])) ?? null;
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.status < 500) return null;
+    throw err;
+  }
 }
