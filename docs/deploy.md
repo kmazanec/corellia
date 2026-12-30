@@ -391,7 +391,10 @@ one clone per job running on it at once: `repos/<owner>/<name>@<id>/<n>`, where
 `-<count>` if the repo was removed and enabled again. Each job starts from the default branch
 as it is on GitHub, with dependencies installed by `npm ci` (or `npm install`
 where there is no lockfile). Other package managers are not in the image: such a
-repo's job runs without its dependencies, and the worker's log says so.
+repo's job runs without its dependencies, and the worker's log says so. A job that
+revises a pull request starts from that pull request's branch instead, still with the
+default branch's dependencies: a check that needs a package the pull request itself
+adds cannot be run there.
 
 A clone holding a worktree, or a commit that is not on GitHub, is never removed to
 make room. Those are what parked, interrupted, and unfinished jobs leave. When they
@@ -434,7 +437,7 @@ worker is registered and checking in; a recreated worker comes back with a new
 id (`<container hostname>-<pid>`), so after a deploy any worker serving the repo
 resumes the answered job. On one host they share the target-repo mount, or the
 volume of clones, so the worktree is still there. On another host it is not: the
-job then starts again from the default branch with the answer, and its log says
+job then starts again from the branch it began at with the answer, and its log says
 that the files it had changed are out of reach. A worker stopped while it was
 still preparing a job's clone gives the job back to the queue.
 

@@ -24,6 +24,7 @@ import type { Engine } from '../engine/engine.js';
 import type { JobBinding } from '../engine/options.js';
 import { operatorGitToken, type GitTokenSource } from '../engine/git-token.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
+import type { PullRequestRevision } from '../engine/revision/pull-request-revision.js';
 import { scrubEnv } from '../engine/scrub-env.js';
 import { originatingRepo } from '../listener/improvement-commission.js';
 import { learnsRepoFirst, sharedStoreBeside } from './config.js';
@@ -41,6 +42,8 @@ export interface JobWorkspace {
    * the clone's remote says. Absent for a checkout the operator made.
    */
   defaultBranch?: string;
+  /** The pull request the job revises, already fetched. Absent for a job that revises none. */
+  revision?: PullRequestRevision;
 }
 
 export interface JobEngine {
@@ -71,7 +74,7 @@ export interface JobEngineOptions {
   workspace: JobWorkspace | null;
   /** Model calls; defaults to the global fetch. */
   modelFetch?: typeof fetch;
-  /** GitHub REST calls from `open_pr`; defaults to the global fetch. */
+  /** GitHub REST calls from `open_pr` and `answer_review`; defaults to the global fetch. */
   githubFetch?: FetchTransport;
 }
 
@@ -170,13 +173,20 @@ function hostModelCredential(host: Readonly<NodeJS.ProcessEnv>): ModelCredential
   return { source: 'house', keyId: null, env };
 }
 
+/** Whether the job's branches are at its own repo on GitHub, whatever the checkout's remote says. */
+export function pushesToJobsRepo({ credentials }: ClaimedJob, { defaultBranch }: JobWorkspace): boolean {
+  return credentials?.git != null || defaultBranch !== undefined;
+}
+
 /** The sandbox for the job's checkout, pushing with the job's own token when it has one. */
-function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspace, hold: JobHold, opts: JobEngineOptions): SandboxConfig {
-  const isJobsOwnRepo = claimed.credentials?.git != null || defaultBranch !== undefined;
+function jobSandbox(claimed: ClaimedJob, workspace: JobWorkspace, hold: JobHold, opts: JobEngineOptions): SandboxConfig {
+  const { repoRoot, defaultBranch, revision } = workspace;
+  const isJobsOwnRepo = pushesToJobsRepo(claimed, workspace);
   const sandbox: SandboxConfig = {
     ...(isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot)),
     queueAttempt: claimed.job.attempts,
     hold,
+    ...(revision !== undefined ? { revision } : {}),
   };
   if (sandbox.prBoundary === undefined) return sandbox;
 

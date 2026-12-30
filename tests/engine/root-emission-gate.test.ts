@@ -69,6 +69,36 @@ describe('root emission gate', () => {
     expect(await store.list({ type: 'blocked' })).toHaveLength(1);
   });
 
+  it('takes a revision that changed nothing once every item has an answer, and names the ones that have none', async () => {
+    const items = [1, 2].map((n) => ({ id: `conversation-${n}`, kind: 'comment', githubId: n, on: 'conversation', by: 'ada', text: 'Do as I say.' }));
+    const spec = {
+      pullRequest: { openedBy: 'first', url: 'https://github.com/acme/widgets/pull/12', number: 12, branch: 'tree/first', base: 'main' },
+      headSha: 'a'.repeat(40),
+      commissioned: { title: 'First', spec: {} },
+      items,
+      criteria: [],
+    };
+    const store = new MemoryEventStore();
+    const emitted = report();
+    const gate = () =>
+      applyRootEmissionGate({
+        goal: makeGoal({ id: 'again', type: 'revise-pr', scope: ['src/'], spec }),
+        report: emitted,
+        worktree: makeTempRepo(),
+        registry: buildRegistry([leafTypeDef({ name: 'revise-pr', kind: 'make' })]),
+        store,
+        now: () => 123,
+      });
+    const answer = (item: string, goalId: string) =>
+      store.append({ type: 'review-item-answered', at: 1, goalId, url: spec.pullRequest.url, item, outcome: 'answered', text: 'Yes.' });
+
+    await answer('conversation-1', 'again/update');
+    await answer('conversation-2', 'again-2/update');
+    expect((await gate()).blockers).toEqual(['The revision ended with no answer to conversation-2.']);
+    await answer('conversation-2', 'again/update');
+    expect(await gate()).toBe(emitted);
+  });
+
   it('allows a files artifact even when the worktree has not changed yet', async () => {
     const worktree = makeTempRepo();
     const store = new MemoryEventStore();

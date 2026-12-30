@@ -23,6 +23,9 @@
  *   exist). A dirty diff refuses and names every offending file:line; nothing
  *   reaches the remote.
  *
+ * A tree that revises an open pull request (ADR-066) pushes to that pull request's
+ * branch instead of its own, on top of what is there and never over it.
+ *
  * Idempotence:
  *   - `push_branch`: a fast-forward repeat is allowed; git itself is
  *     idempotent for fast-forward pushes when the remote already has the ref.
@@ -30,17 +33,18 @@
  *     the existing URL, read from `pr-opened` events in the event log.
  */
 
-import { execFile } from 'node:child_process';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
-import { githubRemote, TOKEN_ONLY_ARGS, withGitToken } from './git-askpass.js';
+import { isBehindRemote, knownRemoteHead, pushTargetFor, pushWithToken, recordPushed, remoteHead } from './git-push.js';
 import { operatorGitToken, type GitTokenSource } from './git-token.js';
 import { knownAssets } from '../eventlog/external-world.js';
 import { isUnmodifiedDownload } from '../library/declared-needs-checks.js';
 import { PLAIN_DIFF } from '../library/git-snapshot.js';
-import { NO_REPO_PROGRAMS, runGit } from '../library/repo-git.js';
-import { scanDiffForProcessLanguage, ALWAYS_DANGEROUS_PATTERNS } from './process-clean.js';
+import { runGit } from '../library/repo-git.js';
+import { Overtaken } from '../pull-requests/overtaken.js';
+import { processPatternsFor, scanDiffForProcessLanguage } from './process-clean.js';
+import { changedFiles, whyNotOnTop, type RevisedBranch } from './revision/revised-branch.js';
 import { committedSecretRefusal, uncommittedSecretRefusal } from './secret-gate.js';
 import { offOwnBranch } from './worktree.js';
 
@@ -71,39 +75,6 @@ export const realFetchTransport: FetchTransport = (url, init) => fetch(url, init
 // ---------------------------------------------------------------------------
 
 /**
- * Get the URL for a named remote (default `origin`), used for the tool's output
- * and the `branch-pushed` event. A checkout cloned with a token in its URL would
- * put that token in both, so any user part of an HTTP(S) URL is dropped. Returns
- * null if the remote is not configured.
- */
-function getRemoteUrl(repoRoot: string, remote = 'origin'): string | null {
-  try {
-    return runGit(repoRoot, ['remote', 'get-url', remote]).trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
-  } catch {
-    return null;
-  }
-}
-
-/** Where a push goes, and the git settings it runs under. */
-interface PushTarget {
-  /** A remote name or a URL, as `git push` takes it. */
-  to: string;
-  /** The target as it is reported and recorded; carries no credential. */
-  url: string;
-  gitArgs: readonly string[];
-}
-
-/** The push target for a token: its own repo when it has one, else the checkout's remote. */
-function pushTargetFor(source: GitTokenSource, repoRoot: string, remote: string): PushTarget | null {
-  if (source.repo !== null) {
-    const url = githubRemote(source.repo);
-    return { to: url, url, gitArgs: TOKEN_ONLY_ARGS };
-  }
-  const url = getRemoteUrl(repoRoot, remote);
-  return url === null ? null : { to: remote, url, gitArgs: NO_REPO_PROGRAMS };
-}
-
-/**
  * Stage and commit the worktree's current work onto the branch HEAD, if there is
  * any uncommitted change. The tree's build leaves write to the SHARED worktree
  * working tree but do not commit — the post-run collectTree commits, but that
@@ -113,10 +84,10 @@ function pushTargetFor(source: GitTokenSource, repoRoot: string, remote: string)
  * the lifecycle's node_modules/.venv symlinks (excluded at worktree creation) are
  * never staged. Returns the number of commits made (0 or 1).
  */
-function commitWorktreeWork(repoRoot: string): number {
+function commitWorktreeWork(repoRoot: string, message: string): number {
   runGit(repoRoot, ['add', '--all']);
   if (runGit(repoRoot, ['status', '--porcelain']).trim().length === 0) return 0;
-  runGit(repoRoot, ['commit', '-m', 'feat: deliver tree work']);
+  runGit(repoRoot, ['commit', '-m', message]);
   return 1;
 }
 
@@ -168,34 +139,6 @@ async function unmodifiedDownloads(repoRoot: string, store: EventStore): Promise
   return paths;
 }
 
-/** Run `git push` of one commit to the branch, the token its sole credential. */
-async function pushWithToken(repoRoot: string, sha: string, branch: string, target: PushTarget, token: string): Promise<void> {
-  await withGitToken(
-    token,
-    (env) =>
-      new Promise<void>((resolve, reject) => {
-        execFile('git', [...target.gitArgs, '-C', repoRoot, 'push', target.to, `${sha}:refs/heads/${branch}`], { env }, (err) => {
-          // Git's own stderr rides on the message; nothing in it may carry the token out.
-          if (err) reject(new Error(`git push failed: ${err.message.replaceAll(token, '***')}`));
-          else resolve();
-        });
-      }),
-  );
-}
-
-/**
- * Note what the remote now has, as git itself does for a push to a named remote
- * but not for one to a URL. It is how the next push knows what it adds, and how
- * anyone tidying the checkout knows the branch's commits are safe elsewhere.
- */
-function recordPushed(repoRoot: string, sha: string, branch: string, remote: string): void {
-  try {
-    runGit(repoRoot, ['update-ref', `refs/remotes/${remote}/${branch}`, sha]);
-  } catch {
-    // The push stands either way.
-  }
-}
-
 // ---------------------------------------------------------------------------
 // push_branch ToolImpl
 // ---------------------------------------------------------------------------
@@ -245,6 +188,8 @@ export interface PushBranchDeps {
   gitToken?: GitTokenSource;
   /** The repo's default branch, which is never pushed to. Absent when nobody has said which it is. */
   defaultBranch?: string;
+  /** The open pull request's branch that takes the work. Absent for a tree that delivers on its own branch. */
+  revises?: RevisedBranch;
 }
 
 /**
@@ -259,7 +204,9 @@ export interface PushBranchDeps {
  *   5. A fast-forward repeat is allowed (git is idempotent for ff pushes).
  */
 export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
-  const { worktreeRoot, baseSha, branch, treeId, store, repoSlug, factoryRepoSlug } = deps;
+  const { worktreeRoot, baseSha, branch, treeId, store, repoSlug, factoryRepoSlug, revises } = deps;
+  /** The branch on the remote. The tree's own work is always on `branch` here. */
+  const remoteBranch = revises?.name ?? branch;
   const remote = deps.remote ?? 'origin';
   const gitToken = deps.gitToken ?? operatorGitToken();
 
@@ -267,7 +214,10 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
     def: {
       name: 'push_branch',
       description:
-        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed. A diff or a commit message that adds a secret value is refused with its file, line, and kind.',
+        (revises === undefined
+          ? 'Push the tree\'s branch to the bound repo\'s origin.'
+          : 'Commit the work and push it to the branch of the pull request this work revises.') +
+        ' Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed. A diff or a commit message that adds a secret value is refused with its file, line, and kind.',
       parameters: {
         type: 'object',
         properties: {},
@@ -278,9 +228,11 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
     async execute(goal: Goal, _args: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
       // 1. Refuse before touching the worktree when the push may not happen at
       //    all: work reaches the default branch by review, never from here.
-      if (branch === deps.defaultBranch) {
-        return { ok: false, output: `push_branch: ${branch} is the repo's default branch; the factory only pushes branches of its own.` };
+      if (remoteBranch === deps.defaultBranch) {
+        return { ok: false, output: `push_branch: ${remoteBranch} is the repo's default branch; the factory only pushes branches of its own.` };
       }
+      const refusal = (await revises?.refusal()) ?? null;
+      if (refusal !== null) return { ok: false, output: `push_branch: ${refusal}.` };
       const credential = await gitToken.token();
       if (!credential.ok) return { ok: false, output: `push_branch: ${credential.reason}` };
 
@@ -309,7 +261,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       //     and the PR carries nothing (AC-4 cats run #4).
       let sha: string;
       try {
-        commitWorktreeWork(worktreeRoot);
+        commitWorktreeWork(worktreeRoot, revises === undefined ? 'feat: deliver tree work' : 'fix: revise after review');
         sha = runGit(worktreeRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]).trim();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -323,26 +275,10 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       // 3. Process-clean gate (AC-20, ADR-025). Run over the diff before any
       //    push; a dirty diff refuses naming offending file:line; nothing reaches
       //    the remote.
-      //
-      //    Target-aware pattern selection (security: keyed on ACTUAL push target,
-      //    NOT on goal.type):
-      //      - repoSlug === factoryRepoSlug (both set and equal) → this push's
-      //        declared target IS the factory's own repo. Factory vocabulary
-      //        (corellia, improve-factory, toolimpl, etc.) is legitimate in
-      //        factory source diffs. Apply only ALWAYS_DANGEROUS_PATTERNS.
-      //      - Otherwise (foreign repo, or factoryRepoSlug unset) → apply the full
-      //        PROCESS_CLEAN_PATTERNS set (always-dangerous + foreign-repo-only).
-      //        This is the safe default and covers the case where an improve-factory
-      //        goal tree is bound to a foreign repo slug — the gate does NOT narrow
-      //        based on goal.type alone.
-      const isFactoryRepo =
-        repoSlug !== undefined &&
-        factoryRepoSlug !== undefined &&
-        repoSlug === factoryRepoSlug;
-      const patterns = isFactoryRepo ? ALWAYS_DANGEROUS_PATTERNS : undefined; // undefined → full set (default)
+      const patterns = processPatternsFor(repoSlug, factoryRepoSlug);
       let diff: string;
       try {
-        diff = await getDiffForCleanCheck(worktreeRoot, sha, branch, remote, store);
+        diff = await getDiffForCleanCheck(worktreeRoot, sha, remoteBranch, remote, store);
       } catch (e) {
         const msg = e instanceof Error ? e.message.split('\n')[0] : String(e);
         return { ok: false, output: `push_branch: could not read the diff for the process-clean gate (${msg})` };
@@ -365,13 +301,24 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       //    again: the gate can take long enough for the job to be lost.
       const latest = await gitToken.token();
       if (!latest.ok) return { ok: false, output: `push_branch: ${latest.reason}` };
+      if (revises !== undefined && sha === knownRemoteHead(worktreeRoot, remoteBranch, remote)) {
+        return { ok: true, output: `push_branch: ${remoteBranch} already has all of this work, so there is nothing to push.` };
+      }
+      const end = (reason: Error): { ok: false; output: string } => {
+        revises?.ended(reason);
+        return { ok: false, output: `push_branch: ${reason.message} This run is over, so do not try again.` };
+      };
       try {
-        await pushWithToken(worktreeRoot, sha, branch, target, latest.token);
+        const blocked =
+          revises === undefined ? null : await whyNotOnTop({ worktreeRoot, sha, branch: remoteBranch, remote, target, token: latest.token });
+        if (blocked !== null) return end(blocked);
+        await pushWithToken(worktreeRoot, sha, remoteBranch, target, latest.token);
       } catch (e) {
+        if (revises !== undefined && isBehindRemote(e)) return end(new Overtaken(remoteBranch));
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: ${msg}` };
       }
-      if (target.to === target.url) recordPushed(worktreeRoot, sha, branch, remote);
+      if (target.to === target.url || revises !== undefined) recordPushed(worktreeRoot, sha, remoteBranch, remote);
 
       // 5. Append branch-pushed event.
       await store.append({
@@ -379,14 +326,15 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         at: Date.now(),
         goalId: goal.id,
         treeId,
-        branch,
+        branch: remoteBranch,
         remote: target.url,
         sha,
       });
 
+      const changed = revises === undefined ? '' : `. The pull request is at ${sha.slice(0, 12)}. Changed since the work began:\n${changedFiles(worktreeRoot, baseSha, sha)}`;
       return {
         ok: true,
-        output: `push_branch: pushed ${branch} to ${target.url}`,
+        output: `push_branch: pushed ${remoteBranch} to ${target.url}${changed}`,
       };
     },
   };

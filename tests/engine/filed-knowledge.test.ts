@@ -95,3 +95,13 @@ it('names a commit for what was read only when nothing read has changed since it
   expect(commitRead(root, ['lib/é new.ts'])).toBe(`${sha}+uncommitted`);
   expect(commitRead(root, [''])).toBe(`${sha}+uncommitted`);
 });
+
+it('checks a dive against the commit the work starts from, when that is not where the checkout is', async () => {
+  const sha = commit({ 'src/a/index.ts': '1', 'lib/x.ts': '1' });
+  await store.append(dived(sha));
+  git('checkout', '-qb', 'tree/open');
+  const head = commit({ 'src/a/index.ts': '2' });
+  git('checkout', '-q', 'main');
+  expect((await filedRegionFacts(store, REPO, root)).map((f) => f.unchanged)).toEqual([true]);
+  expect(await coverageKnowledge(store, REPO, root, head)).toMatchObject({ headSha: head, regionFacts: [{ unchanged: false }] });
+});

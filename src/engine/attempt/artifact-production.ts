@@ -2,6 +2,7 @@ import type { Brain, BrainContext, StepTranscript } from '../../contract/brain.j
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { GoalTypeDef, Registry } from '../../contract/goal-type.js';
+import type { RevisePrSpec } from '../../contract/pull-request.js';
 import type { Artifact, Report } from '../../contract/report.js';
 import type { ToolBroker } from '../../contract/tool.js';
 import type { Finding } from '../../contract/verdict.js';
@@ -56,6 +57,7 @@ export async function produceAttemptArtifact(params: {
   sandboxRepoRoot: string | undefined;
   /** The tree's declared check names, for types that mint acceptance checks. */
   checkVocabulary?: CheckVocabulary;
+  revision?: RevisePrSpec;
   /** Collects what the leaf says about memory while it works. */
   testimony?: LeafTestimony | undefined;
   brain: Brain;
@@ -95,6 +97,7 @@ async function produceWithStepLoop(
     priorTranscript: params.state.priorLoopTranscript,
     priorRejectionReasons: priorRejectionReasons(params.state.priorAttempt),
     ...(params.checkVocabulary !== undefined ? { checkVocabulary: params.checkVocabulary } : {}),
+    ...(params.revision !== undefined ? { revision: params.revision } : {}),
     testimony: params.testimony,
     brain: params.brain,
     store: params.store,

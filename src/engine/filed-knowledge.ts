@@ -23,25 +23,34 @@ export async function filedArtifacts(store: EventStore, repo: string): Promise<K
   return [...view.artifacts.values()].map((entry) => entry.artifact).filter((artifact) => artifact.repo === repo);
 }
 
-/** The latest facts of each region filed under `repo`, checked against the checkout at `repoRoot`. */
-export async function filedRegionFacts(store: EventStore, repo: string, repoRoot: string): Promise<CheckedRegionFacts[]> {
+/** The latest facts of each region filed under `repo`, checked against `headSha`, the commit the work starts from. */
+export async function filedRegionFacts(
+  store: EventStore,
+  repo: string,
+  repoRoot: string,
+  headSha = gitHeadSha(repoRoot),
+): Promise<CheckedRegionFacts[]> {
   const view = projectKnowledge(await store.list({ type: 'knowledge-facts-written' }));
-  const headSha = gitHeadSha(repoRoot);
   const changedSince = changesUpTo(repoRoot, headSha);
   return [...view.diveFacts.values()]
     .filter((facts) => facts.repo === repo)
     .map((facts) => ({ ...facts, unchanged: isUnchanged(facts, changedSince(facts.generatedAtSha)) }));
 }
 
-/** What the coverage gate asks: which knowledge exists, how old it is, and where the checkout is now. */
-export async function coverageKnowledge(store: EventStore, repo: string, repoRoot: string): Promise<KnowledgeForCoverage> {
+/** What the coverage gate asks: which knowledge exists, how old it is, and the commit the work starts from. */
+export async function coverageKnowledge(
+  store: EventStore,
+  repo: string,
+  repoRoot: string,
+  headSha = gitHeadSha(repoRoot),
+): Promise<KnowledgeForCoverage> {
   const [artifacts, regionFacts] = await Promise.all([
     filedArtifacts(store, repo),
-    filedRegionFacts(store, repo, repoRoot),
+    filedRegionFacts(store, repo, repoRoot, headSha),
   ]);
   return {
     repo,
-    headSha: gitHeadSha(repoRoot),
+    headSha,
     artifacts: artifacts.map(({ category, generatedAtSha }) => ({ repoRoot, category, generatedAtSha })),
     regionFacts: regionFacts.map(({ region, generatedAtSha, unchanged }) => ({ repoRoot, region, generatedAtSha, unchanged })),
   };

@@ -5,6 +5,7 @@ import type { Goal, Usage } from '../contract/goal.js';
 import type { CheckContext, Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Artifact, Report } from '../contract/report.js';
+import { criteriaHeldTo } from '../library/carried-criteria.js';
 import type {
   CheckpointShaMemo,
   CheckpointVerifyGateway,
@@ -176,7 +177,10 @@ export function createSplitRunner(deps: {
         runRound: (roundChildren) => runRound(goal, roundChildren, [], treeState),
         reDecideRound: (priorAssessment, priorRoundRef) =>
           reDecideRound(goal, treeState, priorAssessment, priorRoundRef),
-        persistCriteria: (artifact) => deps.persistLeafKnowledge(goal, artifact),
+        persistCriteria: async (artifact) => {
+          await recordOverruled(deps, goal, artifact);
+          await deps.persistLeafKnowledge(goal, artifact);
+        },
         commitRound: (roundIndex) => commitScopedRound(deps, goal, roundIndex),
         assessRound: (criteriaArtifact, mergedArtifact) =>
           assessRound(goal, criteriaArtifact, mergedArtifact, movedAnchors, treeState),
@@ -186,6 +190,14 @@ export function createSplitRunner(deps: {
       });
     },
   };
+}
+
+/** Say which of the first delivery's criteria a revision's checklist dropped, and for whose comment. */
+async function recordOverruled(deps: { store: EventStore; now(): number }, goal: Goal, checklist: Artifact): Promise<void> {
+  for (const { criterion, item } of criteriaHeldTo(goal, checklist).overruled) {
+    const { id: criterionId, claim } = criterion;
+    await deps.store.append({ type: 'criterion-overruled', at: deps.now(), goalId: goal.id, criterionId, claim, item });
+  }
 }
 
 /**

@@ -53,6 +53,17 @@ export const ACCEPTANCE_CRITERIA_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
+    // Only for a revision of a pull request: the carried criteria that a reviewer's
+    // comment overrules. `overrulesGrounded` checks what each entry names.
+    overruled: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { criterion: { type: 'string' }, item: { type: 'string' } },
+        required: ['criterion', 'item'],
+        additionalProperties: false,
+      },
+    },
   },
   required: ['criteria'],
   additionalProperties: false,

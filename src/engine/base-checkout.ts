@@ -1,12 +1,14 @@
 /**
- * Runs a declared script on the commit a tree started from, to tell what the tree
- * broke from what was already broken. The script gets a checkout of its own beside
- * the tree's, with the same dependencies and environment, and the checkout is
- * removed as soon as it has run.
+ * Looks at the commit a tree started from, to tell what the tree broke from what was
+ * already broken. A declared script gets a checkout of its own beside the tree's,
+ * with the same dependencies and environment, and the checkout is removed as soon as
+ * it has run. A file is read out of git.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { normalize } from 'node:path/posix';
+import type { CheckContext } from '../contract/goal-type.js';
 import type { ScriptResult } from '../contract/tool.js';
 import { runGit } from '../library/repo-git.js';
 import { createScriptRunner, type DeclaredScripts, type ScriptRunner } from '../library/script-runner.js';
@@ -67,6 +69,20 @@ async function runAtBase(
   } finally {
     remove(worktree.repoRoot, root);
   }
+}
+
+/** Reads files as they were at the base. See {@link CheckContext.fileAtBase}. */
+export function createBaseFileReader(worktree: Pick<TreeWorktree, 'root' | 'baseSha'>): NonNullable<CheckContext['fileAtBase']> {
+  return (file) => {
+    const path = normalize(file).replace(/\/$/, '');
+    try {
+      const [entry = ''] = runGit(worktree.root, ['ls-tree', worktree.baseSha, '--', `:(literal)${path}`]).split('\n');
+      if (entry === '') return null;
+      return / tree /.test(entry.split('\t')[0]!) ? '' : runGit(worktree.root, ['cat-file', 'blob', `${worktree.baseSha}:${path}`]);
+    } catch {
+      return undefined;
+    }
+  };
 }
 
 function existsAt(root: string, entryPoint: string): boolean {

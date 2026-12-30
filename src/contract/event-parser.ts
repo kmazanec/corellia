@@ -58,6 +58,7 @@ const EVENT_TYPES = new Set([
   'round-started',
   'round-assessed',
   'criterion-amended',
+  'criterion-overruled',
   'review-manifest',
   'diff-recorded',
   'asset-acquired',
@@ -248,6 +249,7 @@ const EVENT_VALIDATORS = {
     hasStringArray(event, 'diffDigest'),
   'criterion-amended': (event) =>
     hasString(event, 'criterionId') && hasString(event, 'from') && hasString(event, 'to') && hasString(event, 'evidence'),
+  'criterion-overruled': (event) => hasString(event, 'criterionId') && hasString(event, 'claim') && hasString(event, 'item'),
   'review-manifest': (event) => hasString(event, 'treeId') && hasReviewManifest(event),
   'diff-recorded': (event) => hasString(event, 'treeId') && hasChangeDiff(event),
   'asset-acquired': (event) => hasAsset(event),

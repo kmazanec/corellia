@@ -111,7 +111,9 @@ async function collectGreenSubtree(params: {
     standingFailuresNote(params.report),
   ].filter((note) => note !== '');
   const body = [commitMessage.body, ...notes, ...(isPartial ? [renderBlockedModules(params.report)] : [])];
-  const message = { subject: commitMessage.subject, body: body.join('\n\n'), evenWhenClean: notes.length > 0 };
+  // A commit with nothing in it would start every check on an open pull request again.
+  const evenWhenClean = notes.length > 0 && params.goal.type !== 'revise-pr';
+  const message = { subject: commitMessage.subject, body: body.join('\n\n'), evenWhenClean };
   await collectTree(params.worktree, params.store, message, () => updatePushedBranch(params));
 }
 

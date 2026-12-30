@@ -8,9 +8,9 @@ import { createRegistry } from '../../src/library/registry.js';
 import { lintLibrary } from '../../src/library/constitution.js';
 
 describe('starterTypes', () => {
-  it('returns the complete twenty-six-type GOAL-TYPES library', () => {
+  it('returns the complete twenty-eight-type GOAL-TYPES library', () => {
     const types = starterTypes();
-    expect(types.length).toBe(26);
+    expect(types.length).toBe(28);
   });
 
   it('all types are loadable into a registry without error', () => {

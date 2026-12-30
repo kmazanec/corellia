@@ -138,6 +138,8 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `partial-delivered: shipped green subtree, ${e.blockedModules.length} module(s) blocked`;
     case 'criterion-amended':
       return `criterion-amended: ${e.criterionId} "${e.from}" → "${e.to}"`;
+    case 'criterion-overruled':
+      return `criterion-overruled: ${e.criterionId} by ${e.item}`;
     case 'review-manifest': {
       const { files, symbols, tests, scopeConforms } = e.manifest;
       const removed = symbols.reduce((n, s) => n + s.removed.length, 0);

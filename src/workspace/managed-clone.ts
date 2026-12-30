@@ -16,11 +16,12 @@ import { existsSync, lstatSync } from 'node:fs';
 import { readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { githubRemote, TOKEN_ONLY_ARGS, withGitToken } from '../engine/git-askpass.js';
+import { githubRemote, TOKEN_ONLY_ARGS } from '../engine/git-askpass.js';
 import { scrubEnv } from '../engine/scrub-env.js';
 import { runCommand, type CommandResult } from './command.js';
 import { hasTrees, removeWhole } from './eviction.js';
 import { WorkspaceOutage, WorkspaceRefusal } from './failures.js';
+import { fetchBranch, lastLine } from './fetch-branch.js';
 import { resetGitDir } from './git-dir.js';
 
 export interface CloneSource {
@@ -40,7 +41,6 @@ export interface CloneOptions {
   signal?: AbortSignal;
 }
 
-const FETCH_TIME_LIMIT_MS = 20 * 60_000;
 const LOCAL_TIME_LIMIT_MS = 10 * 60_000;
 
 /** The clone cannot be used as it is and has to be made again. */
@@ -101,29 +101,30 @@ async function checkOutDefaultBranch(path: string, source: CloneSource, opts: Cl
 /** Fetch the default branch alone, with the job's token. */
 async function fetchDefaultBranch(path: string, source: CloneSource, opts: CloneOptions): Promise<void> {
   const { repo, defaultBranch, token } = source;
-  const args = [
-    ...TOKEN_ONLY_ARGS,
-    // A connection that goes quiet is dropped, and tidying up happens now rather than behind the job's back.
-    ...['-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60', '-c', 'gc.autoDetach=false'],
-    ...['fetch', '--quiet', '--no-tags', '--no-recurse-submodules'],
-    ...[githubRemote(repo), `+refs/heads/${defaultBranch}:${trackingRef(source)}`],
-  ];
-  const { code, stderr } = await withGitToken(token, (env) =>
-    git(path, args, { env: { ...env, LC_ALL: 'C' }, timeLimitMs: FETCH_TIME_LIMIT_MS, ...signalOf(opts) }),
-  );
-  if (code === 0) return;
-  if (code === null) throw cutShort(source, opts);
-
-  const said = lastLine(token === null ? stderr : stderr.replaceAll(token, '***'));
-  if (/couldn't find remote ref/i.test(stderr)) {
-    throw new WorkspaceRefusal(`${repo} has no branch ${defaultBranch} on GitHub, which is registered as its default: sync the repo in the console`);
+  const fetched = await fetchBranch({
+    checkout: exactly(path),
+    cwd: path,
+    from: { to: githubRemote(repo), gitArgs: TOKEN_ONLY_ARGS },
+    branch: defaultBranch,
+    into: trackingRef(source),
+    token,
+    signal: opts.signal,
+  });
+  switch (fetched.is) {
+    case 'fetched':
+      return;
+    case 'cut-short':
+      throw cutShort(source, opts);
+    case 'gone':
+      throw new WorkspaceRefusal(`${repo} has no branch ${defaultBranch} on GitHub, which is registered as its default: sync the repo in the console`);
+    case 'turned-down': {
+      const why = token === null ? 'the job came with no GitHub token' : 'its token was turned down';
+      throw new WorkspaceRefusal(`GitHub did not let the factory read ${repo}; ${why}: ${fetched.said}`);
+    }
+    case 'failed':
+      if (!(await isIntact(path, opts))) throw new DamagedClone(`git fetch failed: ${fetched.said}`);
+      throw new WorkspaceOutage(`could not fetch ${repo} from GitHub: ${fetched.said}`);
   }
-  if (/Authentication failed|could not read (Username|Password)|repository .*not found|returned error: 40[134]/i.test(stderr)) {
-    const why = token === null ? 'the job came with no GitHub token' : 'its token was turned down';
-    throw new WorkspaceRefusal(`GitHub did not let the factory read ${repo}; ${why}: ${said}`);
-  }
-  if (!(await isIntact(path, opts))) throw new DamagedClone(`git fetch failed: ${said}`);
-  throw new WorkspaceOutage(`could not fetch ${repo} from GitHub: ${said}`);
 }
 
 /** Git was stopped part-way, which says nothing about the clone. */
@@ -213,15 +214,13 @@ async function removeLeftovers(path: string): Promise<void> {
   }
 }
 
-/** Run git on exactly this clone: with the directory spelled out, git never looks for a repo further up. */
 function git(path: string, args: string[], opts: Parameters<typeof runCommand>[2]): Promise<CommandResult> {
-  return runCommand('git', [`--git-dir=${join(path, '.git')}`, `--work-tree=${path}`, ...args], { ...opts, cwd: path });
+  return runCommand('git', [...exactly(path), ...args], { ...opts, cwd: path });
 }
+
+/** Points git at exactly this clone: with the directory spelled out, git never looks for a repo further up. */
+const exactly = (path: string): string[] => [`--git-dir=${join(path, '.git')}`, `--work-tree=${path}`];
 
 const trackingRef = ({ defaultBranch }: CloneSource): string => `refs/remotes/origin/${defaultBranch}`;
 
 const signalOf = (opts: CloneOptions): { signal?: AbortSignal } => (opts.signal !== undefined ? { signal: opts.signal } : {});
-
-function lastLine(text: string): string {
-  return text.trim().split('\n').at(-1)?.trim() || 'git gave no reason';
-}

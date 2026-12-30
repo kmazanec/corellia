@@ -366,8 +366,8 @@ describe('skills-wiring sweep — judge rubric carries each judge family skill',
 // ── Full-registry wiring sanity: every type, lint-clean families, all reachable ─
 
 describe('full registry wiring', () => {
-  it('starterTypes() exposes the full 26-type set across all 10 families', () => {
-    expect(ALL_TYPES).toHaveLength(26);
+  it('starterTypes() exposes the full 28-type set across all 10 families', () => {
+    expect(ALL_TYPES).toHaveLength(28);
     const families = new Set(ALL_TYPES.map((d) => d.family));
     expect([...families].sort()).toEqual(
       ['arbiter', 'author', 'build', 'comprehend', 'critique', 'curate', 'deliver', 'diagnose', 'improve', 'research'].sort(),

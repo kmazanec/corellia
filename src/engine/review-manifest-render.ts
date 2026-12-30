@@ -15,7 +15,8 @@ const MAX_NAME_LENGTH = 120;
 
 const STATUS_LETTER = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const;
 
-export function renderReviewManifest(manifest: ReviewManifest): string {
+/** `commit` is the one the manifest was computed from: a pull request can gain others after its body is written. */
+export function renderReviewManifest(manifest: ReviewManifest, commit: string): string {
   const { files, symbols, contracts, tests } = manifest;
   const removedExports = bySymbol(symbols, 'removed');
   const outOfScope = files.filter((file) => !file.inScope);
@@ -26,7 +27,7 @@ export function renderReviewManifest(manifest: ReviewManifest): string {
 
   return [
     '## Review manifest',
-    'Computed from git and source text.',
+    `Computed from git and source text at commit ${commit}. A later commit is not in it.`,
     summaryLine(manifest),
     list('⚠️ Removed exports', removedExports, MAX_WARNINGS_LISTED),
     list(

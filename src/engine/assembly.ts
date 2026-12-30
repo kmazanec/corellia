@@ -31,8 +31,11 @@ import {
   type DeclaredScripts,
 } from '../library/script-runner.js';
 import type { GitTokenSource } from './git-token.js';
-import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
-import { createBaseScriptRunner } from './base-checkout.js';
+import type { FetchTransport } from './pr-tools.js';
+import { DEFAULT_REMOTE, prBoundaryTools } from './pr-boundary.js';
+import { createBaseFileReader, createBaseScriptRunner } from './base-checkout.js';
+import { revisionChecks } from './revision/progress.js';
+import type { PullRequestRevision } from './revision/pull-request-revision.js';
 import { repoEnv } from './scrub-env.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
 import { openExternalWorld, type ExternalConfig, type ExternalWorld } from './external/world.js';
@@ -67,9 +70,7 @@ import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contr
 import { anchoredPaths, commitRead, coverageKnowledge, filedArtifacts, filedRegionFacts, gitHeadSha, pathsOverlap } from './filed-knowledge.js';
 import type { EngineKnowledge, RecordLearned } from './options.js';
 import { scopeWatchedTool } from './scope-watch.js';
-import { reviewablePr } from './reviewable-pr.js';
-import { onePerJob } from './job-pull-request.js';
-import { endedWith, heldBroker, heldChecks, type RunHold } from './run-hold.js';
+import { endedWith, endingBroker, heldBroker, heldChecks, type RunHold } from './run-hold.js';
 import { rootGoal } from './root-goal.js';
 import { goalText } from '../library/anchor-grounding.js';
 
@@ -103,9 +104,10 @@ export interface SandboxConfig {
   /**
    * Optional PR-boundary wiring (ADR-025). When present, registers `push_branch`
    * and `open_pr` ToolImpls in the broker for trees whose goal type holds
-   * `repo.branch` / `repo.pr` grants (`open-pr`). The `repoSlug`
-   * is `owner/repo` derived from the origin remote — used by `open_pr` to
-   * construct the GitHub REST URL. The optional `fetchTransport` is the
+   * `repo.branch` / `repo.pr` grants (`open-pr`), or `push_branch` and
+   * `answer_review` for a tree with a `revision` (`update-pr`). The `repoSlug`
+   * is `owner/repo` derived from the origin remote — used to construct the
+   * GitHub REST URL. The optional `fetchTransport` is the
    * injectable network transport; absent → `realFetchTransport` (global fetch).
    * Absent → broker carries only the iteration-03 and retrieval tools.
    *
@@ -170,6 +172,12 @@ export interface SandboxConfig {
   queueAttempt?: number;
   /** Asked before the tree starts a tool or a check. Absent when nobody can take the run's job away. */
   hold?: RunHold;
+  /**
+   * The open pull request the tree revises, for a `revise-pr` root (ADR-066). The
+   * tree starts at that pull request's branch and pushes there. Absent for any other
+   * root, which starts at the checkout's own commit.
+   */
+  revision?: PullRequestRevision;
 }
 
 /**
@@ -192,6 +200,8 @@ export interface SandboxAssembly {
   checkContextFor(goalId: string): CheckContext;
   /** The tree's dealings with the world outside the repo. */
   external: ExternalWorld;
+  /** Why the tree cannot finish any more, or null: its pull request's branch moved under it. */
+  stopped?: () => Error | null;
 }
 
 /**
@@ -240,6 +250,7 @@ export async function openSandboxAssembly(
     store,
     deadlineMs,
     config.queueAttempt,
+    config.revision?.startSha,
   );
 
   const worktree: TreeWorktree = {
@@ -304,55 +315,9 @@ export async function openSandboxAssembly(
     : [];
 
   // ── PR-boundary tools (ADR-025) ────────────────────────────────────
-  // When prBoundary is configured, register push_branch and open_pr for
-  // goal types that hold repo.branch / repo.pr grants (open-pr).
-  // The worktree root doubles as the repo root for git push; the repoSlug is
-  // pre-derived from the origin URL at config time (operator-supplied).
-  let prTools: ToolImpl[] = config.prBoundary
-    ? [
-        pushBranchTool({
-          worktreeRoot: root,
-          baseSha,
-          branch,
-          treeId,
-          store,
-          repoSlug: config.prBoundary.repoSlug,
-          ...(config.prBoundary.factoryRepoSlug !== undefined
-            ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
-            : {}),
-          ...(config.prBoundary.remote !== undefined
-            ? { remote: config.prBoundary.remote }
-            : {}),
-          ...(config.prBoundary.gitToken !== undefined
-            ? { gitToken: config.prBoundary.gitToken }
-            : {}),
-          ...(config.prBoundary.defaultBranch !== undefined
-            ? { defaultBranch: config.prBoundary.defaultBranch }
-            : {}),
-        }),
-        reviewablePr(
-          openPrTool({
-            branch,
-            treeId,
-            repoSlug: config.prBoundary.repoSlug,
-            store,
-            ...(config.prBoundary.fetchTransport !== undefined
-              ? { fetchTransport: config.prBoundary.fetchTransport }
-              : {}),
-            ...(config.prBoundary.gitToken !== undefined
-              ? { gitToken: config.prBoundary.gitToken }
-              : {}),
-            ...(config.prBoundary.defaultBranch !== undefined
-              ? { defaultBranch: config.prBoundary.defaultBranch }
-              : {}),
-          }),
-          { worktree, rootGoalId, store },
-        ),
-      ]
-    : [];
-  if (config.queueAttempt !== undefined) {
-    prTools = prTools.map((tool) => (tool.def.name === 'open_pr' ? onePerJob(tool, { rootGoalId, treeId, store }) : tool));
-  }
+  // For goal types that hold repo.branch, repo.pr, or repo.review.
+  let ended: Error | null = null;
+  const prTools = prBoundaryTools({ config, worktree, store, now, ended: (reason) => (ended ??= reason) });
   const pushTool = prTools.find((tool) => tool.def.name === 'push_branch');
 
   // ── Backlog tools (ADR-034) ────────────────────────────────────────
@@ -391,8 +356,16 @@ export async function openSandboxAssembly(
     ],
   });
 
+  // What an earlier run of a revision already pushed is this work too, so it is not
+  // how things were before it.
+  const before = { ...worktree, baseSha: config.revision?.beforeSha ?? baseSha };
+  const fileAtBase = createBaseFileReader(before);
+  const revision =
+    config.revision === undefined
+      ? undefined
+      : revisionChecks({ spec: config.revision.spec, worktree, remote: config.prBoundary?.remote ?? DEFAULT_REMOTE, store });
   const runScriptAtBase = createBaseScriptRunner({
-    worktree,
+    worktree: before,
     declaredScripts: config.declaredScripts,
     logged: (runner) => loggingScriptRunner(store, endedWith(config.hold, runner), rootGoalId, now),
     timeLimitMs: CHECK_SCRIPT_TIME_LIMIT_MS,
@@ -414,6 +387,8 @@ export async function openSandboxAssembly(
       runScript: (name: string): Promise<ScriptResult> =>
         perGoalRunner.run(name, undefined, CHECK_SCRIPT_TIME_LIMIT_MS),
       runScriptAtBase,
+      fileAtBase,
+      ...(revision === undefined ? {} : { revision }),
       declaredScriptNames: Object.keys(config.declaredScripts),
       commissionText: async () => {
         const root = await rootGoal(store, rootGoalId);
@@ -433,10 +408,11 @@ export async function openSandboxAssembly(
   };
 
   return {
-    broker: heldBroker(broker, config.hold),
+    broker: endingBroker(heldBroker(broker, config.hold), () => ended),
     worktree,
     checkContextFor: (goalId) => heldChecks(checkContextFor(goalId), config.hold),
     external,
+    stopped: () => ended,
     ...(pushTool !== undefined ? { pushBranch: (goal: Goal) => pushTool.execute(goal, {}) } : {}),
   };
 }
@@ -726,9 +702,11 @@ export function assembleKnowledgeWiring(
   registry: Registry,
 ): EngineKnowledge {
   const scanFn: ArchScanFn = realArchScan;
+  // A tree that revises a pull request starts at that one's branch, not at the checkout's HEAD.
+  const headSha = (repoRoot: string): string => config.revision?.startSha ?? gitHeadSha(repoRoot);
   return {
-    query: (repoRoot) => coverageKnowledge(store, knowledgeKey(repoRoot), repoRoot),
-    headSha: async (repoRoot: string): Promise<string> => gitHeadSha(repoRoot),
+    query: (repoRoot) => coverageKnowledge(store, knowledgeKey(repoRoot), repoRoot, headSha(repoRoot)),
+    headSha: async (repoRoot: string): Promise<string> => headSha(repoRoot),
     validate: async (artifact: KnowledgeArtifact): Promise<boolean> => {
       // The engine's checkpoint hands a stub with empty pointers (it only carries
       // category + sha from the coverage projection). Read the full latest artifact
@@ -752,7 +730,7 @@ export function assembleKnowledgeWiring(
       // existence-only CoverageRegionFact `query` returns, for any dived region
       // overlapping `scope`. A dive of `src/engine` is relevant to a builder scoped
       // to `src/engine/foo.ts`, and vice versa.
-      const filed = await filedRegionFacts(store, knowledgeKey(repoRoot), repoRoot);
+      const filed = await filedRegionFacts(store, knowledgeKey(repoRoot), repoRoot, headSha(repoRoot));
       return filed.filter(({ region }) => scope.length === 0 || scope.some((entry) => pathsOverlap(region, entry)));
     },
     regionExists: (repoRoot: string, region: string): boolean => {

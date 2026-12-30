@@ -115,6 +115,16 @@ export const PROCESS_CLEAN_PATTERNS: readonly string[] = [
 ];
 
 /**
+ * The patterns that what goes to `repoSlug` is held to. Keyed on where it goes and
+ * not on the goal's type: factory vocabulary is legitimate in the factory's own
+ * source, so only there is the set narrowed. Anywhere else, and wherever nobody has
+ * said which repo is the factory's, it is the full one.
+ */
+export function processPatternsFor(repoSlug: string | undefined, factoryRepoSlug: string | undefined): readonly string[] {
+  return repoSlug !== undefined && repoSlug === factoryRepoSlug ? ALWAYS_DANGEROUS_PATTERNS : PROCESS_CLEAN_PATTERNS;
+}
+
+/**
  * Scan a unified diff string (as produced by `git diff`) for any line that
  * contains a process-clean pattern. Only added/context lines are scanned;
  * removed lines (prefixed with `-`) are ignored since they are leaving the tree.

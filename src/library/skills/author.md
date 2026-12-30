@@ -115,6 +115,15 @@ Quality the scripts cannot express is `judge-acceptance`'s job, not a criterion'
 — do not smuggle it in as a criterion. ids must be unique and non-blank; the
 order is meaningful (it is the order the loop reports progress in).
 
+**A revision of a pull request.** Your context then lists the items to deal with and
+the criteria carried from the first delivery. The carried ones are still held, so do
+not repeat them. Write only what the items add: a check that is green once the
+change a reviewer asked for is there. When a reviewer's comment asks for the
+opposite of a carried criterion, drop that one by naming both, beside `criteria`:
+`"overruled": [{ "criterion": "<its id>", "item": "<the comment's id>" }]`. Only a
+comment can overrule. A failing check or a conflict never does, and an entry that
+says so is REJECTED.
+
 Derive criteria that, taken together, mean "the MVP is shippable." If the intent
 is too vague to derive script-backed criteria, BLOCK via a DecisionBrief — fail
 safe before the loop runs against a phantom target, never invent a criterion.

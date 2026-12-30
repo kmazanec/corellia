@@ -3,7 +3,9 @@ import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { Report } from '../contract/report.js';
+import { revisionOf } from '../library/revise-pr-spec.js';
 import { blockedReport } from './reports.js';
+import { unansweredItems } from './revision/answers.js';
 import { secretValueRefusal } from './secret-gate.js';
 import { offOwnBranch, treeDiffWithinScope } from './worktree.js';
 
@@ -37,7 +39,19 @@ export async function applyRootEmissionGate(params: {
     params.report.artifact?.kind === 'files' &&
     (params.report.artifact.files?.length ?? 0) > 0;
 
-  if (diff.ok && rootKind === 'make' && diff.changedCount === 0 && !artifactHasFiles) {
+  const revision = revisionOf(params.goal);
+  const unanswered = revision === null ? [] : await unansweredItems(params.goal.id, revision, params.store);
+  if (unanswered.length > 0) {
+    return blockRootEmission({
+      goal: params.goal,
+      store: params.store,
+      now: params.now,
+      reason: `The revision ended with no answer to ${unanswered.map(({ id }) => id).join(', ')}.`,
+    });
+  }
+
+  // A revision that has answered everything has delivered, whether or not it changed anything (ADR-066).
+  if (revision === null && diff.ok && rootKind === 'make' && diff.changedCount === 0 && !artifactHasFiles) {
     return blockRootEmission({
       goal: params.goal,
       store: params.store,

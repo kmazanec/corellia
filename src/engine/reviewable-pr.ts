@@ -6,6 +6,7 @@
 
 import type { EventStore } from '../contract/events.js';
 import type { ToolImpl } from '../contract/tool.js';
+import { runGit } from '../library/repo-git.js';
 import { findSecretValues } from '../library/secret-values.js';
 import { buildReviewManifest } from './review-manifest.js';
 import { renderReviewManifest } from './review-manifest-render.js';
@@ -50,7 +51,8 @@ async function manifestSection(tree: Parameters<typeof reviewablePr>[1]): Promis
   try {
     // A pull request carries the whole tree, so the scope is the root's, not one leaf's.
     const scope = (await rootGoal(tree.store, tree.rootGoalId))?.scope ?? [];
-    return renderReviewManifest(buildReviewManifest({ worktree: tree.worktree, scope, head: await pushedCommit(tree) }));
+    const head = runGit(tree.worktree.root, ['rev-parse', '--verify', `${await pushedCommit(tree)}^{commit}`]).trim();
+    return renderReviewManifest(buildReviewManifest({ worktree: tree.worktree, scope, head }), head);
   } catch {
     // A missing summary must not pass for an empty one.
     return '## Review manifest\n\n⚠️ The manifest could not be computed. Review the full diff.';

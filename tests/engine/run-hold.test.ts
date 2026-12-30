@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 
 import type { Goal } from '../../src/contract/goal.js';
 import type { ScriptResult } from '../../src/contract/tool.js';
-import { heldBroker, heldChecks, type RunHold } from '../../src/engine/run-hold.js';
+import { endingBroker, heldBroker, heldChecks, type RunHold } from '../../src/engine/run-hold.js';
 
 const passed: ScriptResult = { ok: true, exitStatus: 0, output: '', fullOutput: '', durationMs: 1, timedOut: false };
 
@@ -25,4 +25,12 @@ it('starts no tool, script or capture once the run may not go on', async () => {
   for (const act of acts) await expect(act()).rejects.toThrow('this worker lost the job');
   for (const started of [execute, runScript, runScriptAtBase, runCapture]) expect(started).toHaveBeenCalledTimes(1);
   expect(checks.sandboxRoot).toBe('/w');
+});
+
+it('still tells a model what each tool takes', () => {
+  const def = { name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: { path: { type: 'string' } } } };
+  const broker = { execute: vi.fn(), defs: () => [def] };
+  const hold: RunHold = { refusal: async () => null, signal: new AbortController().signal };
+  expect(endingBroker(heldBroker(broker, hold), () => null).defs!()).toEqual([def]);
+  expect(heldBroker({ execute: vi.fn() }, hold).defs).toBeUndefined();
 });
