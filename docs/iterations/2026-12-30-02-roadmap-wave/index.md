@@ -35,5 +35,6 @@ the slices fan out.
 ## Slices
 
 - [00 — The milestone loop, proven live](00-milestone-loop-live-proof.md)
+- [01 — GitHub App identity](01-github-app-identity.md)
 - [02 — Per-job credentials](02-per-job-credentials.md)
 - [07 — The factory runs its own backlog](07-factory-runs-its-own-backlog.md)

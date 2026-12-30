@@ -7,15 +7,17 @@
 #   CORELLIA_IMAGE=ghcr.io/<owner>/corellia:<tag> \
 #     docker compose -f compose.deploy.yaml up -d
 #
-# It mirrors compose.yaml exactly EXCEPT the daemon has `image:` instead of
+# It mirrors compose.yaml with two differences. Services have `image:` instead of
 # `build:` — the host pulls a known-good artifact rather than building from
-# source it does not have. A standalone file (rather than a merge overlay on
+# source it does not have. And ports are published on loopback only: the host's
+# own reverse proxy is the way in from outside, with TLS (docs/deploy.md §10).
+# A standalone file (rather than a merge overlay on
 # compose.yaml) is deliberate: compose merges `build:` and `image:` additively,
 # so an overlay cannot REMOVE the base `build:` block — a source-less host would
 # still try to build. See ADR-045.
 #
-# SECRETS (ADR-012): every secret arrives via env_file ONLY. Copy .env.example
-# to .env on the host and populate it before `up`. CORELLIA_IMAGE is set in the
+# SECRETS (ADR-012): every secret arrives from the host's .env, never from this
+# file. Copy .env.example to .env on the host and populate it before `up`. CORELLIA_IMAGE is set in the
 # same .env (or exported) and pins the exact GHCR tag deployed.
 #
 # TRACING: the bundled Jaeger `observe` profile lives in compose.yaml (dev/watch),
@@ -28,8 +30,12 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
-    env_file:
-      - .env
+    # Only its own settings, not all of .env: the database must not hold
+    # CORELLIA_SECRET_KEY, which opens the secrets sealed in it (ADR-012).
+    environment:
+      POSTGRES_USER: '${POSTGRES_USER:-postgres}'
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:-}'
+      POSTGRES_DB: '${POSTGRES_DB:-}'
     volumes:
       - corellia-pgdata:/var/lib/postgresql
     healthcheck:
@@ -50,7 +56,7 @@ services:
       # The target repo is mounted at /workspace (below); the daemon builds there.
       CORELLIA_REPO_ROOT: /workspace
     ports:
-      - '${HOST_PORT:-8080}:8080'
+      - '127.0.0.1:${HOST_PORT:-8080}:8080'
     volumes:
       # On a remote host TARGET_REPO_PATH is a clone-on-host path (see docs/deploy.md).
       - '${TARGET_REPO_PATH:-./}:/workspace'
@@ -88,7 +94,7 @@ services:
     environment:
       CONSOLE_PORT: '8090'
     ports:
-      - '${CONSOLE_HOST_PORT:-8090}:8090'
+      - '127.0.0.1:${CONSOLE_HOST_PORT:-8090}:8090'
     depends_on:
       postgres:
         condition: service_healthy

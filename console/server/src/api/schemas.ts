@@ -21,6 +21,8 @@ export const JobBrief = z
 export const JobQueueView = z
   .object({
     repo: z.string(),
+    orgId: z.string().nullable().openapi({ description: "The org the job belongs to; null for the operator's own jobs" }),
+    commissionedBy: z.string().nullable().openapi({ description: 'The GitHub login that commissioned it' }),
     workerId: z.string().nullable(),
     affinityWorkerId: z.string().nullable(),
     attempts: z.number().int(),
@@ -61,8 +63,18 @@ export const WorkerView = z
   })
   .openapi('Worker');
 
+export const RepoPermission = z.enum(['read', 'write', 'admin']).openapi('RepoPermission');
+
 export const RepoView = z
-  .object({ repo: z.string(), workers: z.number().int(), alive: z.number().int(), busy: z.number().int() })
+  .object({
+    repo: z.string(),
+    workers: z.number().int(),
+    alive: z.number().int(),
+    busy: z.number().int(),
+    permission: RepoPermission.optional().openapi({
+      description: "The signed-in user's own GitHub permission; commissioning needs write. Absent for the operator token",
+    }),
+  })
   .openapi('Repo');
 
 export const Budget = z
@@ -80,7 +92,7 @@ export const CommissionRequest = z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]{2,79}$/, 'lowercase kebab-case, 3-80 characters')
       .optional()
-      .openapi({ description: 'Defaults to a slug of the title plus a short suffix' }),
+      .openapi({ description: 'Defaults to a slug of the title plus a short suffix. Only the operator token may choose one' }),
     title: z.string().trim().min(3).max(200),
     repo: z.string().min(1).openapi({ description: 'A repo some worker serves (see GET /repos)' }),
     description: z.string().trim().min(1).openapi({ description: 'What should exist when done: behaviour, not implementation' }),
@@ -153,7 +165,28 @@ export const Goal = z
   })
   .openapi('Goal');
 
+export const Org = z
+  .object({
+    id: z.string().openapi({ description: 'The GitHub account id' }),
+    login: z.string(),
+    accountType: z.enum(['Organization', 'User']),
+    status: z.enum(['active', 'suspended', 'uninstalled']).openapi({ description: "The App installation's standing on GitHub" }),
+  })
+  .openapi('Org');
+
+export const OrgMembership = Org.extend({ role: z.enum(['member', 'admin']) }).openapi('OrgMembership');
+
 export const JobId = z.string().min(1).openapi({ param: { name: 'jobId', in: 'path' } });
 export const GoalId = z.string().min(1).openapi({ param: { name: 'goalId', in: 'path' } });
 
 export const ErrorBody = z.object({ error: z.string() }).openapi('Error');
+
+const json = <S extends z.ZodType>(schema: S, description: string) => ({ content: { 'application/json': { schema } }, description });
+
+/** The refusals any authorized route can answer with (see `authorization.ts`). */
+export const refusals = {
+  401: json(ErrorBody, 'Not signed in'),
+  403: json(ErrorBody, 'The caller can see this but may not do it'),
+  404: json(ErrorBody, 'No such thing, or none the caller may see'),
+  503: json(ErrorBody, 'GitHub could not confirm access, or a part of the control plane this needs is not configured'),
+};

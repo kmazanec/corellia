@@ -100,9 +100,9 @@ The GHCR owner is parsed from `git remote get-url origin`; override with
 
 ## 4. Secrets provisioning on the host (ADR-012)
 
-**No secret is ever baked into the image or committed.** The daemon and Postgres
-read everything from a host-side `.env` via compose `env_file:`. Provision it
-out-of-band:
+**No secret is ever baked into the image or committed.** Everything is read from a
+host-side `.env`; Postgres is given only its own `POSTGRES_*` settings from it.
+Provision it out-of-band:
 
 ```bash
 # Build the host .env from the template, fill in real values locally, then ship
@@ -126,7 +126,7 @@ Required for a real remote run (see `.env.example` for the full annotated set):
 - `POSTGRES_USER` / `POSTGRES_PASSWORD` — the password **must** match `DATABASE_URL`.
 - `GITHUB_TOKEN` — git auth for the target repo (clone/push/PR).
 - `TARGET_REPO_PATH` — host path to the mounted target repo (§6).
-- `HOST_PORT` (optional), `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD`
+- `HOST_PORT` (optional; published on loopback only, see §10), `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD`
   (optional, ADR-027).
 
 To **rotate** a secret: edit the host `.env`, then re-run `scripts/deploy.sh`
@@ -169,6 +169,11 @@ cat corellia-<stamp>.sql | ssh user@host 'cd /opt/corellia && \
 
 Schema is idempotent (`CREATE TABLE IF NOT EXISTS`) so a restore onto a fresh
 volume just works; the daemon re-projects all read-models from the log on boot.
+
+A dump holds the GitHub App's keys and people's GitHub tokens (§10), sealed under
+`CORELLIA_SECRET_KEY`. Keep that key somewhere other than beside the dump: apart,
+neither gives anything away. A restore needs both, and without the key the console
+refuses to start rather than run without its App.
 
 **Backup (JSONL):** copy the mounted file, e.g.
 `scp user@host:/opt/corellia/out/events.jsonl ./`.
@@ -289,8 +294,12 @@ profile, so hosts that do not opt in are unchanged.
   will offer them (e.g. `acme/widgets`). Unset, a worker derives the GitHub slug
   from the mounted repo's `origin` remote.
 - `CORELLIA_WORKERS` (default 2) — how many worker replicas.
-- `CONSOLE_HOST_PORT` (default 8090) — where the console is published.
+- `CONSOLE_HOST_PORT` (default 8090) — the loopback port the console is published
+  on. §10 puts it on the web.
 - `FRONT_DOOR_TOKEN` is the operator token for the console as well.
+- `CORELLIA_PUBLIC_URL` — the address people open, for signing in with GitHub
+  (§10). Without it and `CORELLIA_SECRET_KEY` the console admits the operator
+  token only.
 - `CORELLIA_SECRET_KEY` — opens the GitHub App key and the org model keys stored
   encrypted in Postgres. The control plane and every worker need the same value
   (`openssl rand -base64 32`). It is not in the database backup: without it a
@@ -345,3 +354,92 @@ Fleet panel lists each worker, what it is running, and when it last checked in.
 **Locally** the same shape builds from source:
 `docker compose --profile fleet up -d postgres control-plane worker`
 (see [`container.md`](container.md)).
+
+## 10. The console on the web: reverse proxy and GitHub sign-in (ADR-052)
+
+`compose.deploy.yaml` publishes the console and the daemon on `127.0.0.1` only.
+Nothing is reachable from outside until a proxy on the host sends traffic in,
+and that proxy is where TLS ends. To look at the console without one, use an SSH
+tunnel: `ssh -L 8090:127.0.0.1:8090 user@host`, then <http://localhost:8090>.
+
+### Behind the host's existing reverse proxy
+
+This is the expected shape: the host already runs a proxy for its other sites,
+and the factory brings none of its own. Point a DNS record at the host and add a
+site to the proxy. For Caddy, in the host's Caddyfile:
+
+```caddyfile
+corellia.example.com {
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+Caddy obtains the certificate, and passes live event streams through unbuffered
+as it stands. Another proxy needs both arranged: TLS, and response buffering off
+for `/api/stream` and `/api/jobs/*/stream` (`proxy_buffering off` in nginx).
+
+If Caddy itself runs in a container, its `127.0.0.1` is not the host's. Give that
+container the host's network, or put it on a Docker network shared with the
+control plane and proxy to `control-plane:8090`.
+
+The daemon's webhook (`POST /intents`) needs a site of its own only if something
+off the host commissions through it: the same block, with port 8080.
+
+Then tell the console its address in the host `.env`, and redeploy:
+
+```bash
+CORELLIA_PUBLIC_URL=https://corellia.example.com   # the origin only, no path
+CORELLIA_SECRET_KEY=…                              # openssl rand -base64 32
+```
+
+`CORELLIA_PUBLIC_URL` decides where GitHub sends people back to, which pages may
+change things, and that cookies are HTTPS-only. Set it on every deploy. Without
+it the console works its address out from the request, and believes
+`X-Forwarded-*` only from a proxy that connects over loopback. In a container
+the proxy's connections arrive from Docker's bridge address instead, so there
+those headers are ignored.
+
+A host with no proxy yet needs one; installing Caddy with the block above is
+enough. The factory does not bundle one.
+
+### Create the GitHub App and become the admin
+
+1. Open the console and present `FRONT_DOOR_TOKEN`.
+2. Under **Connect GitHub**, press **Create GitHub App**. Name an organization to
+   own it, or leave that blank for your own account; an organization's App
+   outlasts any one person. GitHub shows what the App may do. Confirm.
+3. GitHub returns you to sign in. That sign-in, from that browser, makes your
+   account a **factory admin**, who sees and may do everything the operator token
+   can. The browser then forgets the token.
+
+No key is copied by hand. The App's secrets are stored sealed under
+`CORELLIA_SECRET_KEY`. Losing that key means deleting the `corellia_github_app`
+row and creating the App again.
+
+Only someone holding the operator token can do step 2, so it does not matter who
+finds the address first. To make another account an admin, or yours if step 3 was
+interrupted, present the token again and press **Sign in as factory admin**.
+
+**Bringing your own App** instead: set `GITHUB_APP_ID`, `GITHUB_APP_SLUG`,
+`GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, and
+optionally `GITHUB_APP_WEBHOOK_SECRET`. Give the App these addresses under your
+origin: callback `/api/auth/callback`, setup `/api/github/setup`, webhook
+`/api/github/webhook`. Permissions: Contents and Pull requests read/write; Checks,
+Metadata, and organization Members read. Subscribe to the Organization event, and
+leave user token expiry on.
+
+### Grant access to repos
+
+**Grant access** in the console leads to the App's install page. Whoever controls
+an account picks its repos there. From then on GitHub decides who sees what:
+people who can read a repo see its jobs, and people who can push to it may
+commission, answer, and cancel. A repo also needs a worker that serves it
+(`CORELLIA_WORKER_REPOS`).
+
+When someone loses access on GitHub, they lose it here: at once when GitHub's
+webhook reaches the console, otherwise within 5 minutes for changing anything and
+about an hour for looking. Webhooks are optional, so a host GitHub cannot reach
+still works.
+
+Jobs commissioned with the operator token on a repo no installation covers
+belong to no org, and only factory admins see them.

@@ -19,14 +19,16 @@ export const api = hc<AppType>('/', {
     const res = await fetch(input, { ...init, headers });
     if (res.status === 401) {
       setToken(null);
-      throw new Unauthorized('operator token rejected');
+      throw new Unauthorized('not signed in');
     }
     return res;
   },
 }).api;
 
+type SuccessBody<R> = R extends { json(): Promise<infer T> } ? Exclude<T, { error: string }> : never;
+
 /** Parse a JSON response, turning non-2xx into an error the query layer shows. */
-export async function json<T>(res: { ok: boolean; status: number; json(): Promise<T> }): Promise<T> {
+export async function json<R extends { ok: boolean; status: number; json(): Promise<unknown> }>(res: R): Promise<SuccessBody<R>> {
   if (!res.ok) throw new Error(`control plane answered ${res.status}`);
-  return res.json();
+  return (await res.json()) as SuccessBody<R>;
 }

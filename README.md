@@ -220,9 +220,10 @@ marked `partially-fixed` when some of the work blocked, and a record in
 
 A browser view of every job in the event log, live: the job ledger, each job's
 goal tree as it fans out, its trace, and a per-goal inspector. It reads the log
-and never writes it (ADR-051 Phase 1). Stack and boundaries:
+and never writes it. Stack and boundaries:
 [ADR-050](docs/adrs/ADR-050-operator-console-stack.md); control plane / worker
-split: [ADR-051](docs/adrs/ADR-051-control-plane-worker-split.md).
+split: [ADR-051](docs/adrs/ADR-051-control-plane-worker-split.md); who may see and
+do what: [ADR-052](docs/adrs/ADR-052-github-app-identity.md).
 
 ```bash
 # Against a real log: DATABASE_URL (shared Postgres) or a local JSONL file
@@ -250,6 +251,15 @@ npm run console:server                                   # control plane + queue
 CORELLIA_WORKER_REPOS=acme/widgets npm run worker        # one per job slot
 # No model: CORELLIA_ENGINE=simulated npm run worker     (sample trees; can park)
 ```
+
+**Signing in with GitHub** (ADR-052). By default the console admits whoever holds
+`FRONT_DOOR_TOKEN`. Set `CORELLIA_SECRET_KEY` and it can also create a GitHub App
+for the factory: people then sign in with GitHub, see the jobs of the repos they
+can read, and commission on the ones they can push to. The token keeps working for
+scripts. Setup is in [docs/deploy.md §10](docs/deploy.md). To try it on a
+development machine, also set `CORELLIA_PUBLIC_URL` to the address in the browser's
+bar: `http://localhost:5173` for the Vite server, `http://localhost:8090` for the
+built console.
 
 In containers, the `fleet` compose profile runs the same shape
 (`docker compose --profile fleet up -d postgres control-plane worker`), and

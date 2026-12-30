@@ -3,6 +3,13 @@
  *
  * Environment:
  *   FRONT_DOOR_TOKEN        operator bearer token (required)
+ *   CORELLIA_PUBLIC_URL     the https origin people open the console at; required
+ *                           for GitHub sign-in anywhere but localhost
+ *   CORELLIA_SECRET_KEY     32-byte key sealing stored secrets; enables GitHub
+ *                           sign-in (ADR-052)
+ *   GITHUB_APP_*            a host-provisioned GitHub App (ID, SLUG, CLIENT_ID,
+ *                           CLIENT_SECRET, PRIVATE_KEY, WEBHOOK_SECRET); without
+ *                           them the App is created from the console
  *   DATABASE_URL            the shared Postgres: event log, job queue, fleet; or
  *   CONSOLE_EVENTS_JSONL    read a local JSONL log instead (read-only; development)
  *   CONSOLE_PORT            listen port (default 8090)
@@ -25,9 +32,14 @@ import type { EventSource } from './events/event-source.js';
 import { JsonlEventSource } from './events/jsonl-event-source.js';
 import { PgEventSource } from './events/pg-event-source.js';
 import { ensureJobSchema, loadDotEnv, PgEventStore, type JobQueue } from './factory.js';
+import { openIdentity, type Identity } from './identity/identity.js';
+import { originResolver } from './identity/public-origin.js';
 import { PgNotifier } from './jobs/notifier.js';
 import { PgJobQueue } from './jobs/pg-job-queue.js';
 import { ReadModel } from './read-model/read-model.js';
+
+/** How often org standings are re-read from GitHub, for hosts its webhooks cannot reach. */
+const INSTALLATION_SYNC_MS = 10 * 60_000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadDotEnv(resolve(here, '../../../.env'));
@@ -43,12 +55,14 @@ const pollMs = Number(process.env['CONSOLE_POLL_MS'] ?? 500);
 const webDist = resolve(process.env['CONSOLE_WEB_DIST'] ?? resolve(here, '../../web/dist'));
 
 const { source, queue, pool } = await connect();
+const identity = pool ? await identityOrExit(pool) : undefined;
 const model = new ReadModel(source, queue);
 await model.start(pollMs);
 const notifier = pool ? new PgNotifier(pool, () => void model.sync().catch(() => {})) : undefined;
 await notifier?.start();
+if (identity) keepInstallationsCurrent(identity);
 
-const server = new Hono().route('/', createApp({ model, token, ...(queue ? { queue } : {}) }));
+const server = new Hono().route('/', createApp({ model, token, identity, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 if (existsSync(webDist)) {
   server.use('/*', serveStatic({ root: webDist }));
@@ -69,6 +83,24 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.exit(0);
     })();
   });
+}
+
+async function identityOrExit(pool: pg.Pool): Promise<Identity | undefined> {
+  try {
+    return await openIdentity({ pool, env: process.env, originOf: originResolver(process.env['CORELLIA_PUBLIC_URL']) });
+  } catch (err) {
+    console.error(`[console] cannot start: ${err instanceof Error ? err.message : 'identity setup failed'}`);
+    process.exit(1);
+  }
+}
+
+function keepInstallationsCurrent(identity: Identity): void {
+  const sync = () =>
+    void identity.installations.sync().catch((err: unknown) => {
+      console.error('[console] listing App installations failed:', err instanceof Error ? err.message : 'unknown error');
+    });
+  sync();
+  setInterval(sync, INSTALLATION_SYNC_MS).unref();
 }
 
 async function connect(): Promise<{ source: EventSource; queue?: JobQueue; pool?: pg.Pool }> {

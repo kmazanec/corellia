@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **GitHub App identity** landed (live proof pending). People sign in to the
+  console with GitHub and see or steer only the jobs of repos they can read or
+  push to. The deploy stack publishes on loopback only. ADR-052.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/01-github-app-identity.md).
 - **Per-job credentials** landed (ADR-053, live proof pending). A worker runs
   each org job on that org's model key and a GitHub token for its one repo; a
   missing or refused credential ends the job `blocked` with a reason. The
