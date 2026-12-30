@@ -237,6 +237,19 @@ describe.skipIf(!DB_URL)('watching a pull request', () => {
       expect(notices()).toHaveLength(2);
     });
 
+    it('tells a person who asked for another try that it ended the same way', async () => {
+      await fail('ran out of attempts');
+      await poll();
+      h.console.advance(MINUTE);
+      pull.say('ana', '/corellia resume');
+      h.console.advance(5 * MINUTE);
+      await poll();
+      await h.finish((await h.revisions())[1]!.id, { state: 'failed', detail: 'ran out of attempts' });
+      await poll();
+      await h.another().poll();
+      expect(notices()).toHaveLength(2);
+    });
+
     it('calls on nobody and formats nothing in a reason', async () => {
       await fail('ask @acme/everyone about [this](https://evil.test) `now`');
       await poll();

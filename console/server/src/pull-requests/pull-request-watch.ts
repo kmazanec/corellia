@@ -14,7 +14,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
-import { appendEvent, conclude, decide, nextRound, type FactoryEvent, type PrDecision, type PullRequestRecord, type PullRequestSnapshot, type Revert } from '../factory.js';
+import { appendEvent, conclude, decide, lastDirection, nextRound, type FactoryEvent, type PrDecision, type PullRequestRecord, type PullRequestSnapshot, type Revert } from '../factory.js';
 import { isUnderWay, readKnown, type KnownPullRequest } from './known-pull-request.js';
 import type { PullRequestReader, Reading } from './pull-request-reader.js';
 import { queueRevision, withdrawRevision } from './revision-job.js';
@@ -89,7 +89,10 @@ export class PullRequestWatch {
     const keyProblem = decision.revise.length === 0 || origin.orgId === null ? null : await this.#keyProblem(origin.orgId);
     const revision = await this.#record(known, snapshot, decision, keyProblem, now);
     if (revision === 'overtaken') return revision;
-    if (decision.standing === 'stuck') await this.#notices.leave(repo, record.pullRequest.number, { reason: decision.reason, headSha: snapshot.headSha }, own);
+    if (decision.standing === 'stuck') {
+      const directedAt = lastDirection(record, snapshot)?.at ?? null;
+      await this.#notices.leave(repo, record.pullRequest.number, { reason: decision.reason, headSha: snapshot.headSha, after: last?.id ?? null, directedAt }, own);
+    }
     return { at: decision.lookAgainAt, afterJob: revision ?? (last !== null && isUnderWay(last) ? last.id : null) };
   }
 

@@ -83,6 +83,7 @@ export {
   conclude,
   criteriaOf,
   decide,
+  lastDirection,
   nextRound,
   parsePullRequestUrl,
   REVERT_WINDOW_MS,

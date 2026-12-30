@@ -2,9 +2,10 @@
  * The one thing the control plane writes on GitHub (ADR-066): a comment on a pull
  * request the factory has stopped working on, saying why and what a person can do.
  *
- * Each one carries a hidden key for its reason and commit. It is left when the
- * pull request is stuck and has no such comment from the App yet, so a crash
- * before or after posting neither loses it nor repeats it.
+ * Each one carries a hidden key for its reason, its commit, and what was last tried
+ * or asked. It is left when the pull request is stuck and has no such comment from
+ * the App yet, so a crash before or after posting neither loses it nor repeats it,
+ * and a person who asked for another try hears how that went.
  */
 
 import { digestOf, FACTORY_COMMENT_MARKER, githubRequest, RepoTokens } from '../factory.js';
@@ -14,6 +15,10 @@ import type { GitHubAccess } from './repo-reads.js';
 export interface Stuck {
   reason: string;
   headSha: string;
+  /** The last revision's job; null when there has been none. */
+  after: string | null;
+  /** When a person last told the factory to stop or go on; null when nobody has. */
+  directedAt: number | null;
 }
 
 const NEXT_STEPS =
@@ -33,8 +38,8 @@ export class StuckNotices {
   }
 
   /** Say on pull request `number` that it is stuck, unless `own`, what the App has written there, says so already. */
-  async leave(repo: ReadyRepo, number: number, { reason, headSha }: Stuck, own: readonly string[]): Promise<void> {
-    const key = `<!-- corellia:stuck ${digestOf(repo.repoId, String(number), headSha, reason)} -->`;
+  async leave(repo: ReadyRepo, number: number, { reason, headSha, after, directedAt }: Stuck, own: readonly string[]): Promise<void> {
+    const key = `<!-- corellia:stuck ${digestOf(repo.repoId, String(number), headSha, after ?? '', String(directedAt ?? ''), reason)} -->`;
     if (this.#left.has(key) || own.some((body) => body.includes(key))) return;
     const token = await this.#tokens.tokenFor(repo.installationId, repo);
     if (token === null) return;
