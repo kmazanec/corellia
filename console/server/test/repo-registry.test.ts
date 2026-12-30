@@ -125,12 +125,13 @@ describe.skipIf(!DB_URL)('the repo registry', () => {
       [{ declaredScripts: { serve: 'npm-script:serve' }, declaredCaptures: { health: { ...capture, command: 'sh' } } }, 400],
       ...['--upload-pack=x', 'a..b', 'a b', '/a', 'a/', 'a.lock', 'a@{1}', ''].map((defaultBranch): [unknown, number] => [{ defaultBranch }, 400]),
       [{ ceilingUsd: 0 }, 400],
+      [{ followPullRequests: null }, 400],
       [{ status: 'ready' }, 400],
       [{ orgId: '1' }, 400],
     ];
     for (const [body, status] of refused) expect((await patch(body)).status, JSON.stringify(body)).toBe(status);
 
-    const good = { declaredScripts: { serve: 'npm-script:serve' }, declaredCaptures: { health: capture }, defaultBranch: 'release/2.x', ceilingUsd: 12.5 };
+    const good = { declaredScripts: { serve: 'npm-script:serve' }, declaredCaptures: { health: capture }, defaultBranch: 'release/2.x', ceilingUsd: 12.5, followPullRequests: false };
     expect(await repoIn(await patch(good))).toMatchObject({ ...good, defaultBranchPinned: true, configuredBy: 'ada' });
     // A capture may not be left behind without its script.
     expect((await patch({ declaredScripts: {} })).status).toBe(422);

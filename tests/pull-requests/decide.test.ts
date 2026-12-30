@@ -49,6 +49,37 @@ describe('a pull request with nothing outstanding', () => {
     expect(decision).toMatchObject({ standing: 'ready', reason: 'Nothing is unanswered and it merges cleanly, but “test” fails both here and on main.', revise: [] });
   });
 
+  describe('but a check that finished without an answer', () => {
+    const silent = check('deploy', 'unanswered');
+
+    it('is stuck, once the other checks are done, until somebody sees to the check', () => {
+      const decision = decide(recordOf(), snapshot({ checks: [silent, check('test', 'passed')] }), terms());
+      expect(decision).toEqual({ standing: 'stuck', reason: '“deploy” finished without an answer. Somebody has to run it again or let it go on.', revise: [], lookAgainAt: null });
+      expect(decide(recordOf(), snapshot({ checks: [silent, check('e2e', 'unanswered')] }), terms()).reason).toBe(
+        '“deploy” and “e2e” finished without an answer. Somebody has to run them again or let them go on.',
+      );
+      expect(decide(recordOf(), snapshot({ checks: [silent, check('test', 'running')] }), terms()).standing).toBe('settling');
+      const finishedAt = NOW - 1;
+      expect(standing(decide(recordOf(), snapshot({ checks: [check('deploy', 'unanswered', { finishedAt })] }), terms()))).toEqual(['settling', finishedAt + CHECKS_FOLLOW_MS]);
+    });
+
+    it('starts no revision, and holds none back', () => {
+      expect(ids(decide(recordOf(), snapshot({ checks: [silent, redTest], feedback: [comment(1)] }), terms()))).toEqual(['comment-1', TEST]);
+      expect(ids(decide(recordOf(), snapshot({ checks: [silent, check('test', 'failed', { finishedAt: NOW })] }), terms()))).toEqual([TEST]);
+    });
+
+    it('is ready when the check does not pass on the base either', () => {
+      for (const base of [{ unansweredOnBase: ['deploy'] }, { failingOnBase: ['deploy'] }]) {
+        expect(decide(recordOf(), snapshot({ checks: [silent], ...base }), terms())).toMatchObject({
+          standing: 'ready',
+          reason: 'Nothing is unanswered and it merges cleanly, but “deploy” has passed neither here nor on main.',
+        });
+      }
+      // What fails here is this pull request's to fix, unless it fails there too.
+      expect(ids(decide(recordOf(), snapshot({ checks: [redTest], unansweredOnBase: ['test'] }), terms()))).toEqual([TEST]);
+    });
+  });
+
   it('is ready when the last revision failed and people have since settled what it was given', () => {
     expect(decide(recordOf(revised(1, ['comment-1'])), snapshot(), terms(ended('failed'))).standing).toBe('ready');
   });

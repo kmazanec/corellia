@@ -43,6 +43,9 @@ to GitHub is a comment saying why the factory has stopped.
   other, only a comment that starts with `/corellia`. The text of an approving review asks for
   nothing, and neither does a resolved thread.
 - **A conflict** with the base branch.
+- **A person, for a check that finished without an answer**: one that was cancelled, or waits to be
+  let go on. It starts no revision. Once nothing else is open the pull request is `stuck` on it,
+  unless the check does not pass on the base branch either.
 
 One revision takes everything outstanding. A pull request has at most one at a time.
 

@@ -181,6 +181,7 @@ const shown = (repo: Registered): z.infer<typeof RegisteredRepo> =>
     stackWarning: stackWarning(repo.stack),
     declaredScripts: repo.declaredScripts,
     declaredCaptures: repo.declaredCaptures,
+    followPullRequests: repo.followPullRequests,
     configuredBy: repo.configuredBy,
     configuredAt: repo.configuredAt,
     lastSyncedAt: repo.lastSyncedAt,

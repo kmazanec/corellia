@@ -17,6 +17,8 @@ export interface PullRequestSnapshot {
   checks: CheckSnapshot[];
   /** The names of the checks that fail on the head of the base branch too, which this pull request did not break. */
   failingOnBase: string[];
+  /** The names of those that finished there without an answer. */
+  unansweredOnBase: string[];
   /** Everything reviewers wrote that asks for something and is not resolved, oldest first, answered or not. */
   feedback: Feedback[];
   /** What reviewers told the factory to do about the pull request itself, oldest first. */
@@ -29,7 +31,8 @@ export interface PullRequestSnapshot {
 
 export interface CheckSnapshot {
   name: string;
-  state: 'running' | 'passed' | 'failed';
+  /** `unanswered` is one that finished and says nothing of the change: it was cancelled, or waits for a person to let it go on. */
+  state: 'running' | 'passed' | 'failed' | 'unanswered';
   /** When it finished, for one that has. */
   finishedAt: number | null;
   /** What a failed check said: its summary, annotations, and the end of its log. Unquoted. */

@@ -120,6 +120,8 @@ const CONTROL_PLANE_DDL = [
      ADD COLUMN IF NOT EXISTS declared_captures     jsonb   NOT NULL DEFAULT '{}',
      ADD COLUMN IF NOT EXISTS configured_by         text,
      ADD COLUMN IF NOT EXISTS configured_at         bigint`,
+  // Whether the factory sees the pull requests it opens here through review (ADR-066).
+  `ALTER TABLE corellia_repos ADD COLUMN IF NOT EXISTS follow_pull_requests boolean NOT NULL DEFAULT true`,
   `CREATE INDEX IF NOT EXISTS corellia_repos_org ON corellia_repos (org_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS corellia_repos_github_id ON corellia_repos (github_id)`,
   // Repos an admin has removed, by GitHub's id: how many times, and the last

@@ -44,6 +44,8 @@ export interface RepoSettingsChange {
   declaredScripts?: DeclaredScripts;
   /** Replaces the whole set. */
   declaredCaptures?: DeclaredCaptures;
+  /** Whether the factory answers reviews and failing checks on the pull requests it opens here (ADR-066). */
+  followPullRequests?: boolean;
 }
 
 export type ConfigureResult = { repo: RegisteredRepo } | { problem: string };
@@ -169,6 +171,7 @@ export class RepoRegistry {
           declaredCaptures,
           ...branch,
           ...(change.ceilingUsd === undefined ? {} : { ceilingUsd: change.ceilingUsd }),
+          ...(change.followPullRequests === undefined ? {} : { followPullRequests: change.followPullRequests }),
           configuredBy: actor,
           configuredAt: now,
           updatedAt: now,

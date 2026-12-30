@@ -535,14 +535,22 @@ interrupted, present the token again and press **Sign in as factory admin**.
 `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, and
 optionally `GITHUB_APP_WEBHOOK_SECRET`. Give the App these addresses under your
 origin: callback `/api/auth/callback`, setup `/api/github/setup`, webhook
-`/api/github/webhook`. Permissions: Contents and Pull requests read/write; Checks,
-Issues, Metadata, and organization Members read. Subscribe to the Organization,
-Repository, Push, Check suite, and Issues events, and leave user token expiry on.
+`/api/github/webhook`. Permissions: Contents and Pull requests read/write; Actions,
+Checks, Commit statuses, Issues, Metadata, and organization Members read. Subscribe to
+the Organization, Repository, Push, Check suite, Status, Issues, Issue comment, Pull
+request, Pull request review, and Pull request review comment events, and leave user
+token expiry on.
 
-**An App created before these were asked for** keeps what it had. Add the Issues
-permission and the Repository, Push, Check suite, and Issues events in the App's
-settings on GitHub. Each account that installed it is then asked to approve the
-permission. Until it does, its labelled issues are not seen; everything else works.
+**An App created before these were asked for** keeps what it had. Add what is missing in
+the App's settings on GitHub. Each account that installed it is then asked to approve the
+new permissions. Everything else works until it does:
+
+| Missing | Until then |
+|---|---|
+| permission Issues | issues labelled for the factory are not seen |
+| permission Actions | a failed GitHub Actions job is fixed from its summary and annotations, without its log |
+| permission Commit statuses | CI that reports statuses instead of checks is not seen on pull requests |
+| events | the same things are found by looking, within ten minutes |
 
 ### Grant access to repos
 
@@ -616,6 +624,36 @@ Two settings on the control plane, both optional:
 - `CORELLIA_AUTO_REFRESH_REPOS=owner/name,…` lets those repos' merges refresh the
   factory's knowledge without a person. This spends model budget: at most one job
   per repo per hour, with a ceiling of one dollar for each kind of knowledge.
+
+### Pull requests the factory follows
+
+A pull request one of the factory's jobs opened is watched until it is merged or closed
+([ADR-066](adrs/ADR-066-seeing-a-pull-request-through.md)). A failing check, a reviewer's
+comment, or a conflict with the base branch queues a **revision**: a job that works on the
+pull request's own branch and answers each comment. The factory never merges, approves,
+closes, or resolves.
+
+Only people who can push to the repo are heard, asked of GitHub at each look. They can write
+on a line, in a review, or in the conversation in a comment that starts with `/corellia`.
+`/corellia stop`, anywhere on the pull request, has the factory leave it alone, and
+`/corellia resume` has it go on. When it can go no further it says why in one comment.
+
+**What it costs.** Every revision is paid from what the first job left of its spend ceiling
+($15 for a job that named none), counts against the org's caps, and runs on the repo's
+settings as they are then. There are at most ten for a pull request, and three in a row in
+which no person has said anything new, until somebody says to resume.
+
+It is on for every enabled repo, and for the pull requests that were open before the control
+plane could do this: comment `/corellia stop` on those it should leave alone before you
+update. To turn it off for a repo:
+
+```bash
+api -X PATCH $URL/api/repos/acme/widgets -d '{"followPullRequests":false}'
+```
+
+How each pull request ends, merged, closed, or reverted within 14 days, is recorded either
+way. One that was closed and is opened again is noticed only by webhook. A pull request that
+the single-process daemon opened is not followed.
 
 ## 11. Spend caps and billing (ADR-063)
 
