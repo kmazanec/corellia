@@ -709,7 +709,8 @@ knowledge).
 Consumption is a **typed retrieval API**, not context dumps — `find_symbol`,
 `find_exemplar(pattern)`, `impact(files)`, `conventions_for(surface)`,
 `stack_versions()` — so context cost is paid per touched region, never per goal
-re-learning the repo. The typed artifacts are also what make the **split gate
+re-learning the repo. Where an embedding provider is configured, `semantic_search`
+joins them, answering "what here is about X?" with ranked pointers (ADR-057). The typed artifacts are also what make the **split gate
 computable**: "do I have enough context?" is a coverage query, not a feeling.
 
 ### Discovery is just-in-time — there is no bootstrap

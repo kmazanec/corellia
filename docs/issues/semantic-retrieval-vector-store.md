@@ -4,7 +4,7 @@ title: Semantic retrieval over the corpus (vector store)
 description: The factory can only find text lexically (grep); it has no way to retrieve semantically-related code or docs that don't share keywords.
 tags: [library, engine, retrieval, knowledge, embeddings, comprehend]
 timestamp: 2026-06-27
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: medium
 ---
@@ -77,3 +77,18 @@ region **pointers** whose relevance does not depend on shared keywords — and a
 region whose anchored SHA has changed is either re-embedded or excluded, never
 returned stale. Demonstrable on a case where `Grep` for the obvious term misses
 a genuinely-related region that semantic retrieval surfaces.
+
+## Resolution
+
+**2026-12-30 — fixed-pending-live-proof.** A brokered `semantic_search` tool
+answers a question in plain words with ranked pointers
+([ADR-057](../adrs/ADR-057-semantic-retrieval.md)). Vectors are keyed by the
+hash of the text they were made from and the caller's worktree is read again at
+every search, so a changed region is embedded as it now reads or left out.
+`tests/engine/semantic-search.test.ts` proves the acceptance hint through the real
+broker with a stand-in embedder: a query sharing no word with the region ranks it
+first where `search` finds nothing, and an edited region is never returned as it was.
+
+It is off until `CORELLIA_EMBEDDINGS_MODEL` is set, because it sends repo text to
+a provider. Remaining: no run has used a real embedding model, so neither the
+quality of its ranking nor whether leaves read less because of it has been shown.

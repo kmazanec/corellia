@@ -108,6 +108,7 @@ tools:                                 # exact, static — lintable
   - test.run_impacted
   - knowledge.find_symbol, knowledge.find_exemplar
   - knowledge.impact, knowledge.conventions_for, knowledge.stack_versions
+  - knowledge.semantic_search          # only where an embedding provider is configured
   # never: deploy, spend, merge, memory.write
 
 memory:

@@ -123,6 +123,12 @@ cp .env.example .env                     # then fill in OPENROUTER_API_KEY
 # CORELLIA_MODEL_HIGH=qwen/qwen3-235b-a22b
 ```
 
+**Search by meaning (optional).** Set `CORELLIA_EMBEDDINGS_MODEL` and leaves get a
+`semantic_search` tool that finds code and docs by what they are about, alongside
+the exact-match `search`. It sends text from the target repo to the embedding
+endpoint, so it is off unless you set it; `.env.example` lists the settings and
+[ADR-057](docs/adrs/ADR-057-semantic-retrieval.md) says what is held back.
+
 **Run**
 
 ```bash
