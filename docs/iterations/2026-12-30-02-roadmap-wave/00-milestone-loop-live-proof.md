@@ -1,7 +1,7 @@
 ---
 type: iteration
 title: "28.00 — The milestone loop, proven live"
-description: Two live commissions put the milestone loop to its test; one converged, one halted honestly on an impossible requirement, and the runs exposed seven factory defects.
+description: Two live commissions put the milestone loop to its test; one converged twice, one halted honestly on an impossible requirement, and the runs exposed seven factory defects.
 tags: [milestone-loop, live-proof, engine, worktree, split, acceptance-criteria]
 timestamp: 2026-12-30
 status: landed; the pull request half unproven
@@ -26,6 +26,11 @@ low band, a larger one at mid and high.
 | 2 | word count | Crashed on opening its worktree: run 1 held the branch name. | $0 |
 | 3 | word count | **Delivered.** One round, 2 of 2 criteria, round commit kept, collected. The operator's smoke check passes 5 of 5 cases on the result. | $0.06 |
 | 4 | [honest partial](../../../commissions/example-honest-partial.ts) | **Halted honestly.** 4 of 4 mechanical criteria passed and the acceptance judge still refused. | $0.75 |
+| 5 | word count | **Delivered**, on the engine with retrieval, gates, greenfield, and memory merged. One round, 2 of 2 criteria; the smoke check passes 5 of 5. | $0.09 |
+
+Runs 3 and 5 also replay: `corellia replay` reaches the same decisions from their
+logs, over 33 and 41 events. Run 4's log diverges at its last event, because the
+engine now also records why a halted commission is blocked.
 
 ## What run 4 showed
 
@@ -66,7 +71,7 @@ the report.
 
 - **No pull request was opened.** These runs had no push target. The loop and
   its commits are proven; the green-PR half of the acceptance hint is not.
-- Run 3 converged in one round. No live run has yet converged after failing one.
+- Runs 3 and 5 converged in one round. No live run has yet converged after failing one.
 - The word-count criteria cited `test` and not the operator's `smoke` script. A
   tree may choose a weaker check than the one it was handed:
   [operator-checks-are-optional](../../issues/operator-checks-are-optional.md).
