@@ -18,7 +18,7 @@ import { api, json } from './client';
 import { openStream, type LinkState } from './sse';
 
 export const JOBS_KEY = ['jobs'] as const;
-const FLEET_KEY = ['fleet'] as const;
+export const FLEET_KEY = ['fleet'] as const;
 
 export interface StoredEvent {
   seq: number;
@@ -32,14 +32,19 @@ export function upsertJob(queryClient: QueryClient, job: Job): void {
   queryClient.setQueryData<Job[]>(JOBS_KEY, (prev = []) => [job, ...prev.filter((j) => j.jobId !== job.jobId)].sort(byActivity));
 }
 
+/** The workers and repos the reader may see. */
+export function useFleet() {
+  return useQuery({
+    queryKey: FLEET_KEY,
+    queryFn: async () => ({ workers: (await json(await api.workers.$get())).workers, repos: (await json(await api.repos.$get())).repos }) as Fleet,
+  });
+}
+
 export function useFloor(): { jobs: Job[] | undefined; fleet: Fleet | undefined; error: Error | null; link: LinkState } {
   const queryClient = useQueryClient();
   const [link, setLink] = useState<LinkState>('connecting');
   const jobs = useQuery({ queryKey: JOBS_KEY, queryFn: async () => (await json(await api.jobs.$get())).jobs as Job[] });
-  const fleet = useQuery({
-    queryKey: FLEET_KEY,
-    queryFn: async () => ({ workers: (await json(await api.workers.$get())).workers, repos: (await json(await api.repos.$get())).repos }) as Fleet,
-  });
+  const fleet = useFleet();
 
   useEffect(
     () =>

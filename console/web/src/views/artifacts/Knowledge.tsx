@@ -1,8 +1,9 @@
 /** What the job wrote down about the repo, and what it read of earlier jobs' notes. */
 
+import { Nothing } from '../../components/Answer';
 import { Panel } from '../../components/Frame';
 import type { JobArtifacts } from '../../factory';
-import { Fold, Mono, Nothing, Remarks, Rest } from './parts';
+import { Fold, Mono, Remarks, Rest } from './parts';
 
 type Entry = JobArtifacts['knowledge']['artifacts']['items'][number];
 

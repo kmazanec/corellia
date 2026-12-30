@@ -1,10 +1,11 @@
 /** What the job looked up outside the repo, with the page each value was read from. */
 
+import { Nothing } from '../../components/Answer';
 import { LoggedUrl } from '../../components/LoggedUrl';
 import { Panel } from '../../components/Frame';
 import type { JobArtifacts } from '../../factory';
 import { bytes, when } from '../../lib/format';
-import { Mono, Nothing, Rest } from './parts';
+import { Mono, Rest } from './parts';
 
 type Lookups = JobArtifacts['lookups'];
 type Lookup = Lookups['facts']['items'][number];

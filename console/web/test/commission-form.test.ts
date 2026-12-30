@@ -42,6 +42,12 @@ describe('commissionable', () => {
     expect(commissionable(repos, { factoryAdmin: false }).map((r) => r.repo)).toEqual(['acme/write', 'acme/admin']);
   });
 
+  it('leaves out a repo that takes no jobs now', () => {
+    const registered = (repo: string, status: 'ready' | 'disabled' | 'revoked') => ({ ...row(repo, 'admin'), registration: { orgId: '9', status, defaultBranch: 'main', ceilingUsd: null } });
+    const all = [registered('acme/on', 'ready'), registered('acme/off', 'disabled'), registered('acme/gone', 'revoked')];
+    for (const factoryAdmin of [false, true]) expect(commissionable(all, { factoryAdmin }).map((r) => r.repo)).toEqual(['acme/on']);
+  });
+
   it('offers a factory admin every repo a worker names', () => {
     expect(commissionable(repos, { factoryAdmin: true }).map((r) => r.repo)).toEqual(['acme/read', 'acme/write', 'acme/admin', 'acme/unknown']);
   });

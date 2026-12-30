@@ -2,12 +2,13 @@
 
 import { Link } from '@tanstack/react-router';
 
+import { Nothing } from '../../components/Answer';
 import { Panel } from '../../components/Frame';
 import { StateMark } from '../../components/StateMark';
 import type { JobArtifacts } from '../../factory';
 import { bytes, count } from '../../lib/format';
 import { Body } from './Body';
-import { Fold, Mono, Nothing, Remarks, Rest } from './parts';
+import { Fold, Mono, Remarks, Rest } from './parts';
 
 type Emission = JobArtifacts['emissions']['items'][number];
 

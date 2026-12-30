@@ -5,12 +5,12 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { Unauthorized } from './api/client';
+import { worthRetrying } from './api/client';
 import { router } from './router';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: (n, err) => !(err instanceof Unauthorized) && n < 3, refetchOnWindowFocus: false },
+    queries: { retry: worthRetrying, refetchOnWindowFocus: false },
   },
 });
 

@@ -1,9 +1,10 @@
 /** Where the work went: branches, commits, and pull requests. */
 
+import { Nothing } from '../../components/Answer';
 import { LoggedUrl } from '../../components/LoggedUrl';
 import { Panel } from '../../components/Frame';
 import type { JobArtifacts } from '../../factory';
-import { Fold, Mono, Nothing, Rest } from './parts';
+import { Fold, Mono, Rest } from './parts';
 
 type Branch = JobArtifacts['branches']['items'][number];
 

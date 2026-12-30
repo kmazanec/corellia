@@ -9,7 +9,7 @@ import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-com
 
 import { useFloor } from '../api/live';
 import { CommissionDialog } from '../components/CommissionDialog';
-import { Figures, Panel } from '../components/Frame';
+import { Figures, PageHead, Panel } from '../components/Frame';
 import { LinkMark } from '../components/LinkMark';
 import { StateMark } from '../components/StateMark';
 import type { Fleet, Job } from '../factory';
@@ -22,18 +22,17 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-crest text-[22px] font-semibold tracking-[0.12em] text-paper">Jobs</h1>
-          <p className="mt-1 max-w-[70ch] font-prose text-[15px] italic text-paper-2">
-            Every goal tree in the event log and every commission in the queue. A job is one root goal and everything it spawned.
-          </p>
-        </div>
-        <div className="flex items-center gap-5">
-          <LinkMark state={link} />
-          <CommissionDialog fleet={fleet} />
-        </div>
-      </div>
+      <PageHead
+        title="Jobs"
+        aside={
+          <div className="flex items-center gap-5">
+            <LinkMark state={link} />
+            <CommissionDialog fleet={fleet} />
+          </div>
+        }
+      >
+        Every goal tree in the event log and every commission in the queue. A job is one root goal and everything it spawned.
+      </PageHead>
 
       <Tally jobs={jobs ?? []} />
 

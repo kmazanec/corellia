@@ -1,10 +1,11 @@
 /** The files a job changed, each opening to the content a goal handed up for it. */
 
+import { Nothing } from '../../components/Answer';
 import { Panel } from '../../components/Frame';
 import type { JobArtifacts } from '../../factory';
 import { count } from '../../lib/format';
 import { Body } from './Body';
-import { Fold, Nothing, Remarks, Rest } from './parts';
+import { Fold, Remarks, Rest } from './parts';
 
 type Changes = NonNullable<JobArtifacts['changes']>;
 type ChangedFile = Changes['files']['items'][number];

@@ -3,7 +3,8 @@
 import { Link } from '@tanstack/react-router';
 
 import { useGoalTypeStats, WINDOWS, type StatsWindow } from '../api/stats';
-import { Figures, Panel } from '../components/Frame';
+import { Figures, PageHead, Panel } from '../components/Frame';
+import { LinkTabs, tabClass } from '../components/LinkTabs';
 import type { GoalTypeRecord } from '../factory';
 import { count, percent, usd } from '../lib/format';
 
@@ -12,15 +13,9 @@ export function StatsView({ window }: { window: StatsWindow }) {
   const types = stats.data?.types ?? [];
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-crest text-[22px] font-semibold tracking-[0.12em] text-paper">Goal types</h1>
-          <p className="mt-1 max-w-[70ch] font-prose text-[15px] italic text-paper-2">
-            How each kind of goal has done, over the jobs you can see. A goal counts in the window it started in.
-          </p>
-        </div>
-        <WindowPicker window={window} />
-      </div>
+      <PageHead title="Goal types" aside={<WindowPicker window={window} />}>
+        How each kind of goal has done, over the jobs you can see. A goal counts in the window it started in.
+      </PageHead>
       {stats.error ? <p className="font-mono text-[12px] text-oxblood-bright">{stats.error.message}</p> : null}
       {stats.data ? (
         <>
@@ -37,7 +32,7 @@ export function StatsView({ window }: { window: StatsWindow }) {
 
 function WindowPicker({ window }: { window: StatsWindow }) {
   return (
-    <nav aria-label="Time window" className="flex border border-line/50">
+    <LinkTabs label="Time window">
       {Object.entries(WINDOWS).map(([key, label]) => (
         <Link
           key={key}
@@ -45,12 +40,12 @@ function WindowPicker({ window }: { window: StatsWindow }) {
           search={{ window: key as StatsWindow }}
           replace
           aria-current={key === window ? 'true' : undefined}
-          className={`border-r border-line/30 px-3 py-2 font-mono text-[11px] tracking-[0.06em] last:border-r-0 ${key === window ? 'bg-brass/20 text-brass-bright' : 'text-line-soft hover:text-brass-bright'}`}
+          className={tabClass(key === window)}
         >
           {label}
         </Link>
       ))}
-    </nav>
+    </LinkTabs>
   );
 }
 
