@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { buildSinks, buildStore } from '../../src/daemon/config.js';
-import { scrubEnv } from '../../src/engine/assembly.js';
+import { scrubEnv } from '../../src/engine/scrub-env.js';
 import { LangSmithSink } from '../../src/eventlog/langsmith-sink.js';
 import { OtlpSink } from '../../src/eventlog/otlp-sink.js';
 import { StdoutSink } from '../../src/eventlog/stdout-sink.js';

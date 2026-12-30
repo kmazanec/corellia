@@ -17,9 +17,9 @@ live run.
 
 ## Runs
 
-Runs 1 to 7 used `npm run commission:run`; run 8 was posted to a running daemon. All
-used real models: a small model at the low band, a larger one at mid and high, except
-that runs 6 and 7 built with the small one.
+Runs 1 to 7 used `npm run commission:run`; runs 8 and 9 were posted to a running daemon.
+All used real models: a small model at the low band, a larger one at mid and high, except
+that runs 6, 7, and 9 built with the small one.
 
 | Run | Commission | Result | Cost |
 |---|---|---|---|
@@ -31,6 +31,7 @@ that runs 6 and 7 built with the small one.
 | 6 | [cron next-run](../../../commissions/example-cron-next.ts), built by a small model | **Halted honestly** at its 15-minute limit, 2 of 3 criteria. The integration judge had caught a real bug and sent it to repair, and the repair broke the file. | $0.44 |
 | 7 | cron next-run, with the two leaf gates from run 6 | **Stopped by hand** after six minutes. The repo map had split six levels deep and nothing was built. | $0.62 |
 | 8 | word count, **through the daemon** | **Delivered** in 65 seconds. One round, 7 of 7 criteria, six of them the operator's own check. | $0.08 |
+| 9 | cron next-run, through the daemon, with this repo's `test` declared too | **Parked with a question.** Round 0 met 3 of 6 criteria. The next plan would have had to change files outside its scope to make `test` pass, so it asked. | $0.32 |
 
 Runs 3 and 5 also replayed: `corellia replay` reached the same decisions from their
 logs, over 33 and 41 events. Since [slice 14](14-the-loop-tells-the-truth.md) it stops
@@ -101,6 +102,23 @@ provider.
 Because the author cited `smoke` itself, this run does not show that an uncited
 operator check binds.
 
+## What run 9 showed
+
+The loop went on after a failed round, and then did the right thing with what it was
+told: `test` was red in files it may not touch, so it asked. What it was told was
+wrong. The daemon handed its own settings to the repo's scripts, and with
+`CORELLIA_MODELS_JSON` set, five of this repo's tests fail. On any other repo the
+settings would have done nothing, or changed a program that reads the same names.
+
+- A program of the repo now gets no setting of the factory's (`repoEnv` in
+  `src/engine/scrub-env.ts`), and those tests pass under the daemon's environment.
+- Replay reported a divergence that was its own. The log keeps no arguments for
+  `report_memory`, so the playback accepted a report the engine had refused. All 125
+  control-flow events now reproduce.
+
+The red baseline was not set aside, because the commission declared `test`, and a
+declared script is part of the work ([ADR-032](../../adrs/ADR-032-acceptance-criteria-verify-on-read.md)).
+
 ## Defects found and fixed
 
 - A split could name judges as children. They saw no work and reported a refusal
@@ -122,7 +140,8 @@ operator check binds.
 
 - **No pull request was opened.** These runs had no push target. The loop and
   its commits are proven; the green-PR half of the acceptance hint is not.
-- Runs 3 and 5 converged in one round. No live run has yet converged after failing one.
+- No live run has yet converged after failing a round. Run 9 went into its second round
+  and parked there.
 - [operator-checks-are-optional](../../issues/operator-checks-are-optional.md) and
   [baseline-red-checks](../../issues/baseline-red-checks.md), which these runs
   exposed, are built in [slice 14](14-the-loop-tells-the-truth.md). Each still needs

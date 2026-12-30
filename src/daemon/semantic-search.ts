@@ -10,7 +10,8 @@
 import { join } from 'node:path';
 import { embeddingsConfig, httpEmbedder } from '../brains/embeddings.js';
 import type { VectorLog } from '../contract/semantic-index.js';
-import { scrubEnv, type SandboxConfig } from '../engine/assembly.js';
+import type { SandboxConfig } from '../engine/assembly.js';
+import { scrubEnv } from '../engine/scrub-env.js';
 import { ScanningVectorStore } from '../library/semantic-search/scanning-vector-store.js';
 import { SemanticIndex } from '../library/semantic-search/semantic-index.js';
 import { FileVectorLog } from '../substrate/file-vector-log.js';

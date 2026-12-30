@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { scrubEnv } from '../engine/scrub-env.js';
+import { repoEnv } from '../engine/scrub-env.js';
 import { runCommand, type CommandResult } from './command.js';
 import { WorkspaceOutage, WorkspaceRefusal } from './failures.js';
 import type { CloneOptions } from './managed-clone.js';
@@ -44,7 +44,7 @@ export async function installDependencies(path: string, repo: string, opts: Clon
   await rm(stamp, { force: true });
   opts.log(`installing the dependencies of ${repo} (npm ${args[0]})`);
   const result = await runCommand('npm', args, {
-    env: scrubEnv(),
+    env: repoEnv(),
     cwd: path,
     timeLimitMs: INSTALL_TIME_LIMIT_MS,
     ...(opts.signal !== undefined ? { signal: opts.signal } : {}),

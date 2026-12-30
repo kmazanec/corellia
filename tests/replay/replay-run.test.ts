@@ -131,6 +131,17 @@ describe('an unchanged engine', () => {
 
     expect((await replay(log, types)).outcome).toEqual({ kind: 'reproduced' });
   });
+
+  it('reproduces a memory report that was refused, of which the log keeps no arguments', async () => {
+    const report = (id: string, used: string[]): StepOutput => ({ kind: 'tool-calls', calls: [{ id, name: 'report_memory', args: { used } }], usage: ZERO_USAGE });
+    const outputs: StepOutput[] = [report('c1', ['M7']), report('c2', []), { kind: 'artifact', artifact: textArtifact('done'), usage: ZERO_USAGE }];
+    const types = [leafTypeDef({ name: 'build', grants: ['fs.read'] })];
+    const step: Brain['step'] = async () => outputs.shift()!;
+    const log = await record({ root: makeGoal({ id: 'leaf', type: 'build' }), types, engine: { brain: { step } as Brain } });
+    expect(log.flatMap((e) => (e.type === 'tool-call' ? [e.outcome] : []))).toEqual(['refused', 'ran']);
+
+    expect((await replay(log, types)).outcome).toEqual({ kind: 'reproduced' });
+  });
 });
 
 describe('a changed engine', () => {

@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ScriptResult } from '../contract/tool.js';
 import { createScriptRunner, type DeclaredScripts, type ScriptRunner } from '../library/script-runner.js';
-import { scrubEnv } from './scrub-env.js';
+import { repoEnv } from './scrub-env.js';
 import { holdArgs, releaseTree } from './tree-hold.js';
 import { linkInstalledDependencies, type TreeWorktree } from './worktree.js';
 
@@ -63,7 +63,7 @@ async function runAtBase(
   try {
     if (!existsAt(root, entryPoint)) return null;
     linkInstalledDependencies(worktree.repoRoot, root);
-    const scripts = createScriptRunner(root, declaredScripts, scrubEnv());
+    const scripts = createScriptRunner(root, declaredScripts, repoEnv());
     // Recorded under a name that says where it ran.
     const recorded = params.logged({ run: (_label, target, limitMs) => scripts.run(name, target, limitMs) });
     const label = `${name} (at base ${worktree.baseSha.slice(0, 7)})`;

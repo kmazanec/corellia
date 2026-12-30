@@ -12,6 +12,7 @@
 import type { FactoryEvent } from '../contract/events.js';
 import { GRANT_TOOL_MAP, type ToolCall, type ToolImpl } from '../contract/tool.js';
 import type { Goal } from '../contract/goal.js';
+import { REPORT_MEMORY_TOOL_DEF } from '../engine/leaf-testimony.js';
 import type { RecordedInputs } from './recorded-inputs.js';
 
 export type RecordedToolCall = Extract<FactoryEvent, { type: 'tool-call' }>;
@@ -49,9 +50,16 @@ function argsOf(event: RecordedToolCall, inputs: RecordedInputs): Record<string,
 
   const key = String(inputs.calls.size);
   inputs.calls.set(key, event);
-  // A note lands when it has text, and the log keeps only the text's length.
-  const text = event.tool === 'note' && event.outcome === 'ran' ? { text: 'recorded note' } : {};
-  return { ...event.args, ...text, [CALL_KEY]: key };
+  return { ...event.args, ...unloggedArgs(event), [CALL_KEY]: key };
+}
+
+/** Stand-ins for arguments the engine itself judges and the log leaves out, chosen so that it judges them as it did. */
+function unloggedArgs({ tool, outcome }: RecordedToolCall): Record<string, unknown> {
+  // A note lands when it has text.
+  if (tool === 'note' && outcome === 'ran') return { text: 'recorded note' };
+  // A memory report is refused when any part of it is, such as a name that is no memory's.
+  if (tool === REPORT_MEMORY_TOOL_DEF.name && outcome === 'refused') return { used: ['a part refused in the recording'] };
+  return {};
 }
 
 /** The arguments of the latest earlier call this one repeats, key included. */

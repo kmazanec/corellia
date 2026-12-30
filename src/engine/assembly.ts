@@ -33,7 +33,7 @@ import {
 import type { GitTokenSource } from './git-token.js';
 import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
 import { createBaseScriptRunner } from './base-checkout.js';
-import { scrubEnv } from './scrub-env.js';
+import { repoEnv } from './scrub-env.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
 import { openExternalWorld, type ExternalConfig, type ExternalWorld } from './external/world.js';
 import { execFileSync } from 'node:child_process';
@@ -77,8 +77,6 @@ import { onePerJob } from './job-pull-request.js';
 import { endedWith, heldBroker, heldChecks, type RunHold } from './run-hold.js';
 import { rootGoal } from './root-goal.js';
 import { goalText } from '../library/anchor-grounding.js';
-
-export { scrubEnv };
 
 /**
  * The optional sandbox/assembly configuration the engine accepts. When present
@@ -260,7 +258,7 @@ export async function openSandboxAssembly(
 
   // The base runner is bound to the worktree root + declared scripts, with a
   // scrubbed child env so repo scripts never inherit the factory's secrets.
-  const baseRunner: ScriptRunner = endedWith(config.hold, createScriptRunner(root, config.declaredScripts, scrubEnv()));
+  const baseRunner: ScriptRunner = endedWith(config.hold, createScriptRunner(root, config.declaredScripts, repoEnv()));
 
   // The broker's run_script tool logs each run against the CALLING goal's id
   // (ToolImpl.execute receives the goal). We wrap the base runner per call so
@@ -282,7 +280,7 @@ export async function openSandboxAssembly(
   // (repo.command) by the broker; logged per calling goal like run_script.
   // A shell can write anywhere, so each call is scope-checked after the fact
   // against the calling goal's scope (C1; see scope-watch.ts).
-  const commandRunner = createCommandRunner(root, scrubEnv(), config.hold?.signal);
+  const commandRunner = createCommandRunner(root, repoEnv(), config.hold?.signal);
   const runCommandImpl: ToolImpl = scopeWatchedTool(
     (() => {
       const base = runCommandTool(commandRunner);

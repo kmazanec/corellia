@@ -214,11 +214,12 @@ it is enforced by the same code-level mechanisms:
   model-supplied address, path, or command. The `file` in a `render-document`
   capture is validated against the goal's scope by `isInScope` (`checks.ts:23`),
   the same predicate that gates `filesWithinScope`.
-- **No ambient secrets.** Captures run under `scrubEnv()` (`assembly.ts:133`),
+- **No ambient secrets.** Captures run under `repoEnv()` (`src/engine/scrub-env.ts`),
   the same scrubbed child-process environment as `run_script` and `run_command`.
   Every key matching `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD`, or `_CREDENTIALS`
   is stripped; every `OPENROUTER_`, `POSTGRES_`, `AWS_`, `GOOGLE_`, `STRIPE_`
-  prefix is stripped. The capture runner inherits this scrubbed env; no capture
+  prefix is stripped, and so are the factory's own settings (`CORELLIA_` and the
+  like), which could change what the repo's program does. The capture runner inherits this scrubbed env; no capture
   code path reads the raw process environment.
 - **Time-bounded.** Each capture has a wall-clock timeout (defaulting to the
   same `DEFAULT_TIME_LIMIT_MS` as script runs, `script-runner.ts`). A capture

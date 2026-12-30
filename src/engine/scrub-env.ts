@@ -48,3 +48,17 @@ export function scrubEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Proces
 
   return env;
 }
+
+/** How the names of the factory's own settings start. Compose reads the rest of `.env.example`, and no factory process does. */
+const FACTORY_SETTINGS = ['CORELLIA_', 'CONSOLE_', 'FACTORY_', 'FRONT_DOOR_', 'GITHUB_APP_', 'LANGSMITH_', 'STANDING_', 'TARGET_REPO_PATH'];
+
+/**
+ * The environment for a program of the repo being worked on: its scripts, a
+ * command in its worktree, its installer. No secrets, and none of the factory's
+ * own settings either. They say nothing about that repo, and one that reads a
+ * variable of the same name would behave otherwise here than anywhere else.
+ */
+export function repoEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const ofFactory = (name: string): boolean => FACTORY_SETTINGS.some((start) => name.startsWith(start));
+  return Object.fromEntries(Object.entries(scrubEnv(source)).filter(([name]) => !ofFactory(name)));
+}
