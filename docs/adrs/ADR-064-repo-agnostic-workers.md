@@ -48,9 +48,12 @@ default branch and starts from it. The clone has no local branch of that name, s
 nothing can be committed to it there. `push_branch` refuses it, and PRs go to it.
 
 **The token stays out of reach of disk and `ps`.** It goes to git through
-`GIT_ASKPASS`, as for a push. Before it is used, the clone's git config, hooks,
-and attributes are written afresh, since an earlier job's scripts could have
-changed them.
+`GIT_ASKPASS`, as for a push. An earlier job's scripts could have left files in
+`.git` that make git call another host, run a program, or take other objects. So
+before the token is used, everything there goes except a short list
+(`src/workspace/git-dir.ts`): the objects, refs, reflogs, index, and worktrees of
+the clone, and the factory's own `corellia-*` notes. The config is written afresh.
+Clones are always full, so none needs `shallow` or another object store.
 
 **Dependencies are installed in the clone**, because a worktree links to its
 clone's. `npm ci`, or `npm install` without a lockfile, runs when what decides the
