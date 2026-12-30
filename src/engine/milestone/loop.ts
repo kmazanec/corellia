@@ -1,4 +1,4 @@
-import type { ChildPlan } from '../../contract/decision.js';
+import type { ChildPlan, DecisionBrief } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal } from '../../contract/goal.js';
 import type { Artifact, Report } from '../../contract/report.js';
@@ -41,6 +41,7 @@ export async function runMilestoneLoop(params: {
     criteriaArtifact: Artifact | null,
     mergedArtifact: Artifact | null,
   ) => Promise<RoundAssessment>;
+  raiseBrief: (brief: DecisionBrief) => Promise<void>;
   ceilingReachedOnce: () => Promise<void>;
   ceilingReport: () => Promise<Report>;
 }): Promise<Report> {
@@ -51,6 +52,7 @@ export async function runMilestoneLoop(params: {
   let flatRounds = 0;
   let priorRoundRef: string | null = null;
   let roundChildren = params.initialChildren;
+  let openQuestion: DecisionBrief | undefined;
 
   let roundIndex = 0;
   let outcome: MilestoneOutcome = 'continue';
@@ -93,6 +95,8 @@ export async function runMilestoneLoop(params: {
     if (roundIndex > 0) {
       const reDecided = await params.reDecideRound(lastAssessment!, priorRoundRef);
       if ('halt' in reDecided) {
+        openQuestion = reDecided.brief;
+        if (openQuestion !== undefined) await params.raiseBrief(openQuestion);
         outcome = 'continue';
         break;
       }
@@ -140,7 +144,7 @@ export async function runMilestoneLoop(params: {
   const finalReport =
     outcome === 'done' || lastAssessment === null
       ? roundReport
-      : withUnmetAcceptanceBlockers(roundReport, lastAssessment);
+      : withUnmetAcceptanceBlockers(roundReport, lastAssessment, openQuestion?.question);
   await params.store.append({
     type: 'emitted',
     at: params.now(),

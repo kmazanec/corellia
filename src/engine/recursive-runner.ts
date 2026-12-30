@@ -12,6 +12,7 @@ import { createAttemptRunner } from './attempt/loop.js';
 import {
   ceilingReachedOnce,
   ceilingReport,
+  raiseBrief,
   runBlock,
 } from './blocking.js';
 import {
@@ -246,6 +247,8 @@ function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
     persistLeafKnowledge: deps.persistLeafKnowledge,
     runChild: deps.runChild,
     decideSkillBlock: deps.decideSkillBlock,
+    raiseBrief: (goal, brief) =>
+      raiseBrief({ goal, brief, store: deps.store, now: deps.now, onBrief: deps.onBrief() }),
     ceilingReachedOnce: (goal, treeState) =>
       ceilingReachedOnce({
         goal,

@@ -1,5 +1,5 @@
 import type { Brain } from '../contract/brain.js';
-import type { ChildPlan } from '../contract/decision.js';
+import type { ChildPlan, DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal, Usage } from '../contract/goal.js';
 import type { CheckContext, Registry } from '../contract/goal-type.js';
@@ -63,6 +63,7 @@ export function createSplitRunner(deps: {
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
   decideSkillBlock: (goalType: string) => string | undefined;
+  raiseBrief: (goal: Goal, brief: DecisionBrief) => Promise<void>;
   ceilingReachedOnce: (goal: Goal, treeState: TreeState) => Promise<void>;
   ceilingReport: (goal: Goal, treeState: TreeState) => Promise<Report>;
 }): SplitRunner {
@@ -161,6 +162,7 @@ export function createSplitRunner(deps: {
         commitRound: (roundIndex) => commitScopedRound(deps, goal, roundIndex),
         assessRound: (criteriaArtifact, mergedArtifact) =>
           assessRound(goal, criteriaArtifact, mergedArtifact, treeState),
+        raiseBrief: (brief) => deps.raiseBrief(goal, brief),
         ceilingReachedOnce: () => deps.ceilingReachedOnce(goal, treeState),
         ceilingReport: () => deps.ceilingReport(goal, treeState),
       });
