@@ -25,6 +25,7 @@ import {
   type DecisionPhaseResult,
 } from './decision/phase.js';
 import { enterGoal } from './goal-entry.js';
+import type { ExternalWorld } from './external/world.js';
 import type { EngineKnowledge } from './options.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
@@ -74,6 +75,7 @@ export function createRecursiveRunner(deps: {
   knowledge: EngineKnowledge | undefined;
   effectiveBroker: () => ToolBroker | undefined;
   activeWorktree: () => TreeWorktree | undefined;
+  externalWorld: () => ExternalWorld | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
@@ -238,6 +240,7 @@ function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
     ...(deps.sharedStore !== undefined ? { sharedStore: deps.sharedStore } : {}),
     now: deps.now,
     activeWorktree: deps.activeWorktree,
+    externalWorld: deps.externalWorld,
     factsForRegions: deps.knowledge?.factsForRegions,
     headSha: deps.knowledge?.headSha,
     checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),

@@ -32,6 +32,27 @@ gate; do not attempt to satisfy it directly. The integration judge
 (`judge-integration`) runs at assembly time; its rubric is the original intent,
 not the children's individual specs.
 
+Say what must come from outside the repo. Two things a builder cannot make up:
+a value the world decides (a rate, a limit, a price, a published threshold) and a
+file somebody else publishes (a form, a font, a dataset). List them on the spec
+of the `implement` child that uses them (a `freeze-contract` child may list facts):
+
+- `externalFacts: [{ "id": "irs-standard-deduction-2025-single", "question":
+  "What is the 2025 federal standard deduction for a single filer?" }]` — a
+  kebab-case id and a question with exactly one right answer (name the year,
+  region, plan or unit). A fact with no usable record is looked up before the
+  child starts; you do not need to plan that. The child fails unless the recorded
+  value is in its files.
+- `externalAssets: [{ "url": "https://…", "path": "public/forms/f1040.pdf" }]` —
+  the file is downloaded by that child and checked against its recorded digest.
+  Its host must be one the commission or the operator allows; you cannot allow
+  one yourself.
+
+Reuse the id of a fact already on record when it answers the same question. When
+the commission declares needs of its own, put each one on the child that uses it:
+they are checked every round whether or not you do. Do not list values the repo
+already defines, or ones that are a matter of taste.
+
 Ship the work. When the intent is to land a change on a repo (it asks to open a
 PR, or a PR is the natural deliverable), spawn an `open-pr` child as the FINAL
 step, with `dependsOn` listing every build child — so it runs only after the work

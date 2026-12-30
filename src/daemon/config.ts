@@ -26,6 +26,8 @@ import type { EventSink, EventStore } from '../contract/events.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { StandingEnvelope } from '../contract/brief.js';
 import { parseDeclaredScripts } from '../library/declared-scripts.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
+import type { ExternalConfig } from '../engine/external/world.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
 
 // ── Substrate ──────────────────────────────────────────────────────────────
@@ -321,4 +323,30 @@ export function buildStandingEnvelope(): StandingEnvelope | undefined {
  */
 export function buildDeclaredScripts(): DeclaredScripts {
   return parseDeclaredScripts(process.env['CORELLIA_DECLARED_SCRIPTS'], 'CORELLIA_DECLARED_SCRIPTS');
+}
+
+// ── Reaching outside the repo (ADR-058) ──────────────────────────────────────
+
+/**
+ * What the operator allows every run to reach, from the environment:
+ *
+ * CORELLIA_ASSET_HOSTS — comma-separated hosts `fetch_resource` may download
+ *   from, on top of those a commission names. Unset → only a commission's own.
+ * CORELLIA_FACT_FRESH_DAYS — days a recorded external fact is relied on before
+ *   its source is read again. Unset → 30.
+ *
+ * @throws When either is malformed, so a bad operator config is refused before
+ *   any tree runs.
+ */
+export function buildExternalAccess(
+  env: NodeJS.ProcessEnv = process.env,
+): Pick<ExternalConfig, 'operatorHosts' | 'factFreshMs'> {
+  const operatorHosts = (env['CORELLIA_ASSET_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  const problem = externalNeedsProblem({ hosts: operatorHosts });
+  if (problem !== null) throw new Error(`CORELLIA_ASSET_HOSTS: ${problem}`);
+
+  const days = env['CORELLIA_FACT_FRESH_DAYS'];
+  if (days === undefined || days === '') return { operatorHosts };
+  if (!(Number(days) >= 0)) throw new Error('CORELLIA_FACT_FRESH_DAYS must be a number of days');
+  return { operatorHosts, factFreshMs: Number(days) * 24 * 60 * 60 * 1000 };
 }

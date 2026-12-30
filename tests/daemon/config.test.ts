@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStore, buildPatternStore, buildDeclaredScripts, defaultEventsPath } from '../../src/daemon/config.js';
+import { buildStore, buildPatternStore, buildDeclaredScripts, buildExternalAccess, defaultEventsPath } from '../../src/daemon/config.js';
 import { JsonlEventStore } from '../../src/eventlog/jsonl-store.js';
 import { runTrust, runPatternsList } from '../../src/eventlog/patterns-cli.js';
 import type { Decision } from '../../src/contract/decision.js';
@@ -195,5 +195,32 @@ describe('buildDeclaredScripts — the daemon default check vocabulary', () => {
   it('refuses an invalid entry', () => {
     process.env['CORELLIA_DECLARED_SCRIPTS'] = '{"test":"/bin/sh"}';
     expect(() => buildDeclaredScripts()).toThrow(/CORELLIA_DECLARED_SCRIPTS/);
+  });
+});
+
+describe('buildExternalAccess — what the operator lets every run reach', () => {
+  it('allows no download host and keeps the default window when nothing is set', () => {
+    expect(buildExternalAccess({})).toEqual({ operatorHosts: [] });
+  });
+
+  it('reads the hosts and the freshness window', () => {
+    expect(
+      buildExternalAccess({
+        CORELLIA_ASSET_HOSTS: 'www.irs.gov, files.example.com:8443',
+        CORELLIA_FACT_FRESH_DAYS: '7',
+      }),
+    ).toEqual({
+      operatorHosts: ['www.irs.gov', 'files.example.com:8443'],
+      factFreshMs: 7 * 24 * 60 * 60 * 1000,
+    });
+  });
+
+  it.each([
+    [{ CORELLIA_ASSET_HOSTS: '*.irs.gov' }, /CORELLIA_ASSET_HOSTS/],
+    [{ CORELLIA_ASSET_HOSTS: 'https://www.irs.gov' }, /CORELLIA_ASSET_HOSTS/],
+    [{ CORELLIA_FACT_FRESH_DAYS: 'a week' }, /CORELLIA_FACT_FRESH_DAYS/],
+    [{ CORELLIA_FACT_FRESH_DAYS: '-1' }, /CORELLIA_FACT_FRESH_DAYS/],
+  ])('refuses %j at boot', (env, message) => {
+    expect(() => buildExternalAccess(env)).toThrow(message);
   });
 });

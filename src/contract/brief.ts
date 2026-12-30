@@ -14,6 +14,7 @@
 import type { Budget, Intent } from './goal.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
 import type { DeclaredCaptures } from './capture.js';
+import type { ExternalNeeds } from './external-needs.js';
 
 // ── The commission ────────────────────────────────────────────────────────────
 
@@ -59,6 +60,13 @@ export interface CommissionInput {
    * must be a declared script name.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * What the product needs from outside the repo (ADR-058): the hosts files may
+   * be downloaded from, the files to vendor, and the facts to look up and cite.
+   * Each declared file and fact is checked every round alongside the acceptance
+   * criteria.
+   */
+  external?: ExternalNeeds;
   /** The repo root used for the declared-scripts capability check. */
   repoRoot?: string;
 }

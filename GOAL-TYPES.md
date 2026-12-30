@@ -108,6 +108,7 @@ tools:                                 # exact, static — lintable
   - test.run_impacted, repo.command
   - knowledge.find_symbol, knowledge.find_exemplar
   - knowledge.impact, knowledge.conventions_for, knowledge.stack_versions
+  - asset.fetch                        # one https file from an allow-listed host (ADR-058)
   # never: deploy, spend, merge, memory.write
 
 memory:
@@ -121,6 +122,8 @@ eval:
     - diff ⊆ scope
     - vault-ref scan (no secret values)
     - process-reference grep (no goal IDs or factory language in code/comments)
+    - declared external files present with their recorded digest (ADR-058)
+    - declared external facts on record, their values in the work (ADR-058)
   judge: critique-code                 # delegated; intent modulates the bar
   calibration: golden pairs pinned at the SHA they shipped against
 
@@ -158,7 +161,7 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 | **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | `fs.read`, `retrieval.api` | `criteriaWellFormed` (deterministic; no judge) | high | yes |
 | **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | `fs.read`, `fs.write`, `retrieval.api` | schema/completeness lints → `critique-doc` (testability, no solutioning) | mid → high | yes |
 | **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | `fs.read`, `fs.write`, `retrieval.api` | coverage lints (every requirement addressed) → **terraced scan by default**: k candidate architectures, one per lens and all at the type's band, ranked by `critique-doc`; the best goes on | high | yes |
-| **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | `fs.read`, `fs.write`, `test.run_impacted`, `repo.command`, `knowledge.find_symbol`, `knowledge.find_exemplar`, `knowledge.impact`, `knowledge.conventions_for`, `knowledge.stack_versions` | deterministic gate → `critique-code` | mid → high | yes |
+| **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | `fs.read`, `fs.write`, `test.run_impacted`, `repo.command`, `knowledge.find_symbol`, `knowledge.find_exemplar`, `knowledge.impact`, `knowledge.conventions_for`, `knowledge.stack_versions`, `asset.fetch` (allow-listed hosts only) | deterministic gate → `critique-code` | mid → high | yes |
 | **`freeze-contract`** (build) | reconciled shared-shape spec (signature + every sibling's additive extension + exhaustive consumers) → the landed minimum-viable shape, committed **before any sibling fan-out** | scoped contract tests green; the diff contains **no feature behavior** — shapes and their exhaustive consumers only | `fs.read`, `fs.write`, `test.run_scoped`, `repo.command` | deterministic (scoped tests green; no-feature-behavior check; every consumer exhaustive over every case) → `critique-code` | high | yes |
 | **`characterize`** (build) | thinly-covered region + coverage facts → baseline tests pinning current behavior (`intent: characterization`, fixed) | new tests run green against *unmodified* code; zero production-code diff (its scope is test dirs) | `fs.read`, `fs.write_test_dirs`, `test.run_impacted`, `repo.command` | deterministic (green on untouched code) → `critique-code` judged on capture fidelity, not mimicry | mid → high | yes |
 
@@ -179,11 +182,20 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 | **`map-repo`** (comprehend) | repo + category (`architecture \| stack \| conventions \| design-system \| deps \| test-scaffold \| credentials`) → that category's knowledge artifact `{generated_at_sha, confidence, status, pointers}` | per-category self-validation: spot queries pass, scaffold runs green, versions match the build | `fs.read`, `retrieval.api`, `test.run_scoped` (sandboxed, to validate the scaffold) | deterministic self-validation | mid → high | no |
 | **`deep-dive-region`** (comprehend) | region + question ("how does auth work / how guarded is it") → region facts (provisional) + coverage signal | every fact carries file:line anchors at SHA — self-checkable on read | `fs.read`, `retrieval.api` | facts verifiable-on-read; question answered | mid → high | no |
 | **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | `web.search`, `web.fetch`, `retrieval.api` | sources present → optional adversarial spot-check (judge delegation) | mid → high | yes |
+| **`ground-fact`** (research) | `{ id, question, sources? }` → an `ExternalFact`: one value, the passage that states it, and the digest of the page it was read from | the passage is on a page this goal fetched, and the value is in the passage — both checked by reading, not by a judge | `web.search`, `web.fetch`, `retrieval.api` | `factCitationVerified` (deterministic) → `critique-doc` on whether the passage answers the question that was asked | mid → high | yes |
 | **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | `fs.read`, `retrieval.api`, `spawn` (its probes are children: a region dive, external research, or a spike build for a repro), `docs.issues.write` (to file follow-on work it finds) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | mid → high | no |
 
 `map-repo` is also the refresh type: merge-triggered refresh mints `map-repo`
 goals for drift-fired categories. There is no separate bootstrap type —
 discovery is just-in-time, and the split gate spawns these as dependencies.
+
+`ground-fact` is spawned the same way. A child lists the outside values it relies
+on as `externalFacts` on its spec; each one with no usable record becomes a
+`ground-fact` sibling the child waits for. A passing fact goes on record for the
+project, and its source is read again once the record is older than the freshness
+window (ADR-058). It differs from `research-external` in its eval and its output:
+that type returns findings a reader weighs, this one returns a value a product
+will hold as a constant, so the citation is verified before anything uses it.
 
 ### judge
 
@@ -279,6 +291,9 @@ definition, existing or proposed by an improvement PR:
    the one before.
 10. This document's tables match the registered types on kind, family, grants,
     ladder, and `leaf_only`.
+11. `asset.fetch` is held only by **make** types; among the starter types, only by
+    `implement`. Which hosts it may reach is not in the type: the commission and
+    the operator say, and the list is empty until one of them does.
 
 ## Seed harness content — imported field data
 

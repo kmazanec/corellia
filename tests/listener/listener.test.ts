@@ -762,6 +762,34 @@ function makeCapTmp(): string {
   return d;
 }
 
+describe('declared external needs at receive', () => {
+  function recordingListener() {
+    const store = new MemStore();
+    const seen: Goal[] = [];
+    const engine = {
+      async run(goal: Goal): Promise<Report> {
+        seen.push(goal);
+        return successReport(goal.id);
+      },
+    } as unknown as InstanceType<typeof import('../../src/engine/engine.js').Engine>;
+    return { listener: new Listener({ engine, store }), seen };
+  }
+
+  it('rides the root goal', async () => {
+    const { listener, seen } = recordingListener();
+    const external = { assets: [{ url: 'https://example.com/a.pdf', path: 'public/a.pdf' }] };
+    await listener.commission(makeInput('needs', ['public/'], { external }));
+    expect(seen[0]?.external).toEqual(external);
+  });
+
+  it('is refused before anything runs when it is malformed', async () => {
+    const { listener, seen } = recordingListener();
+    const external = { assets: [{ url: 'http://example.com/a.pdf', path: 'public/a.pdf' }] };
+    await expect(listener.commission(makeInput('needs', ['public/'], { external }))).rejects.toThrow(/https/);
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('capability check at receive: declaredScripts + repoRoot', () => {
   it('bounces at receive when a declared script is absent, with zero subtree-spend events', async () => {
     const store = new MemStore();

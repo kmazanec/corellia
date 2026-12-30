@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **The outside world** landed (ADR-058, live proof pending). `fetch_resource`
+  vendors a file from an allow-listed host; `ground-fact` records a value with a
+  verified citation. Issues `external-asset-acquisition` and
+  `ground-fact-external-knowledge` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/05-external-world.md).
 - **GitHub App identity** landed (live proof pending). People sign in to the
   console with GitHub and see or steer only the jobs of repos they can read or
   push to. The deploy stack publishes on loopback only. ADR-052.

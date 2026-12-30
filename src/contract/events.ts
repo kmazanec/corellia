@@ -191,6 +191,13 @@ export type FactoryEvent =
   /** A load-bearing external value was looked up and recorded with its cited source. */
   | { type: 'fact-grounded'; at: number; goalId: string; fact: ExternalFact }
   /**
+   * A recorded fact older than its freshness window was checked against its
+   * source again. `unchanged`: the source has the same digest; `still-cited`: the
+   * page changed but still contains the excerpt; `changed`: the excerpt is gone,
+   * so the fact is no longer usable; `unreachable`: the source could not be read.
+   */
+  | { type: 'fact-checked'; at: number; goalId: string; factId: string; outcome: 'unchanged' | 'still-cited' | 'changed' | 'unreachable'; detail: string }
+  /**
    * A candidate memory contradicted one already in its namespace. `superseded`:
    * the candidate replaced it; `kept-existing`: the candidate was dropped;
    * `escalated`: neither could be preferred, so the candidate is held out of

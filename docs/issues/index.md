@@ -78,7 +78,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [design-arch-empty-artifact-block](design-arch-empty-artifact-block.md) | bug | fixed-pending-live-proof | engine, brain, design-arch, robustness, partial-delivery |
 | [earned-autonomy](earned-autonomy.md) | idea | open | constitution, risk, authority, human-gate, calibration, autonomy |
 | [event-log-conformance-check](event-log-conformance-check.md) | idea | fixed-pending-live-proof | eventlog, constitution, eval, replay, projections |
-| [external-asset-acquisition](external-asset-acquisition.md) | future-work | open | structural, asset, tool |
+| [external-asset-acquisition](external-asset-acquisition.md) | future-work | fixed-pending-live-proof | structural, asset, tool |
 | [factory-authors-iterations](factory-authors-iterations.md) | future-work | fixed-pending-live-proof | factory, iterations, docs, self-hosting |
 | [factory-health-monitor](factory-health-monitor.md) | idea | open | listener, observability, circuit-breaker, improvement-loop, autonomy |
 | [factory-manages-issues](factory-manages-issues.md) | future-work | fixed-pending-live-proof | factory, issues, library, engine, self-hosting |
@@ -86,7 +86,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [frozen-anchor-criteria-guess-identifiers](frozen-anchor-criteria-guess-identifiers.md) | bug | partially-fixed | engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032 |
 | [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | open | structural, scaffold |
 | [groom-backlog-into-proposals](groom-backlog-into-proposals.md) | future-work | open | listener, admission, triage, issues, prioritization |
-| [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | open | structural, knowledge, grounding |
+| [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | fixed-pending-live-proof | structural, knowledge, grounding |
 | [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | open | listener, improvement-loop, jobs, worker, adr-027, adr-051 |
 | [listener-missing-channels](listener-missing-channels.md) | future-work | open | listener, daemon, autonomous-seam, admission, knowledge-refresh |
 | [live-model-ci-smoke](live-model-ci-smoke.md) | future-work | fixed-pending-live-proof | tests, ci, brain, live-proof, smoke |

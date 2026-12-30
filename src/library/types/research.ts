@@ -1,5 +1,6 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { artifactPresent } from '../checks.js';
+import { FACT_DRAFT_SCHEMA, factCitationVerified, GROUND_FACT_SPEC_SCHEMA, groundFactInput } from '../fact-citation.js';
 import { findingsSourceCheck } from '../pm-checks.js';
 import { FINDINGS_SCHEMA } from '../pm-schemas.js';
 
@@ -28,6 +29,30 @@ export function researchTypes(): GoalTypeDef[] {
       judgeType: null,
       grants: ['web.search', 'web.fetch', 'retrieval.api'],
       outputSchema: FINDINGS_SCHEMA,
+    },
+
+    /**
+     * `ground-fact` — look up one external value and emit it with the passage
+     * that states it (ADR-058). The gate re-reads the passage on the page the
+     * factory fetched, so a citation cannot be invented; the judge reads whether
+     * the passage answers the question that was asked. A passing fact goes on
+     * record for the project.
+     *
+     * Tier: mid → high.
+     * Grants: web search/fetch; no writes.
+     */
+    {
+      name: 'ground-fact',
+      kind: 'learn',
+      family: 'research',
+      leafOnly: true,
+      tier: { default: 'mid', ladder: ['mid', 'high'] },
+      deterministic: [factCitationVerified],
+      judgeType: 'critique-doc',
+      grants: ['web.search', 'web.fetch', 'retrieval.api'],
+      outputSchema: FACT_DRAFT_SCHEMA,
+      inputSchema: GROUND_FACT_SPEC_SCHEMA,
+      validateInput: groundFactInput,
     },
   ];
 }

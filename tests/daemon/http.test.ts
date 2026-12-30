@@ -352,6 +352,25 @@ describe('FrontDoorServer POST /intents', () => {
     expect((body as { error: string }).error).toContain('smoke');
   });
 
+  it('returns 422 when a declared external need is malformed', async () => {
+    const { status, body } = await doRequest({
+      port,
+      method: 'POST',
+      path: '/intents',
+      token: TOKEN,
+      body: {
+        id: 'bad-external',
+        title: 'Bad external',
+        spec: {},
+        scope: ['src/'],
+        budget: { attempts: 2, tokens: 5_000, toolCalls: 10, wallClockMs: 60_000 },
+        external: { hosts: ['https://example.com/'] },
+      },
+    });
+    expect(status).toBe(422);
+    expect((body as { error: string }).error).toContain('external.hosts[0]');
+  });
+
   it('returns 422 when declaredCaptures is not an object', async () => {
     const { status, body } = await doRequest({
       port,

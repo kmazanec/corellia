@@ -1,10 +1,10 @@
 /**
- * Content handling for the research-family web tools (issue: web-fetch-tool):
- * deciding how to treat a response by its Content-Type, and stripping HTML to
- * readable prose. web_fetch returns readable text only — HTML is extracted, text
- * and JSON/XML pass through, and binaries are refused (binary assets are
- * external-asset-acquisition's job). This is a deliberately small, dependency-free
- * extractor: enough to give the model prose to cite, not a full DOM renderer.
+ * Content handling for the research-family web tools: deciding how to treat a
+ * response by its Content-Type, and turning a body into readable text. HTML is
+ * stripped to prose, text and JSON/XML pass through, and binaries are refused (a
+ * binary file the product needs goes through `fetch_resource`). This is a
+ * deliberately small, dependency-free extractor: enough to give the model prose
+ * to cite, not a full DOM renderer.
  */
 
 export type ContentDecision =
@@ -33,9 +33,24 @@ export function classifyContentType(contentType: string | null): ContentDecision
   return {
     kind: 'refuse',
     reason:
-      `web_fetch: refusing binary/unsupported content type "${type}" — web_fetch returns readable text only; ` +
-      `binary assets are out of scope for this tool.`,
+      `refusing binary/unsupported content type "${type}" — this tool returns readable text only`,
   };
+}
+
+/** The readable text of a body: a pure function of its bytes and declared type. */
+export function readableText(bytes: Uint8Array, contentType: string | null): string {
+  const text = decodeBody(bytes, contentType);
+  return classifyContentType(contentType).kind === 'html' ? extractText(text) : text;
+}
+
+/** Decode by the charset the response names, falling back to UTF-8. */
+function decodeBody(bytes: Uint8Array, contentType: string | null): string {
+  const charset = /charset\s*=\s*"?([\w.:-]+)/i.exec(contentType ?? '')?.[1] ?? 'utf-8';
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
 }
 
 /**

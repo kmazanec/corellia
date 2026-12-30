@@ -70,6 +70,42 @@ describe('milestone round assessment', () => {
     expect(store.types()).toEqual([]);
   });
 
+  it('holds every round to what the commission declared it needs from outside', async () => {
+    const rubrics: string[] = [];
+    const brain = new ScriptedBrain();
+    brain.judge = async (_goal, _subject, rubric) => {
+      rubrics.push(rubric);
+      return { value: passVerdict(), usage: ZERO_USAGE };
+    };
+    const assess = (criteria: ReturnType<typeof criteriaArtifact> | null) =>
+      assessMilestoneRound({
+        goal: makeGoal({
+          type: 'deliver-intent',
+          scope: ['src/'],
+          external: { facts: [{ id: 'deduction', question: 'How much?' }] },
+        }),
+        criteriaArtifact: criteria,
+        mergedArtifact: filesArtifact([{ path: 'src/x.ts', content: '// DONE\n' }]),
+        registry: registry(),
+        brain,
+        store: new MemoryEventStore(),
+        now: () => 1,
+        checkContext: undefined,
+        goldenCapture: false,
+        debitUsage: () => {},
+      });
+
+    expect(await assess(criteriaArtifact('DONE'))).toMatchObject({
+      passingCount: 1,
+      criteriaTotal: 2,
+      diffDigest: ['unmet:external-fact:deduction'],
+    });
+    expect(rubrics[0]).toContain('[FAIL] external-fact:deduction');
+
+    // Declared needs never stand in for the acceptance criteria.
+    expect(await assess(null)).toMatchObject({ passingCount: 0, criteriaTotal: 0 });
+  });
+
   it('records unmet criteria in the diff digest', async () => {
     const assessment = await assessMilestoneRound({
       goal: makeGoal({ type: 'deliver-intent', scope: ['src/'] }),

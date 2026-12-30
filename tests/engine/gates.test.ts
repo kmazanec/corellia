@@ -40,6 +40,7 @@ import type { KnowledgeForCoverage } from '../../src/library/coverage.js';
 import type { ChildPlan } from '../../src/contract/decision.js';
 import type { KnowledgeArtifact } from '../../src/contract/knowledge.js';
 import type { SandboxAssembly } from '../../src/engine/assembly.js';
+import { openExternalWorld } from '../../src/engine/external/world.js';
 
 // ── Fake sandbox assembly (for gate tests that require an active sandbox) ─────
 // the coverage gate requires an active sandbox/assembly to obtain a
@@ -62,6 +63,12 @@ function fakeAssembly(repoRoot = '/repo'): SandboxAssembly {
     checkContextFor(_goalId: string) {
       return undefined as never;
     },
+    external: openExternalWorld({
+      config: undefined,
+      rootGoalId: 'root',
+      store: new MemoryEventStore(),
+      now: () => 0,
+    }),
   };
 }
 

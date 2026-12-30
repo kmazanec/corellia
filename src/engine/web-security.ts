@@ -1,14 +1,17 @@
 /**
- * SSRF hygiene for the research-family web tools (issue: web-fetch-tool): the
- * private-network denylist, the injectable host resolver, the operator block-list,
- * and https-only URL vetting. This mirrors run_command's "no network to the
- * inside" floor — a research fetch must never become a pivot into loopback, an
- * RFC-1918 range, the link-local cloud-metadata endpoint, or another non-public
- * address, and must never leave https.
+ * SSRF hygiene for every request the factory makes to a URL a model or a
+ * commission supplied: the non-public address ranges, the injectable host
+ * resolver, the operator block-list, and URL vetting. This mirrors run_command's
+ * "no network to the inside" floor — a fetch must never become a pivot into
+ * loopback, a private range, the link-local cloud-metadata endpoint, or another
+ * non-public address, and must never leave https or carry a credential.
+ *
+ * Reasons are plain sentences with no tool name in them; the caller prefixes its
+ * own.
  */
 
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 
 /**
  * Resolve a hostname to its addresses. Injectable so tests exercise the denylist
@@ -24,49 +27,63 @@ export const realHostResolver: HostResolver = async (hostname) => {
   return records.map((r) => r.address);
 };
 
+// ── Address ranges ───────────────────────────────────────────────────────────
+
+/** IPv4 ranges that are not ordinary public unicast (RFC 6890 and successors). */
+const NON_PUBLIC_V4: readonly [string, number][] = [
+  ['0.0.0.0', 8], // "this network"
+  ['10.0.0.0', 8], // private
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local, including the metadata endpoint
+  ['172.16.0.0', 12], // private
+  ['192.0.0.0', 24], // IETF protocol assignments
+  ['192.0.2.0', 24], // documentation
+  ['192.88.99.0', 24], // 6to4 relay
+  ['192.168.0.0', 16], // private
+  ['198.18.0.0', 15], // benchmarking
+  ['198.51.100.0', 24], // documentation
+  ['203.0.113.0', 24], // documentation
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved, broadcast
+];
+
 /**
- * Whether an IP literal names a non-public address the factory must never reach:
- * loopback, RFC-1918 private ranges, link-local (incl. the 169.254.169.254
- * cloud-metadata endpoint), unspecified, CGNAT, and the IPv6 equivalents (ULA,
- * v4-mapped). Refusing these is the SSRF floor — a research fetch must not become
- * a pivot into the private network or the instance-metadata service.
+ * IPv6 ranges inside global unicast that still lead somewhere non-public, or
+ * that embed an IPv4 address the IPv4 table would have to judge.
+ */
+const NON_PUBLIC_V6: readonly [string, number][] = [
+  ['2001::', 23], // IETF protocol assignments, including Teredo
+  ['2001:db8::', 32], // documentation
+  ['2002::', 16], // 6to4
+  ['3fff::', 20], // documentation
+];
+
+const nonPublic = new BlockList();
+for (const [net, prefix] of NON_PUBLIC_V4) nonPublic.addSubnet(net, prefix, 'ipv4');
+for (const [net, prefix] of NON_PUBLIC_V6) nonPublic.addSubnet(net, prefix, 'ipv6');
+
+const globalUnicastV6 = new BlockList();
+globalUnicastV6.addSubnet('2000::', 3, 'ipv6');
+
+/**
+ * Whether an IP literal names an address the factory must never reach. IPv4 is
+ * public unless listed. IPv6 is the other way round: only global unicast
+ * (2000::/3) is reachable, which refuses loopback, link-local, unique-local,
+ * multicast, NAT64 and IPv4-mapped forms however they are spelled. Anything that
+ * is not an IP literal is refused — the caller resolves the host first.
  */
 export function isBlockedAddress(ip: string): boolean {
   const kind = isIP(ip);
-  if (kind === 4) return isBlockedV4(ip);
-  if (kind === 6) return isBlockedV6(ip);
-  // Not an IP literal — caller resolves the host first; a non-literal here is unsafe.
+  if (kind === 4) return nonPublic.check(ip, 'ipv4');
+  if (kind === 6) {
+    if (ip.includes('%')) return true; // a zone id only ever names a local interface
+    return !globalUnicastV6.check(ip, 'ipv6') || nonPublic.check(ip, 'ipv6');
+  }
   return true;
 }
 
-function isBlockedV4(ip: string): boolean {
-  const parts = ip.split('.').map((p) => Number(p));
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a, b] = parts as [number, number, number, number];
-  if (a === 0) return true; // 0.0.0.0/8 "this network"
-  if (a === 10) return true; // 10.0.0.0/8 private
-  if (a === 127) return true; // 127.0.0.0/8 loopback
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local + metadata
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 private
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16 private
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-  if (a >= 224) return true; // 224+ multicast / reserved
-  return false;
-}
-
-function isBlockedV6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === '::1' || lower === '::') return true; // loopback / unspecified
-  if (lower.startsWith('fe80')) return true; // link-local
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // unique-local (fc00::/7)
-  if (lower.startsWith('ff')) return true; // multicast
-  // IPv4-mapped (::ffff:a.b.c.d) — validate the embedded v4.
-  const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped && mapped[1]) return isBlockedV4(mapped[1]);
-  return false;
-}
+// ── URL vetting ──────────────────────────────────────────────────────────────
 
 /**
  * Extra hostnames an operator wants refused beyond the IP denylist, from
@@ -80,58 +97,69 @@ export function extraBlockedHosts(source: NodeJS.ProcessEnv = process.env): Set<
   return new Set(raw.split(',').map((h) => h.trim().toLowerCase()).filter((h) => h.length > 0));
 }
 
+/** The host of a parsed URL, without IPv6 brackets or a trailing root dot. */
+export function bareHost(url: URL): string {
+  const host = url.hostname.toLowerCase();
+  const unbracketed = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  return unbracketed.replace(/\.$/, '');
+}
+
 export type UrlCheck = { ok: true; url: URL } | { ok: false; reason: string };
 
-/** Parse and vet a caller-supplied URL: https-only, well-formed, not an IP-literal blocked host. */
-export function vetUrl(raw: string, extraHosts: Set<string>): UrlCheck {
+/**
+ * Parse and vet a caller-supplied URL: https only, no embedded user or password,
+ * not on the operator block list, and not a literal non-public address.
+ */
+export function vetUrl(raw: string, extraHosts: ReadonlySet<string>): UrlCheck {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return { ok: false, reason: `web_fetch: "${raw}" is not a valid URL` };
+    return { ok: false, reason: 'the url is not a valid absolute URL' };
   }
   if (url.protocol !== 'https:') {
-    return { ok: false, reason: `web_fetch: only https:// URLs are allowed (got ${url.protocol}//)` };
+    return { ok: false, reason: `only https:// URLs are allowed (got ${url.protocol}//)` };
   }
-  const host = url.hostname.toLowerCase();
+  if (url.username !== '' || url.password !== '') {
+    return { ok: false, reason: 'the url carries a user name or password; requests are sent without credentials' };
+  }
+  const host = bareHost(url);
   if (extraHosts.has(host)) {
-    return { ok: false, reason: `web_fetch: host "${host}" is on the operator block list` };
+    return { ok: false, reason: `host "${host}" is on the operator block list` };
   }
-  // If the host is an IP literal, vet it now (no DNS needed).
   if (isIP(host) !== 0 && isBlockedAddress(host)) {
-    return { ok: false, reason: `web_fetch: address "${host}" is a private/loopback/metadata endpoint` };
-  }
-  // URL.hostname strips brackets from an IPv6 literal, but guard the bracketed form too.
-  const unbracketed = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  if (isIP(unbracketed) !== 0 && isBlockedAddress(unbracketed)) {
-    return { ok: false, reason: `web_fetch: address "${unbracketed}" is a private/loopback/metadata endpoint` };
+    return { ok: false, reason: `address "${host}" is a private/loopback/metadata endpoint` };
   }
   return { ok: true, url };
 }
 
+export type HostCheck = { ok: true; addresses: string[] } | { ok: false; reason: string };
+
 /**
- * Resolve a non-literal host and return a refusal reason if ANY resolved address
- * is blocked, else null. An IP literal is vetted by {@link vetUrl}; here we only
- * re-confirm it. This closes the DNS-rebind hole: the host that resolved public
- * at vet time is re-resolved and every record checked before the request.
+ * Resolve a host once and vet every address it answers with. The caller connects
+ * to one of the returned addresses and never resolves the name again, so a name
+ * that answers differently a moment later changes nothing (DNS rebinding).
  */
-export async function vetResolvedHost(hostname: string, resolve: HostResolver): Promise<string | null> {
+export async function vetResolvedHost(hostname: string, resolve: HostResolver): Promise<HostCheck> {
   if (isIP(hostname) !== 0) {
-    return isBlockedAddress(hostname) ? `address "${hostname}" is private/loopback/metadata` : null;
+    return isBlockedAddress(hostname)
+      ? { ok: false, reason: `address "${hostname}" is private/loopback/metadata` }
+      : { ok: true, addresses: [hostname] };
   }
   let addresses: string[];
   try {
     addresses = await resolve(hostname);
   } catch (err) {
-    return `could not resolve host "${hostname}" (${err instanceof Error ? err.message : String(err)})`;
+    return {
+      ok: false,
+      reason: `could not resolve host "${hostname}" (${err instanceof Error ? err.message : String(err)})`,
+    };
   }
   if (addresses.length === 0) {
-    return `host "${hostname}" resolved to no addresses`;
+    return { ok: false, reason: `host "${hostname}" resolved to no addresses` };
   }
-  for (const addr of addresses) {
-    if (isBlockedAddress(addr)) {
-      return `host "${hostname}" resolves to a private/loopback/metadata address (${addr})`;
-    }
-  }
-  return null;
+  const blocked = addresses.find((address) => isBlockedAddress(address));
+  return blocked !== undefined
+    ? { ok: false, reason: `host "${hostname}" resolves to a private/loopback/metadata address (${blocked})` }
+    : { ok: true, addresses };
 }

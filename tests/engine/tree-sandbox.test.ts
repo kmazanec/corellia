@@ -57,6 +57,17 @@ describe('treeSandboxFor', () => {
     expect(Object.keys(sandbox.declaredCaptures ?? {})).toEqual(['a', 'b']);
   });
 
+  it('puts the commission’s external needs beside the hosts the operator allows', () => {
+    const operator: SandboxConfig = { ...base, external: { operatorHosts: ['www.irs.gov'], factFreshMs: 1 } };
+    const needs = { hosts: ['example.com'] };
+    expect(treeSandboxFor(operator, root({ external: needs })).external).toEqual({
+      operatorHosts: ['www.irs.gov'],
+      factFreshMs: 1,
+      needs,
+    });
+    expect(operator.external).not.toHaveProperty('needs');
+  });
+
   it('refuses a capture that names an undeclared script', () => {
     expect(() => treeSandboxFor(base, root({ declaredCaptures: { a: endpoint('serve') } }))).toThrow(
       /root-1.*undeclared script "serve"/,

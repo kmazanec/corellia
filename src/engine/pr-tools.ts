@@ -44,6 +44,8 @@ import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
 import { operatorGitToken, type GitTokenSource } from './git-token.js';
+import { knownAssets } from '../eventlog/external-world.js';
+import { isUnmodifiedDownload } from '../library/declared-needs-checks.js';
 import { scanDiffForProcessLanguage, ALWAYS_DANGEROUS_PATTERNS } from './process-clean.js';
 import { scrubEnv } from './scrub-env.js';
 
@@ -154,41 +156,59 @@ function commitWorktreeWork(repoRoot: string): number {
   return 1;
 }
 
+/** Room for a diff that vendors a large text file, which git prints in full. */
+const DIFF_MAX_BYTES = 256 * 1024 * 1024;
+
 /**
- * Get the diff between the local branch HEAD and the remote branch, or the
- * full diff from the initial commit if the remote branch does not exist yet.
- * Used by the process-clean gate before pushing.
+ * What this push would add: the diff against the remote branch, or, before that
+ * branch exists, against the newest commit the remote already has. Used by the
+ * process-clean gate before pushing. Unmodified downloads are left out — their
+ * text was written outside, so the factory's own vocabulary rules do not apply.
+ *
+ * Throws when the diff cannot be read, so an unreadable diff is never a clean one.
  */
-function getDiffForCleanCheck(repoRoot: string, branch: string, remote = 'origin'): string {
-  // Try diff against the remote tracking branch.
-  const remoteBranch = `${remote}/${branch}`;
-  try {
-    // Check whether the remote ref exists by asking git rev-parse.
-    execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', remoteBranch], { stdio: 'pipe' });
-    // Remote ref exists — diff against it.
-    return execFileSync(
-      'git',
-      ['-C', repoRoot, 'diff', `${remoteBranch}...HEAD`],
-      { stdio: 'pipe', encoding: 'utf-8' },
-    );
-  } catch {
-    // Remote ref does not exist — diff from the root commit (initial push).
+async function getDiffForCleanCheck(
+  repoRoot: string,
+  branch: string,
+  remote: string,
+  store: EventStore,
+): Promise<string> {
+  const range = pushRange(repoRoot, branch, remote);
+  if (range === null) return '';
+  const downloads = await unmodifiedDownloads(repoRoot, store);
+  const exclusions = downloads.map((path) => `:(exclude,literal)${path}`);
+  return execFileSync('git', ['-C', repoRoot, 'diff', range, '--', '.', ...exclusions], {
+    stdio: 'pipe',
+    encoding: 'utf-8',
+    maxBuffer: DIFF_MAX_BYTES,
+  });
+}
+
+/** The commits a push would send, or null for a repo with no commit to compare. */
+function pushRange(repoRoot: string, branch: string, remote: string): string | null {
+  const revision = (args: string[]): string | null => {
     try {
-      const rootCommit = execFileSync(
-        'git',
-        ['-C', repoRoot, 'rev-list', '--max-parents=0', 'HEAD'],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      ).trim();
-      return execFileSync(
-        'git',
-        ['-C', repoRoot, 'diff', `${rootCommit}..HEAD`],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      );
+      return execFileSync('git', ['-C', repoRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' }).trim();
     } catch {
-      // Fallback: empty diff — let git push decide.
-      return '';
+      return null;
     }
+  };
+  const remoteBranch = `${remote}/${branch}`;
+  if (revision(['rev-parse', '--verify', remoteBranch]) !== null) return `${remoteBranch}...HEAD`;
+  const remoteRefs = revision(['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`]) ?? '';
+  const shared = remoteRefs.length > 0 ? revision(['merge-base', 'HEAD', ...remoteRefs.split('\n')]) : null;
+  const base = shared ?? revision(['rev-list', '--max-parents=0', 'HEAD'])?.split('\n')[0];
+  return base === undefined ? null : `${base}..HEAD`;
+}
+
+async function unmodifiedDownloads(repoRoot: string, store: EventStore): Promise<string[]> {
+  const recorded = await knownAssets(store);
+  const evidence = { assetAt: async (path: string) => recorded.get(path) ?? null };
+  const paths: string[] = [];
+  for (const path of recorded.keys()) {
+    if (await isUnmodifiedDownload(path, repoRoot, evidence)) paths.push(path);
   }
+  return paths;
 }
 
 /**
@@ -358,7 +378,13 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         factoryRepoSlug !== undefined &&
         repoSlug === factoryRepoSlug;
       const patterns = isFactoryRepo ? ALWAYS_DANGEROUS_PATTERNS : undefined; // undefined → full set (default)
-      const diff = getDiffForCleanCheck(worktreeRoot, branch, remote);
+      let diff: string;
+      try {
+        diff = await getDiffForCleanCheck(worktreeRoot, branch, remote, store);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message.split('\n')[0] : String(e);
+        return { ok: false, output: `push_branch: could not read the diff for the process-clean gate (${msg})` };
+      }
       const cleanResult = scanDiffForProcessLanguage(diff, patterns);
       if (!cleanResult.ok) {
         const lines = cleanResult.offenses.slice(0, 20).join('\n');

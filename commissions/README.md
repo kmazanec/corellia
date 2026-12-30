@@ -98,6 +98,24 @@ ceiling for the run — the engine halts the tree when measured spend reaches it
   commission's scope (e.g. `commissions/checks/<id>-smoke.mjs`), so the tree can
   cite the check but never author it. Entry points must exist when the
   commission is admitted.
+- **Declare what must come from outside the repo.** `external` on the commission
+  lists files to vendor and values to look up (ADR-058). Each is checked every
+  round, whatever the acceptance criteria say:
+
+  ```ts
+  external: {
+    // Vendored unchanged. Its host is allowed for this tree. `sha256` is optional;
+    // give it when you know the exact file you want.
+    assets: [{ url: 'https://www.irs.gov/pub/irs-pdf/f1040.pdf', path: 'public/f1040.pdf' }],
+    // Looked up with a verified citation, never recalled.
+    facts: [{ id: 'standard-deduction-2025-single',
+              question: 'What is the 2025 federal standard deduction for a single filer?' }],
+    // Further hosts downloads may come from, including any that a URL redirects to.
+    hosts: ['files.example.com'],
+  }
+  ```
+
+  Put each asset's `path` inside the commission's `scope`, or it cannot be written.
 - Acceptance criteria live as prose in `description`/`constraints` for now;
   structured acceptance-criteria-in-spec is the milestone-loop bridge
   (ADR-031/032, `docs/iterations/2026-06-24-03-milestone-loop/spec.md`), added when

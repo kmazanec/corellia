@@ -11,6 +11,7 @@ import {
   type AcceptanceCriterion,
 } from '../../library/acceptance-criteria.js';
 import { criteriaNeedVision } from '../../library/capture-vision.js';
+import { commissionNeedResults } from '../../library/declared-needs-checks.js';
 import { appendGoldenCandidate, enrichRubric } from '../judge-support.js';
 
 export interface RoundAssessment {
@@ -37,12 +38,20 @@ export async function assessMilestoneRound(params: {
 }): Promise<RoundAssessment> {
   const parsed = parseAcceptanceCriteria(params.criteriaArtifact);
   const criteria = parsed.ok ? parsed.criteria : [];
-  const checkResults = await runCriteriaChecks({
+  const criteriaResults = await runCriteriaChecks({
     goal: params.goal,
     artifact: params.mergedArtifact,
     criteria,
     checkContext: params.checkContext,
   });
+  // What the commission declared it needs from outside is held to every round,
+  // whether or not the author of the criteria mentioned it. It never stands in for
+  // the criteria: with none frozen the round has nothing to be done against.
+  const needResults =
+    criteria.length === 0
+      ? []
+      : await commissionNeedResults(params.goal, params.mergedArtifact, params.checkContext);
+  const checkResults = [...criteriaResults, ...needResults];
 
   const passingCount = checkResults.filter((result) => result.ok).length;
   const judgeVerdict = await judgeAcceptanceIfAvailable({
@@ -57,7 +66,7 @@ export async function assessMilestoneRound(params: {
 
   return {
     passingCount,
-    criteriaTotal: criteria.length,
+    criteriaTotal: checkResults.length,
     judgeVerdict,
     criteria,
     checkResults,
@@ -162,10 +171,12 @@ function criteriaSummary(
   criteria: AcceptanceCriterion[],
   checkResults: { id: string; ok: boolean; detail: string }[],
 ): string {
-  return criteria
-    .map((criterion) => {
-      const result = checkResults.find((candidate) => candidate.id === criterion.id);
-      return `- [${result?.ok ? 'PASS' : 'FAIL'}] ${criterion.id}: ${criterion.claim} (${result?.detail ?? 'not run'})`;
-    })
-    .join('\n');
+  const authored = criteria.map((criterion) => {
+    const result = checkResults.find((candidate) => candidate.id === criterion.id);
+    return `- [${result?.ok ? 'PASS' : 'FAIL'}] ${criterion.id}: ${criterion.claim} (${result?.detail ?? 'not run'})`;
+  });
+  const declaredNeeds = checkResults
+    .filter((result) => !criteria.some((criterion) => criterion.id === result.id))
+    .map((result) => `- [${result.ok ? 'PASS' : 'FAIL'}] ${result.id}: declared by the commission (${result.detail})`);
+  return [...authored, ...declaredNeeds].join('\n');
 }
