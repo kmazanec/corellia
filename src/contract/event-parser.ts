@@ -56,6 +56,7 @@ const EVENT_TYPES = new Set([
   'review-manifest',
   'asset-acquired',
   'fact-grounded',
+  'fact-checked',
   'memory-conflict',
   'memory-evicted',
   'proposal-filed',
@@ -70,6 +71,7 @@ const RISK_CLASSES = new Set(['low', 'medium', 'high']);
 const BRIEF_RESOLUTIONS = new Set(['deny', 'park', 'bounce', 'answered']);
 const GATE_RESOLUTIONS = new Set(['granted', 'denied']);
 const PATTERN_STATUSES = new Set(['none', 'provisional', 'trusted']);
+const FACT_CHECK_OUTCOMES = new Set(['unchanged', 'still-cited', 'changed', 'unreachable']);
 const TRUST_STATUSES = new Set(['provisional', 'trusted']);
 const OUTCOMES = new Set(['success', 'failure']);
 const TOOL_OUTCOMES = new Set(['ran', 'refused']);
@@ -212,6 +214,8 @@ const EVENT_VALIDATORS = {
   'review-manifest': (event) => hasString(event, 'treeId') && hasReviewManifest(event),
   'asset-acquired': (event) => hasAsset(event),
   'fact-grounded': (event) => hasExternalFact(event),
+  'fact-checked': (event) =>
+    hasString(event, 'factId') && hasSetValue(event, 'outcome', FACT_CHECK_OUTCOMES) && hasString(event, 'detail'),
   'memory-conflict': (event) =>
     hasObject(event, 'candidate') &&
     hasString(event, 'existingId') &&

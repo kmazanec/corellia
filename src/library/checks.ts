@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import type { DeterministicCheck, CheckContext } from '../contract/goal-type.js';
 import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
+import { isUnmodifiedDownload } from './declared-needs-checks.js';
 
 // ---------------------------------------------------------------------------
 // Scope containment predicate — single definition used by filesWithinScope here
@@ -356,12 +357,13 @@ const PROCESS_REFERENCE_PATTERNS: RegExp[] = [
  */
 export const processClean: DeterministicCheck = {
   name: 'process-clean',
-  async run(_goal: Goal, artifact: Artifact | null): Promise<{ ok: boolean; detail: string }> {
+  async run(_goal: Goal, artifact: Artifact | null, ctx?: CheckContext): Promise<{ ok: boolean; detail: string }> {
     if (artifact === null || artifact.kind !== 'files') {
       return { ok: true, detail: 'No files to scan for process references.' };
     }
     const files = artifact.files ?? [];
     for (const file of files) {
+      if (await isUnmodifiedDownload(file.path, ctx?.sandboxRoot, ctx?.external)) continue;
       for (const pattern of PROCESS_REFERENCE_PATTERNS) {
         if (pattern.test(file.content)) {
           return {

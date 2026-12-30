@@ -16,6 +16,7 @@ import type { ToolImpl } from '../contract/tool.js';
 // Imported here for local use and re-exported so callers that import from
 // tools.ts keep working.
 import { isInScope } from '../library/checks.js';
+import { binaryNotice } from './file-body.js';
 export { isInScope };
 
 // ---------------------------------------------------------------------------
@@ -191,8 +192,10 @@ function createReadFileTool(root: string): ToolImpl {
       if (!rangeResult.ok) return { ok: false, output: `read_file: ${rangeResult.detail}` };
 
       try {
-        const content = await readFile(full, 'utf-8');
-        return { ok: true, output: sliceForRead(content, rangeResult.offset, rangeResult.limit) };
+        const bytes = await readFile(full);
+        const output =
+          binaryNotice(bytes) ?? sliceForRead(bytes.toString('utf-8'), rangeResult.offset, rangeResult.limit);
+        return { ok: true, output };
       } catch (err: unknown) {
         return { ok: false, output: `read_file: ${errorMessage(err)}` };
       }
@@ -467,11 +470,11 @@ function createHeadShaTool(root: string): ToolImpl {
   };
 }
 
-function resolveScopedMutation(
+export function resolveScopedMutation(
   root: string,
   rawPath: string,
   scope: string[],
-  toolName: 'write_file' | 'edit_file' | 'delete_file',
+  toolName: 'write_file' | 'edit_file' | 'delete_file' | 'fetch_resource',
 ): { ok: true; fullPath: string } | { ok: false; output: string } {
   const fullPath = resolveSandboxPath(root, rawPath);
   if (fullPath === null) {

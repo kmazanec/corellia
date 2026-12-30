@@ -14,6 +14,7 @@ import { join, normalize, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { EventStore } from '../contract/events.js';
 import type { Artifact } from '../contract/report.js';
+import { readFileBody } from './file-body.js';
 import { isInScope } from './tools.js';
 
 // ---------------------------------------------------------------------------
@@ -478,7 +479,7 @@ export function worktreeFilesArtifact(worktreeRoot: string, baseSha: string): Ar
   const files: { path: string; content: string }[] = [];
   for (const path of [...paths].sort()) {
     try {
-      files.push({ path, content: readFileSync(join(worktreeRoot, path), 'utf-8') });
+      files.push({ path, content: readFileBody(join(worktreeRoot, path)) });
     } catch {
       // Deleted (or unreadable) since base — a files artifact cannot carry a
       // deletion; the scope gate polices the diff itself.
@@ -614,7 +615,7 @@ export function diffBodiesWithinScope(
     const abs = join(worktreeRoot, p);
     let raw: string;
     try {
-      raw = readFileSync(abs, 'utf-8');
+      raw = readFileBody(abs);
     } catch {
       // File was deleted this round (in the diff, gone on disk) — skip its body.
       continue;

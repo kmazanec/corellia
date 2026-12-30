@@ -32,7 +32,7 @@ import {
 } from '../library/script-runner.js';
 import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
-import { webTools } from './web-tools.js';
+import { openExternalWorld, type ExternalConfig, type ExternalWorld } from './external/world.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
@@ -135,6 +135,12 @@ export interface SandboxConfig {
    * Absent → no capture context; a `{ capture }` criterion fails safe.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * How a tree may reach outside the repo (ADR-058): the commission's declared
+   * needs, the operator's download hosts, and the fact freshness window. Absent →
+   * the web tools work as usual and every download is refused.
+   */
+  external?: ExternalConfig;
 }
 
 /**
@@ -203,6 +209,8 @@ export interface SandboxAssembly {
    * the tree root's. Called per leaf at the deterministic-check invocation site.
    */
   checkContextFor(goalId: string): CheckContext;
+  /** The tree's dealings with the world outside the repo. */
+  external: ExternalWorld;
 }
 
 /**
@@ -346,13 +354,11 @@ export async function openSandboxAssembly(
   // the tool impls hold the backlog to its lifecycle rules.
   const issueTools = [fileIssueTool(root), updateIssueTool(root, now)];
 
-  // ── Web tools (issue: web-fetch-tool) ──────────────────────────────
-  // web_fetch (always) and web_search (only when a provider is env-configured),
-  // for research-family leaves spawned into this tree (e.g. research-external
-  // under investigate). Grant enforcement (web.fetch / web.search) is the
-  // broker's job via GRANT_TOOL_MAP — registering them here does not grant them
-  // to a type that lacks the grant, so a build leaf calling web_fetch is refused.
-  const webToolImpls = webTools();
+  // ── The outside world (ADR-058) ────────────────────────────────────
+  // web_fetch, web_search (only when a provider is env-configured) and
+  // fetch_resource. Grant enforcement is the broker's job via GRANT_TOOL_MAP —
+  // registering them here does not grant them to a type that lacks the grant.
+  const external = openExternalWorld({ config: config.external, rootGoalId, store, now, worktreeRoot: root });
 
   const broker = new Broker({
     root,
@@ -371,7 +377,7 @@ export async function openSandboxAssembly(
       ...knowledgeTools,
       ...prTools,
       ...issueTools,
-      ...webToolImpls,
+      ...external.tools,
     ],
   });
 
@@ -380,6 +386,7 @@ export async function openSandboxAssembly(
     const captures = config.declaredCaptures;
     return {
       sandboxRoot: root,
+      external: external.evidence,
       // Factory-initiated verification (deterministic checks, acceptance
       // criteria) runs whole declared scripts — a full test suite, not a scoped
       // model tool call — so it gets a realistic ceiling instead of the 30s
@@ -402,7 +409,7 @@ export async function openSandboxAssembly(
     };
   };
 
-  return { broker, worktree, checkContextFor };
+  return { broker, worktree, checkContextFor, external };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -441,12 +448,11 @@ export function openLearnAssembly(
     : [];
 
   // Read-only broker: writeFile and runScriptImpl are intentionally absent.
-  // The web tools are registered (issue: web-fetch-tool) so a research-external
-  // ROOT — which runs here, not under a sandboxed parent — can actually fetch.
-  // web_fetch reaches OUT to public https only (SSRF-vetted); it does not write
-  // the repo, so it stays within a read-only learn root's posture. Grant
-  // enforcement (web.fetch) still gates it per calling goal-type.
-  const webToolImpls = webTools();
+  // The web tools are registered so a research ROOT — which runs here, not under a
+  // sandboxed parent — can actually fetch. web_fetch reaches OUT to public https
+  // only (SSRF-vetted) and does not write the repo, so it stays within a read-only
+  // learn root's posture. With no worktree there is no fetch_resource.
+  const external = openExternalWorld({ config: config.external, rootGoalId, store, now: () => Date.now() });
 
   const broker = new Broker({
     root,
@@ -457,7 +463,7 @@ export function openLearnAssembly(
       fileTools.listDir,
       fileTools.search,
       ...knowledgeTools,
-      ...webToolImpls,
+      ...external.tools,
     ],
   });
 
@@ -473,10 +479,11 @@ export function openLearnAssembly(
 
   const checkContextFor = (_goalId: string): CheckContext => ({
     sandboxRoot: root,
+    external: external.evidence,
     // runScript intentionally absent: learn roots have no sandbox worktree.
   });
 
-  return { broker, worktree, checkContextFor };
+  return { broker, worktree, checkContextFor, external };
 }
 
 // ───────────────────────────────────────────────────────────────────────────

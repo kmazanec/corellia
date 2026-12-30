@@ -141,6 +141,8 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `asset-acquired: ${e.asset.path} ← ${e.asset.url} (${e.asset.bytes} bytes, sha256 ${e.asset.sha256.slice(0, 12)})`;
     case 'fact-grounded':
       return `fact-grounded: ${e.fact.id} = ${e.fact.value} (${e.fact.source.url})`;
+    case 'fact-checked':
+      return `fact-checked: ${e.factId} → ${e.outcome} — ${e.detail}`;
     case 'memory-conflict':
       return `memory-conflict: ${e.candidate.id} vs ${e.existingId} → ${e.resolution}`;
     case 'memory-evicted':

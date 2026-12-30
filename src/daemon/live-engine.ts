@@ -35,7 +35,7 @@ import {
   type SandboxConfig,
 } from '../engine/assembly.js';
 import { projectMemory, unionMemoryViews } from '../eventlog/projections.js';
-import { buildSharedStore } from './config.js';
+import { buildExternalAccess, buildSharedStore } from './config.js';
 import type { EventStore } from '../contract/events.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
@@ -150,7 +150,11 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
     // per-leaf capability (grant-checked per call), not a run-mode choice, so a
     // leaf granted retrieval.api can always use them. The coverage GATE below is
     // the run-mode choice, kept separate behind opts.knowledge.
-    sandbox: { ...opts.sandbox, knowledge: true },
+    sandbox: {
+      ...opts.sandbox,
+      knowledge: true,
+      external: { ...buildExternalAccess(), ...opts.sandbox.external },
+    },
     goldenCapture: opts.goldenCapture ?? true,
     ...(opts.patterns !== undefined ? { patterns: opts.patterns } : {}),
   };

@@ -90,8 +90,12 @@ function makeArtifactBlock(typeDef: GoalTypeDef, isExploreThenEmit: boolean): st
     `- edit_file(path, old_string, new_string) — make a surgical change to an existing ` +
     `file (append a log line, extend a type, fix a function) WITHOUT re-emitting the whole ` +
     `file. Prefer this for any change to a large file.\n` +
+    (typeDef.grants.includes('asset.fetch')
+      ? `- fetch_resource(url, path) — download a file you cannot write yourself (a PDF, an image, a ` +
+        `dataset) from a host this run allows.\n`
+      : '') +
     `Do NOT deliver by printing files in your message, by describing what you would write, ` +
-    `or via run_command/git — only write_file/edit_file changes count. Do NOT emit a summary, ` +
+    `or via run_command/git — only changes made with the write tools count. Do NOT emit a summary, ` +
     `plan, or architecture map as the artifact. If the work genuinely cannot be done, raise a ` +
     `blocker rather than emitting prose.`
   );

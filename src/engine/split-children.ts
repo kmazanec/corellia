@@ -4,6 +4,7 @@ import type { Goal, Kind, MemoryPointer } from '../contract/goal.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Report } from '../contract/report.js';
 import { subdivide } from './budget.js';
+import type { ExternalWorld } from './external/world.js';
 import { diveFactsAsMemories, type FactsForRegions } from './knowledge-memory.js';
 import { classifyFatalDeps, injectStructuralFloor } from './dive-floor-handoff.js';
 import type { RegionScanner } from './structural-floor.js';
@@ -75,6 +76,7 @@ export async function runSplitChildren(params: {
   store: EventStore;
   now: () => number;
   repoRoot: string;
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   regionScanner: RegionScanner | undefined;
@@ -118,6 +120,7 @@ async function runOneSplitChild(params: {
   store: EventStore;
   now: () => number;
   repoRoot: string;
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   regionScanner: RegionScanner | undefined;
@@ -176,7 +179,10 @@ async function runOneSplitChild(params: {
       headSha: params.headSha,
     });
 
-    const report = await params.runChild(childGoalWithFacts);
+    // Facts the child relies on are read now, after the lookups it waited for.
+    const childGoalReady = (await params.externalWorld?.withFacts(childGoalWithFacts)) ?? childGoalWithFacts;
+
+    const report = await params.runChild(childGoalReady);
     const extraFindings = [...degradedFindings, ...floor.findings];
     return extraFindings.length > 0
       ? { ...report, findings: [...report.findings, ...extraFindings] }

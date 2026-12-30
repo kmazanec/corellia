@@ -9,6 +9,7 @@ import type {
   CheckpointShaMemo,
   CheckpointVerifyGateway,
 } from './checkpoint-verify.js';
+import type { ExternalWorld } from './external/world.js';
 import type { FactsForRegions } from './knowledge-memory.js';
 import type { RegionScanner } from './structural-floor.js';
 import {
@@ -48,6 +49,7 @@ export function createSplitRunner(deps: {
   sharedStore?: EventStore;
   now: () => number;
   activeWorktree: () => TreeWorktree | undefined;
+  externalWorld: () => ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   /**
@@ -85,6 +87,7 @@ export function createSplitRunner(deps: {
       now: deps.now,
       activeRepoRoot: deps.activeWorktree()?.repoRoot,
       worktree: deps.activeWorktree(),
+      externalWorld: deps.externalWorld(),
       factsForRegions: deps.factsForRegions,
       headSha: deps.headSha,
       checkpointKnowledge: deps.checkpointKnowledge,

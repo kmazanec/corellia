@@ -7,6 +7,7 @@
  */
 
 import type { DeclaredCaptures } from './capture.js';
+import type { ExternalNeeds } from './external-needs.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
 
 /**
@@ -227,4 +228,11 @@ export interface Goal {
    * the engine sandbox's defaults exactly as {@link declaredScripts} is.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * Root-only: what the commission declared it needs from outside the repo — the
+   * hosts files may come from, the files, and the facts to look up. In force for
+   * the whole tree. No model writes this field, so no model can widen the hosts
+   * or drop a declared need.
+   */
+  external?: ExternalNeeds;
 }

@@ -16,6 +16,9 @@ import type { Registry } from '../contract/goal-type.js';
 import { resolveSandboxPath, isInScope } from './tools.js';
 import { summarizeToolArgs } from './tool-call-summary.js';
 
+/** Tools whose `path` argument names the file they write or remove. */
+const PATH_WRITING_TOOLS: ReadonlySet<string> = new Set(['write_file', 'delete_file', 'fetch_resource']);
+
 /**
  * Options for constructing a Broker. The dispatch table is injectable so
  * additional tool impls (e.g. run_script) can be registered at assembly
@@ -77,12 +80,11 @@ export class Broker {
       return this.#refuse(goal, call, `not granted: ${needed}`);
     }
 
-    // 3. For write_file, delete_file, and the issue tools: check sandbox containment
-    //    and goal scope before touching the event log. An out-of-scope mutation is
-    //    logged as 'refused' with a reason — not as 'ran' — so the audit trail is
-    //    honest. write_file and delete_file share the identical path-based check
-    //    (both take a relative `path` arg and mutate the repo).
-    if (call.name === 'write_file' || call.name === 'delete_file') {
+    // 3. For the tools that write to a `path` argument, and the issue tools: check
+    //    sandbox containment and goal scope before touching the event log. An
+    //    out-of-scope mutation is logged as 'refused' with a reason — not as 'ran' —
+    //    so the audit trail is honest.
+    if (PATH_WRITING_TOOLS.has(call.name)) {
       const rawPath = typeof call.args['path'] === 'string' ? call.args['path'] : '';
       const full = rawPath ? resolveSandboxPath(this.#root, rawPath) : null;
       if (full === null) {

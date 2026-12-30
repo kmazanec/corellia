@@ -18,6 +18,7 @@ import type { Listener } from '../listener/listener.js';
 import type { CommissionInput, FrontDoorStatus } from '../contract/brief.js';
 import type { Budget } from '../contract/goal.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
 
 // ── JSON body reader ────────────────────────────────────────────────────────
 
@@ -106,6 +107,10 @@ function validateCommissionInput(body: Record<string, unknown>): string | null {
   }
   if (body['declaredScripts'] !== undefined) {
     const problem = declaredScriptsProblem(body['declaredScripts']);
+    if (problem !== null) return `Invalid CommissionInput: ${problem}`;
+  }
+  if (body['external'] !== undefined) {
+    const problem = externalNeedsProblem(body['external']);
     if (problem !== null) return `Invalid CommissionInput: ${problem}`;
   }
   const captures = body['declaredCaptures'];

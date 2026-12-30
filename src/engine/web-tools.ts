@@ -18,6 +18,7 @@
  * Content classification and HTML→text extraction live in {@link ./web-extract.js}.
  */
 
+import type { RetrievedPage } from '../contract/external-evidence.js';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import { classifyContentType, readableText } from './web-extract.js';
@@ -36,19 +37,6 @@ export const WEB_FETCH_TIME_LIMIT_MS = 20_000;
 // ---------------------------------------------------------------------------
 // Reading a page
 // ---------------------------------------------------------------------------
-
-/** One page as the factory read it: the body's digest plus the text shown to the model. */
-export interface RetrievedPage {
-  url: string;
-  finalUrl: string;
-  contentType: string;
-  /** sha256 (hex) of the body the text was derived from. */
-  sha256: string;
-  /** Wall-clock ms of retrieval. */
-  retrievedAt: number;
-  text: string;
-  truncated: boolean;
-}
 
 export type PageOutcome = { ok: true; page: RetrievedPage } | { ok: false; reason: string };
 

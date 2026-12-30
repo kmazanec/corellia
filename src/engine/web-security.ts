@@ -133,20 +133,6 @@ export function vetUrl(raw: string, extraHosts: ReadonlySet<string>): UrlCheck {
   return { ok: true, url };
 }
 
-const CREDENTIAL_PARAM =
-  /^(sig|signature|(access|auth|id|refresh|security)?[-_]?token|auth|api[-_]?key|key|secret|password|x-(amz|goog)-(signature|credential|security-token))$/i;
-
-/**
- * The first query parameter whose name says it holds a credential, or null. Such
- * a URL must not be written to the event log, a transcript or the repo.
- */
-export function credentialParam(url: URL): string | null {
-  for (const name of url.searchParams.keys()) {
-    if (CREDENTIAL_PARAM.test(name)) return name;
-  }
-  return null;
-}
-
 export type HostCheck = { ok: true; addresses: string[] } | { ok: false; reason: string };
 
 /**

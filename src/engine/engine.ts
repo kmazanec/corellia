@@ -171,7 +171,8 @@ export class Engine {
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;
       },
-      runTree: (treeState) => this._run(goal, treeState),
+      runTree: async (treeState) =>
+        this._run((await this._activeAssembly?.external.withFacts(goal)) ?? goal, treeState),
     });
   }
 
@@ -192,6 +193,7 @@ export class Engine {
       knowledge: this.knowledge,
       effectiveBroker: () => this.effectiveBroker,
       activeWorktree: () => this._activeAssembly?.worktree,
+      externalWorld: () => this._activeAssembly?.external,
       checkContextFor: (goalId) => this.checkContextFor(goalId),
       persistLeafKnowledge: (persistGoal, artifact) =>
         this.persistLeafKnowledge(persistGoal, artifact),
@@ -211,8 +213,11 @@ export class Engine {
    * No-op when knowledge wiring or the persist hook is absent. The hook itself
    * decides whether the goal is a learn type and whether artifact.text parses —
    * the engine stays free of knowledge-shape knowledge (it lives in assembly).
+   * A looked-up external fact goes on record here too, with or without knowledge
+   * wiring: a tree that builds needs its facts even when it maps nothing.
    */
   private async persistLeafKnowledge(goal: Goal, artifact: Artifact): Promise<void> {
+    await this._activeAssembly?.external.recordFact(goal, artifact);
     const persist = this.knowledge?.persist;
     if (persist === undefined) return;
     await persist(goal, artifact);

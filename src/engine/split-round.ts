@@ -11,6 +11,7 @@ import type {
 } from './checkpoint-verify.js';
 import { createCheckpointShaMemo } from './checkpoint-verify.js';
 import { refreshDriftedKnowledgeBeforeIntegrate } from './integrate-checkpoint.js';
+import type { ExternalWorld } from './external/world.js';
 import type { FactsForRegions } from './knowledge-memory.js';
 import type { RegionScanner } from './structural-floor.js';
 import {
@@ -40,7 +41,7 @@ export interface SplitRoundResult {
   childOutcomes: { plan: ChildPlan; report: Report }[];
 }
 
-export async function runSplitRound(params: {
+export async function runSplitRound(input: {
   goal: Goal;
   children: ChildPlan[];
   extraFindings?: string[];
@@ -54,6 +55,8 @@ export async function runSplitRound(params: {
   now: () => number;
   activeRepoRoot: string | undefined;
   worktree: TreeWorktree | undefined;
+  /** Supplies recorded external facts to the children and adds the lookups they still need. */
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   /**
@@ -69,6 +72,8 @@ export async function runSplitRound(params: {
   persist: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal) => Promise<Report>;
 }): Promise<SplitRoundResult> {
+  const children = (await input.externalWorld?.withLookups(input.goal, input.children)) ?? input.children;
+  const params = { ...input, children };
   const childGoals = await buildSplitChildGoals({
     parent: params.goal,
     children: params.children,
@@ -92,6 +97,7 @@ export async function runSplitRound(params: {
     store: params.store,
     now: params.now,
     repoRoot: splitRoundRepoRoot(params.goal, params.activeRepoRoot),
+    externalWorld: params.externalWorld,
     factsForRegions: params.factsForRegions,
     headSha: params.headSha,
     regionScanner: params.regionScanner,

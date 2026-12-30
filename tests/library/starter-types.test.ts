@@ -8,11 +8,11 @@ import { createRegistry } from '../../src/library/registry.js';
 import { lintLibrary } from '../../src/library/constitution.js';
 
 describe('starterTypes', () => {
-  it('returns the complete twenty-two-type GOAL-TYPES library', () => {
+  it('returns the complete twenty-three-type GOAL-TYPES library', () => {
     // 20 base types + the milestone-loop pair (author-acceptance-criteria,
     // judge-acceptance) added by ADR-031/032.
     const types = starterTypes();
-    expect(types.length).toBe(22);
+    expect(types.length).toBe(23);
   });
 
   it('all types are loadable into a registry without error', () => {
@@ -629,7 +629,7 @@ describe('starterTypes', () => {
   });
 
   describe('constitution compliance — the full library', () => {
-    it('lintLibrary passes with all twenty types registered', () => {
+    it('lintLibrary passes with every starter type registered', () => {
       expect(lintLibrary(starterTypes())).toHaveLength(0);
     });
   });

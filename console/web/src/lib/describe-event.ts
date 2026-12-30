@@ -104,6 +104,8 @@ export function describeEvent(e: FactoryEvent): Described {
       return { kind: 'asset', text: `${e.asset.path} ← ${e.asset.url}`, tone: 'tool' };
     case 'fact-grounded':
       return { kind: 'fact', text: `${e.fact.claim} (${e.fact.source.url})`, tone: 'pass' };
+    case 'fact-checked':
+      return { kind: 'fact check', text: `${e.factId}: ${e.outcome}`, tone: e.outcome === 'changed' ? 'fail' : 'quiet' };
     case 'memory-conflict':
       return { kind: 'conflict', text: `${e.candidate.id} vs ${e.existingId} — ${e.resolution}`, tone: e.resolution === 'escalated' ? 'human' : 'quiet' };
     case 'memory-evicted':

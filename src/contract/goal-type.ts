@@ -8,6 +8,7 @@ import type { Goal, Kind, Tier } from './goal.js';
 import type { Artifact } from './report.js';
 import type { ScriptResult } from './tool.js';
 import type { DeclaredCaptures, CaptureRunner } from './capture.js';
+import type { ExternalEvidence } from './external-evidence.js';
 
 /**
  * The runtime context an executing check needs: where the tree's sandbox lives
@@ -37,6 +38,11 @@ export interface CheckContext {
   declaredCaptures?: DeclaredCaptures;
   /** Run one declared capture by name in the sandbox, returning its result. */
   runCapture?: CaptureRunner;
+  /**
+   * What this tree read, downloaded and recorded from outside the repo (ADR-058).
+   * Absent without a sandbox; a check that needs it then fails safe.
+   */
+  external?: ExternalEvidence;
 }
 
 /**

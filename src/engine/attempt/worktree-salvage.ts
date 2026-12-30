@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Artifact } from '../../contract/report.js';
+import { readFileBody } from '../file-body.js';
 import { isInScope } from '../tools.js';
 
 /**
@@ -31,7 +31,7 @@ export function salvageWorktreeArtifact(
   const files: { path: string; content: string }[] = [];
   for (const path of changed) {
     try {
-      files.push({ path, content: readFileSync(join(root, path), 'utf-8') });
+      files.push({ path, content: readFileBody(join(root, path)) });
     } catch {
       // A path that diff named but cannot be read (deleted, races) is skipped;
       // a deletion is not a salvageable file artifact.

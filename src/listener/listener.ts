@@ -34,6 +34,7 @@ import type { Report } from '../contract/report.js';
 import type { DecisionBrief } from '../contract/decision.js';
 import { verifyEntryPoints } from '../library/script-runner.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
 import { costSummary } from '../eventlog/projections.js';
 import type { CommissionInput, StandingEnvelope } from '../contract/brief.js';
 import { scopesOverlap } from './scope-overlap.js';
@@ -431,6 +432,10 @@ export class Listener {
       const problem = declaredScriptsProblem(input.declaredScripts);
       if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
     }
+    if (input.external !== undefined) {
+      const problem = externalNeedsProblem(input.external);
+      if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
+    }
     const repoRoot = input.repoRoot ?? this.repoRoot;
     if (input.declaredScripts !== undefined && repoRoot !== undefined) {
       const { declaredScripts } = input;
@@ -674,6 +679,7 @@ export class Listener {
       // layers it over its default sandbox for this tree only.
       ...(input.declaredScripts !== undefined ? { declaredScripts: input.declaredScripts } : {}),
       ...(input.declaredCaptures !== undefined ? { declaredCaptures: input.declaredCaptures } : {}),
+      ...(input.external !== undefined ? { external: input.external } : {}),
     };
 
     // Wire ourselves as the brief authority for this run.

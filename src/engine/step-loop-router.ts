@@ -18,13 +18,16 @@ import {
 } from './step-loop-guards.js';
 import { summarizeToolArgs } from './tool-call-summary.js';
 
+/** Tools that put file content in the worktree. */
+const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'fetch_resource']);
+
 export interface StepToolRoutingState {
   remainingToolCalls: number;
   toolCallsMade: number;
   exploreReadCalls: number;
   /** Read-class calls made so far (any goal) — drives the read-without-write nudge. */
   readCalls: number;
-  /** write_file calls that succeeded so far — drives the read-without-write nudge. */
+  /** File-writing calls that succeeded so far — drives the read-without-write nudge. */
   writeCalls: number;
   /** Whether the read-without-write nudge has already fired this attempt. */
   readWithoutWriteNudged: boolean;
@@ -92,7 +95,7 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
         params.readOutputCache.set(params.callKeyByCallId.get(call.id) ?? dupKey(call.name, call.args), result.output);
       }
     }
-    const isWrite = call.name === 'write_file' || call.name === 'edit_file';
+    const isWrite = FILE_WRITING_TOOLS.has(call.name);
     if (isWrite && result.ok) {
       state.writeCalls++;
       const writtenPath = typeof call.args['path'] === 'string' ? call.args['path'] : undefined;
