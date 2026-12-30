@@ -10,7 +10,7 @@
  * No network — fetch is stubbed.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { LlmBrain, type LlmBrainConfig } from '../../src/brains/llm.js';
 import { StepTransportError } from '../../src/contract/brain.js';
 import type { ModelSpec } from '../../src/brains/model-catalog.js';
@@ -74,6 +74,7 @@ function anthropicBrain(fetch: typeof fetch, over: Partial<LlmBrainConfig> = {})
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey: 'sk-or',
     modelByTier: { low: 'claude-opus-4-8', mid: 'claude-opus-4-8', high: 'claude-opus-4-8' },
+    env: { ANTHROPIC_API_KEY: 'sk-ant-test' },
     catalog: anthropicCatalog(),
     fetchImpl: fetch,
     // Deterministic, instant backoff so retry tests don't spend wall-clock.
@@ -98,14 +99,6 @@ const ctx: BrainContext = { tier: 'high', memories: [] };
 const transcript: StepTranscript = [{ role: 'context', content: 'system prompt' }];
 
 describe('LlmBrain.step over the Anthropic wire', () => {
-  // The direct key is read from process.env at the fetch site via endpoint.apiKeyEnv.
-  beforeEach(() => {
-    process.env['ANTHROPIC_API_KEY'] = 'sk-ant-test';
-  });
-  afterEach(() => {
-    delete process.env['ANTHROPIC_API_KEY'];
-  });
-
   it('decodes a tool_use response into a StepOutput tool-call and hits the direct endpoint', async () => {
     const { fetch, calls } = stubFetch({ status: 200, body: anthropicToolUse('toolu_1', 'read_file', { path: 'src/x.ts' }) });
     const out = await anthropicBrain(fetch).step(goal, transcript, tools, ctx);

@@ -31,3 +31,9 @@ the slices fan out.
 | Grants `asset.fetch` (make types only) and the `semantic_search` tool | `src/contract/tool.ts`, `src/library/constitution.ts` |
 | Secret sealing, GitHub App signing, and per-repo token minting | `src/credentials/` |
 | The control plane's tables (App, orgs, users, memberships, sessions, org keys, repos, envelopes) | `src/substrate/control-plane-schema.ts`, mirrored in `console/server/src/db/schema.ts` |
+
+## Slices
+
+- [00 — The milestone loop, proven live](00-milestone-loop-live-proof.md)
+- [02 — Per-job credentials](02-per-job-credentials.md)
+- [07 — The factory runs its own backlog](07-factory-runs-its-own-backlog.md)

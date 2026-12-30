@@ -22,6 +22,7 @@ import {
   type JobRecord,
   type WorkerLink,
 } from '../contract/jobs.js';
+import type { ModelKeySource } from '../contract/credentials.js';
 import { scopesOverlap } from '../listener/scope-overlap.js';
 
 const { Pool } = pg;
@@ -243,6 +244,17 @@ export class PgWorkerLink implements WorkerLink {
       if (!res.rowCount) return;
       await this.#release(c, workerId);
       await notify(c, jobId);
+    });
+  }
+
+  /** Record whose model key the held job runs on (ADR-053). */
+  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource): Promise<void> {
+    await this.#tx(async (c) => {
+      const res = await c.query(
+        `UPDATE corellia_jobs SET key_source = $3 WHERE id = $1 AND worker_id = $2 AND state = 'running'`,
+        [jobId, workerId, source],
+      );
+      if (res.rowCount) await notify(c, jobId);
     });
   }
 

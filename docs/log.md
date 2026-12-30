@@ -16,6 +16,21 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Per-job credentials** landed (ADR-053, live proof pending). A worker runs
+  each org job on that org's model key and a GitHub token for its one repo; a
+  missing or refused credential ends the job `blocked` with a reason. The
+  console half of `org-model-api-keys` remains.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/02-per-job-credentials.md).
+- **The factory runs its own backlog** (live proof pending). Issues are
+  commissioned by slug, deliveries record their evidence, and lint checks docs
+  routing, catalogs, and goal-type bands (ADR-061; ADR-034/035 amended).
+  [Detail](iterations/2026-12-30-02-roadmap-wave/07-factory-runs-its-own-backlog.md).
+- **The milestone loop ran live.** One commission delivered and one halted
+  honestly on an impossible requirement; seven engine defects found and fixed.
+  The pull request half of the proof remains.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
+- **A plan for autonomy** — [autonomy.md](autonomy.md) ranks what would make the
+  factory run itself, from an audit of the design against the code; 15 issues.
 - **Resolved issue `test-suite-parallel-load-timeouts`** — the suite's deadline
   is now one 60s hang detector instead of a dozen per-test speed limits, and
   every test file runs in its own process so env mutation cannot cross files.

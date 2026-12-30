@@ -291,6 +291,22 @@ profile, so hosts that do not opt in are unchanged.
 - `CORELLIA_WORKERS` (default 2) — how many worker replicas.
 - `CONSOLE_HOST_PORT` (default 8090) — where the console is published.
 - `FRONT_DOOR_TOKEN` is the operator token for the console as well.
+- `CORELLIA_SECRET_KEY` — opens the GitHub App key and the org model keys stored
+  encrypted in Postgres. The control plane and every worker need the same value
+  (`openssl rand -base64 32`). It is not in the database backup: without it a
+  restored database's stored keys cannot be opened.
+- `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` — the GitHub App, when it was not
+  created in the console. Set both or neither; they win over the stored App.
+
+**What a job runs on** (ADR-053). A job that belongs to an org gets a GitHub
+token for its own repo, minted when a worker claims it, and the org's model key;
+an org without one may run on the host's `OPENROUTER_API_KEY` if a factory admin
+allows it. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
+and `GITHUB_TOKEN`. When a credential is missing or refused the job ends
+`blocked`, and the console shows the reason and who can fix it. Commission it
+again after fixing it. Workers drop their secrets from the environment they pass
+to child processes, but a target repo's scripts run as the same user as the
+worker, so only serve orgs whose code you would run on this host.
 
 **Deploy / upgrade** — the same one command with `--fleet` (or
 `DEPLOY_PROFILE=fleet`). It pins both images to the tag, pulls, recreates, and

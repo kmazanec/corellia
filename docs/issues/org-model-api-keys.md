@@ -4,7 +4,7 @@ title: "Org model API keys — each org brings its own key, or is allowed to use
 description: Every job today spends the factory's one OPENROUTER_API_KEY, read from the worker's environment when the engine is built at startup. With a public GitHub App, outside orgs would spend that key. Let an org admin install the org's own model API key in the console, encrypted at rest; jobs run on that key, and an org without one runs only if a factory admin has allowed it the house key.
 tags: [operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs]
 timestamp: 2026-10-11
-status: open
+status: partially-fixed
 kind: future-work
 severity: high
 ---
@@ -93,6 +93,26 @@ The factory already measures real spend per tree from provider usage (ADR-017).
 Tag it with `org_id` and `key_source` so the console can show an org its spend,
 and the factory admin can see house-key spend by org. That is reporting only.
 Limits come with metered billing.
+
+## Resolution
+
+**2026-12-30 — partially-fixed.** The worker half landed
+([ADR-053](../adrs/ADR-053-per-job-credentials.md)). A claimed job runs on its
+org's stored key, else on the house key when `house_key_allowed` is set, else it
+ends `blocked` with a reason that says what to do. The brain is built per job
+from a map holding only that job's keys, `llm.ts` reads `endpoint.apiKeyEnv` from
+that map alone, and `key_source` is written on the job row. An org's key that its
+provider refuses mid-run blocks the job, naming the org's key, and never moves it
+to the house key. Tests assert that no key reaches the event log, the job record,
+the transcript, or a child process.
+
+Remaining:
+
+- The console half: org settings to add, check, replace, and remove a key;
+  granting the house key; and refusing the commission up front. Until then an org
+  job with no usable key is queued, claimed, and blocked rather than refused.
+- The key's id is resolved with the credential but not recorded on the job.
+- Spend by `org_id` and `key_source`.
 
 ## Non-goals
 

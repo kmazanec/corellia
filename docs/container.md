@@ -154,4 +154,5 @@ docker compose --profile fleet stop worker      # workers drain on SIGTERM
 For a model-free trial set `CORELLIA_ENGINE=simulated` in `.env`: workers play
 sample trees into the log (a commission can ask to park, to exercise
 answering) instead of calling a model. Set `CORELLIA_WORKER_REPOS` to the repo
-key the console should offer. Remote hosts: [`deploy.md` §9](deploy.md).
+key the console should offer. The credentials a worker's jobs run on, and the
+host settings behind them, are in [`deploy.md` §9](deploy.md). Remote hosts: [`deploy.md` §9](deploy.md).

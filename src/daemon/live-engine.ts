@@ -27,6 +27,7 @@
 import { Engine } from '../engine/engine.js';
 import { LlmBrain } from '../brains/llm.js';
 import { openRouterConfig } from '../brains/openrouter.js';
+import type { Brain } from '../contract/brain.js';
 import { createRegistry } from '../library/registry.js';
 import { starterTypes } from '../library/starter-types.js';
 import {
@@ -54,6 +55,24 @@ export function buildLiveRegistry() {
   return { registry: createRegistry(types), types };
 }
 
+// ── Brain ──────────────────────────────────────────────────────────────────────
+
+/**
+ * The brain a live engine thinks with, on the model keys and settings in `env`.
+ *
+ * @throws If OPENROUTER_API_KEY is missing from `env`.
+ */
+export function buildLiveBrain(env: NodeJS.ProcessEnv = process.env, fetchImpl?: typeof fetch): Brain {
+  const { types } = buildLiveRegistry();
+  // The names a split may use for its children. Judges are left out: the engine
+  // runs them at the edges, never as goals.
+  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
+  return new LlmBrain(
+    { ...openRouterConfig(env), ...(fetchImpl !== undefined ? { fetchImpl } : {}) },
+    childTypes,
+  );
+}
+
 // ── Options ────────────────────────────────────────────────────────────────────
 
 export interface LiveEngineOptions {
@@ -70,6 +89,8 @@ export interface LiveEngineOptions {
   sharedStore?: EventStore;
   /** SandboxConfig for the target repo. Must include repoRoot. */
   sandbox: SandboxConfig;
+  /** The brain to think with; defaults to {@link buildLiveBrain} on the process environment. */
+  brain?: Brain;
   /**
    * When true, enable the knowledge COVERAGE GATE (comprehension minting, artifact
    * persist). Enable for comprehension / eyes runs; disable for deliver / implement
@@ -111,7 +132,8 @@ export interface LiveEngineOptions {
  * Call this from live harness scripts and from a live daemon entrypoint that
  * needs real LLM processing. The result is a fully wired Engine that:
  *
- *   1. Uses LlmBrain via OpenRouter (OPENROUTER_API_KEY must be set).
+ *   1. Uses LlmBrain via OpenRouter (OPENROUTER_API_KEY must be set), unless
+ *      given a brain.
  *   2. Opens git worktrees under targetRepo/.corellia/worktrees/ for sandboxed runs.
  *   3. Registers push_branch + open_pr when prBoundary is configured.
  *   4. Optionally enables the knowledge coverage gate.
@@ -120,14 +142,11 @@ export interface LiveEngineOptions {
  * For the daemon's null stub replacement, see daemon.ts's buildNullEngine()
  * comment — this builder is the intended production replacement.
  *
- * @throws If OPENROUTER_API_KEY is missing from the environment.
+ * @throws If no brain is given and OPENROUTER_API_KEY is missing from the environment.
  */
 export function buildLiveEngine(opts: LiveEngineOptions): Engine {
-  const { registry, types } = buildLiveRegistry();
-  // The names a split may use for its children. Judges are left out: the engine
-  // runs them at the edges, never as goals.
-  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
-  const brain = new LlmBrain(openRouterConfig(), childTypes);
+  const { registry } = buildLiveRegistry();
+  const brain = opts.brain ?? buildLiveBrain();
 
   // The shared store holds the compounding type/global layers (ADR-049); the
   // per-project store holds the project layer. Retrieval unions both views so a

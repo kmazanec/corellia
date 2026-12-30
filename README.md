@@ -240,6 +240,9 @@ control plane then serves at `/`. The API document is at `/api/openapi.json`.
 **Commissioning and the fleet** (ADR-051 Phase 2) need the shared Postgres.
 Workers each run one whole job at a time from the queue; run as many as the
 machine or the fleet has room for, and commission and answer from the console.
+A job that belongs to an org runs on that org's model key and a GitHub token for
+its one repo ([ADR-053](docs/adrs/ADR-053-per-job-credentials.md)); any other job
+runs on the worker's own environment.
 
 ```bash
 export DATABASE_URL=postgres://…  FRONT_DOOR_TOKEN=…

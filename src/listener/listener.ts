@@ -522,6 +522,8 @@ export class Listener {
       report = await this.engine.run(rootGoal);
     } catch (err) {
       if (hasSeam) engineWithSeam._setActiveOnBrief!(undefined);
+      // A brief this run raised before it failed must not park the next run of the same intent.
+      this.pendingParks.delete(input.id);
       this.reservations.delete(input.id);
       this.drainWaitQueue();
       throw err;

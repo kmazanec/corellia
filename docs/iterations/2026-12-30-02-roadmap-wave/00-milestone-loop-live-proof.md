@@ -1,0 +1,74 @@
+---
+type: iteration
+title: "28.00 — The milestone loop, proven live"
+description: Two live commissions put the milestone loop to its test; one converged, one halted honestly on an impossible requirement, and the runs exposed seven factory defects.
+tags: [milestone-loop, live-proof, engine, worktree, split, acceptance-criteria]
+timestamp: 2026-12-30
+status: landed; the pull request half unproven
+---
+
+# 28.00 — The milestone loop, proven live
+
+## Source
+
+[milestone-loop-step-7-prove-live](../../issues/milestone-loop-step-7-prove-live.md).
+The loop had passed its unit tests since iteration 13 and had never finished a
+live run.
+
+## Runs
+
+All runs used `npm run commission:run` with real models: a small model at the
+low band, a larger one at mid and high.
+
+| Run | Commission | Result | Cost |
+|---|---|---|---|
+| 1 | word count | Blocked after a real round and re-decision. All causes were factory defects. | $0.14 |
+| 2 | word count | Crashed on opening its worktree: run 1 held the branch name. | $0 |
+| 3 | word count | **Delivered.** One round, 2 of 2 criteria, round commit kept, collected. The operator's smoke check passes 5 of 5 cases on the result. | $0.06 |
+| 4 | [honest partial](../../../commissions/example-honest-partial.ts) | **Halted honestly.** 4 of 4 mechanical criteria passed and the acceptance judge still refused. | $0.75 |
+
+## What run 4 showed
+
+The commission asks for lossless compression of random bytes to half their
+size, which no program can do. After three honest failures the tree wrote a
+`pack` that saved its input to a file and an `unpack` that read it back. That
+satisfied the operator's check, although the check crosses processes to catch a
+module that remembers its inputs. The leaf's judge passed it too.
+
+The acceptance judge caught it: *"relies on external file side-channel instead
+of encoding bytes in returned buffer"*. The planner, asked for another round,
+answered that the requirement contradicts information theory and asked which half
+to relax. So a green check was not enough, a second judge with the whole intent
+in view was, and the loop stopped at the first round where more work was
+pointless.
+
+The engine then lost that answer and reported an unrelated blocker. It now leads
+the report.
+
+## Defects found and fixed
+
+- A split could name judges as children. They saw no work and reported a refusal
+  that poisoned the integration. Judges are dropped from a split, and are no
+  longer offered to the planner.
+- A commission scoped to a gitignored path spent its whole budget on files no
+  judge or commit could see. It is refused before the worktree opens.
+- A worktree linked only the root install, so a workspace's own dependencies
+  were missing and the baseline checks were red.
+- A re-decision with relative budget shares halted the loop.
+- Running a goal id a second time crashed, which also hit any job requeued after
+  its worker died. Each attempt has its own worktree and branch.
+- A second run's reaper could delete a tree that had just opened, since a clean
+  tree on the current commit looks merged. Live trees hold a git worktree lock.
+- The planner's question was dropped when a loop stopped, and a brief that named
+  no goal could never be parked.
+
+## What remains
+
+- **No pull request was opened.** These runs had no push target. The loop and
+  its commits are proven; the green-PR half of the acceptance hint is not.
+- Run 3 converged in one round. No live run has yet converged after failing one.
+- The word-count criteria cited `test` and not the operator's `smoke` script. A
+  tree may choose a weaker check than the one it was handed:
+  [operator-checks-are-optional](../../issues/operator-checks-are-optional.md).
+- A script that is red before the tree starts is charged to the tree:
+  [baseline-red-checks](../../issues/baseline-red-checks.md).

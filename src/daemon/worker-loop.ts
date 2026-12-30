@@ -7,10 +7,14 @@
  * stays the single brief authority for the run (ADR-008). A park the listener
  * records is handed straight to the queue, which owns waiting and answers
  * from then on; a claimed answer comes back through {@link Listener.resume}.
+ *
+ * A job stopped by its credentials is recorded `blocked`, not `failed`: an
+ * operator has to change something before it can run (ADR-053).
  */
 
 import type { EventStore } from '../contract/events.js';
 import type { ClaimedJob, JobRecord, WorkerLink } from '../contract/jobs.js';
+import { CredentialRefusal } from '../credentials/refusal.js';
 import type { Listener } from '../listener/listener.js';
 import type { EventContext } from '../substrate/pg-event-store.js';
 
@@ -24,6 +28,11 @@ export interface WorkerLoopOptions {
   store: EventStore;
   /** Stamps appended events with the job being run (a `PgEventStore`), when the store supports it. */
   stamp?: { setContext(context: EventContext | null): void };
+  /**
+   * Makes the listener's engine ready for one claimed job, credentials included,
+   * and returns what undoes it once the job has let go.
+   */
+  bindJob?: (claimed: ClaimedJob) => () => void;
   pollMs?: number;
   heartbeatMs?: number;
   now?: () => number;
@@ -34,7 +43,7 @@ export interface WorkerLoopOptions {
 export type TickResult = 'idle' | 'ran';
 
 export class WorkerLoop {
-  readonly #o: Required<Omit<WorkerLoopOptions, 'stamp'>> & Pick<WorkerLoopOptions, 'stamp'>;
+  readonly #o: Required<Omit<WorkerLoopOptions, 'stamp' | 'bindJob'>> & Pick<WorkerLoopOptions, 'stamp' | 'bindJob'>;
   #running = false;
   #current: ClaimedJob | null = null;
   #stopped: Promise<void> | null = null;
@@ -116,8 +125,10 @@ export class WorkerLoop {
     const beat = setInterval(() => {
       link.heartbeat(workerId).catch((err: unknown) => this.#o.log(`heartbeat failed: ${String(err)}`));
     }, this.#o.heartbeatMs);
+    let release: (() => void) | undefined;
 
     try {
+      release = this.#o.bindJob?.(claimed);
       const report = resume
         ? await listener.resume(job.input, resume.question, resume.answer)
         : await listener.commission(job.input);
@@ -134,9 +145,16 @@ export class WorkerLoop {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await link.finish(job.id, workerId, 'failed', message.slice(0, 500));
-      this.#o.log(`${job.id} errored: ${message}`);
+      if (err instanceof CredentialRefusal) {
+        await link.finish(job.id, workerId, 'blocked', message);
+        await this.#recordBounce(job.id, message);
+        this.#o.log(`${job.id} blocked: ${message}`);
+      } else {
+        await link.finish(job.id, workerId, 'failed', message.slice(0, 500));
+        this.#o.log(`${job.id} errored: ${message}`);
+      }
     } finally {
+      release?.();
       clearInterval(beat);
       this.#o.stamp?.setContext(null);
       this.#current = null;
@@ -149,18 +167,23 @@ export class WorkerLoop {
     for (const job of await this.#o.link.sweepExpiredParks(now)) {
       this.#o.stamp?.setContext({ jobId: job.id, workerId: this.#o.id });
       try {
-        await this.#o.store.append({
-          type: 'blocked',
-          at: now,
-          goalId: job.id,
-          brief: { question: job.brief?.question ?? '', options: ['bounce'], links: [job.id], deadlineMs: 0, onTimeout: 'park' },
-          resolution: 'bounce',
-        });
+        await this.#recordBounce(job.id, job.brief?.question ?? '');
       } finally {
         this.#o.stamp?.setContext(null);
       }
       this.#o.log(`${job.id} bounced: brief unanswered past its deadline`);
     }
+  }
+
+  /** Put in the log why a job was handed back to its operator. */
+  async #recordBounce(jobId: string, question: string): Promise<void> {
+    await this.#o.store.append({
+      type: 'blocked',
+      at: this.#o.now(),
+      goalId: jobId,
+      brief: { question, options: ['bounce'], links: [jobId], deadlineMs: 0, onTimeout: 'park' },
+      resolution: 'bounce',
+    });
   }
 }
 

@@ -158,6 +158,7 @@ describe('LlmBrain catalog resolution — per-model endpoint override', () => {
     const brain = new LlmBrain(
       cfg({
         fetchImpl: fetch,
+        env: { LOCAL_KEY: 'local-secret' },
         catalog: catalog(
           baseSpec({
             id: 'local/llama',
@@ -167,14 +168,39 @@ describe('LlmBrain catalog resolution — per-model endpoint override', () => {
         ),
       }),
     );
-    process.env['LOCAL_KEY'] = 'local-secret';
     const ctx: BrainContext = { tier: 'mid', memories: [] };
     await brain.step(baseGoal, [{ role: 'context', content: 'sys' }], tools, ctx);
-    delete process.env['LOCAL_KEY'];
 
     expect(calls[0]!.url).toBe('http://localhost:11434/v1/chat/completions');
     const auth = (calls[0]!.options.headers as Record<string, string>)['Authorization'];
     expect(auth).toBe('Bearer local-secret');
+  });
+
+  it('a key missing from the brain\'s own env is an error, even when process.env holds it', async () => {
+    const { fetch, calls } = stubFetch(chatResponse('done'));
+    const brain = new LlmBrain(
+      cfg({
+        fetchImpl: fetch,
+        env: {},
+        catalog: catalog(
+          baseSpec({
+            id: 'local/keyed',
+            capability: 5,
+            endpoint: { baseUrl: 'http://localhost:11434/v1', apiKeyEnv: 'LOCAL_KEY' },
+          }),
+        ),
+      }),
+    );
+    process.env['LOCAL_KEY'] = 'house-secret';
+    try {
+      const ctx: BrainContext = { tier: 'mid', memories: [] };
+      await expect(brain.step(baseGoal, [{ role: 'context', content: 'sys' }], tools, ctx)).rejects.toThrow(
+        'Model local/keyed needs LOCAL_KEY',
+      );
+    } finally {
+      delete process.env['LOCAL_KEY'];
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it('a model without an endpoint override uses the brain default baseUrl and key', async () => {

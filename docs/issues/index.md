@@ -56,10 +56,10 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
 | [lessons-never-produced](lessons-never-produced.md) | bug | open | engine, memory, lessons, retrieval |
-| [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | open | milestone-loop, engine, live-proof |
+| [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | partially-fixed | milestone-loop, engine, live-proof |
 | [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |
 | [operator-console-ui](operator-console-ui.md) | future-work | partially-fixed | ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door |
-| [org-model-api-keys](org-model-api-keys.md) | future-work | open | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
+| [org-model-api-keys](org-model-api-keys.md) | future-work | partially-fixed | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
 | [out-of-scope-edit-enforcement](out-of-scope-edit-enforcement.md) | bug | fixed-pending-live-proof | scope-safety, engine, broker |
 | [repo-selection-and-on-demand-workers](repo-selection-and-on-demand-workers.md) | future-work | open | operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051 |
 | [web-fetch-tool](web-fetch-tool.md) | bug | fixed-pending-live-proof | engine, broker, tool, research, web |
@@ -79,9 +79,9 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [earned-autonomy](earned-autonomy.md) | idea | open | constitution, risk, authority, human-gate, calibration, autonomy |
 | [event-log-conformance-check](event-log-conformance-check.md) | idea | fixed-pending-live-proof | eventlog, constitution, eval, replay, projections |
 | [external-asset-acquisition](external-asset-acquisition.md) | future-work | open | structural, asset, tool |
-| [factory-authors-iterations](factory-authors-iterations.md) | future-work | partially-fixed | factory, iterations, docs, self-hosting |
+| [factory-authors-iterations](factory-authors-iterations.md) | future-work | fixed-pending-live-proof | factory, iterations, docs, self-hosting |
 | [factory-health-monitor](factory-health-monitor.md) | idea | open | listener, observability, circuit-breaker, improvement-loop, autonomy |
-| [factory-manages-issues](factory-manages-issues.md) | future-work | partially-fixed | factory, issues, library, engine, self-hosting |
+| [factory-manages-issues](factory-manages-issues.md) | future-work | fixed-pending-live-proof | factory, issues, library, engine, self-hosting |
 | [fleet-compose-deploy](fleet-compose-deploy.md) | future-work | fixed-pending-live-proof | deploy, compose, operator-console, worker, adr-045, adr-051 |
 | [frozen-anchor-criteria-guess-identifiers](frozen-anchor-criteria-guess-identifiers.md) | bug | partially-fixed | engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032 |
 | [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | open | structural, scaffold |
@@ -93,6 +93,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [maintenance-schedule](maintenance-schedule.md) | future-work | open | listener, jobs, scheduler, consolidation, calibration, knowledge-refresh |
 | [milestone-loop-step-8-slice-nesting](milestone-loop-step-8-slice-nesting.md) | future-work | open | milestone-loop, engine |
 | [observability-pluggable-tracing](observability-pluggable-tracing.md) | idea | partially-fixed | observability, eventlog, daemon, cli, tracing, langsmith, otel, dx |
+| [operator-checks-are-optional](operator-checks-are-optional.md) | bug | open | acceptance-criteria, declared-scripts, milestone-loop, commission |
 | [partial-delivery-on-blocked-dependency](partial-delivery-on-blocked-dependency.md) | idea | fixed-pending-live-proof | in-run-stall, engine, partial-delivery, collect |
 | [pattern-trust-promotion-unwired](pattern-trust-promotion-unwired.md) | bug | fixed-pending-live-proof | engine, flywheel, split-memo, pattern-trust, human-gate |
 | [provider-timeout-isomorphic-block](provider-timeout-isomorphic-block.md) | bug | fixed-pending-live-proof | engine, brain, retry, isomorphic-failure, timeout, robustness, step-loop |
@@ -114,12 +115,12 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [descriptive-commit-messages](descriptive-commit-messages.md) | idea | fixed-pending-live-proof | ergonomic, collect, git |
 | [detect-missing-goal-types](detect-missing-goal-types.md) | idea | open | library, goal-types, improvement-loop, refusals |
 | [duplicate-read-return-cached-value](duplicate-read-return-cached-value.md) | bug | fixed-pending-live-proof | in-run-stall, engine, broker |
-| [factory-okf-discipline](factory-okf-discipline.md) | idea | partially-fixed | factory, docs, okf, constitution, self-hosting |
+| [factory-okf-discipline](factory-okf-discipline.md) | idea | fixed-pending-live-proof | factory, docs, okf, constitution, self-hosting |
 | [improvement-envelope-dollar-accounting](improvement-envelope-dollar-accounting.md) | bug | fixed-pending-live-proof | listener, budget, improvement-loop, cost |
 | [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | open | engine, memory, governance, consolidation |
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | open | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
 | [ride-along-items](ride-along-items.md) | future-work | partially-fixed | ride-along, future-work, roadmap |
 | [roadmap-non-goals](roadmap-non-goals.md) | idea | open | roadmap, non-goals, deferred |
-| [tier-band-semantics](tier-band-semantics.md) | idea | partially-fixed | brain, model-catalog, tiers, docs, adr-needed |
+| [tier-band-semantics](tier-band-semantics.md) | idea | fixed-pending-live-proof | brain, model-catalog, tiers, docs, adr-needed |
 | [vision-needs-wiring](vision-needs-wiring.md) | bug | fixed-pending-live-proof | brain, model-catalog, vision, critique-ui, judge |

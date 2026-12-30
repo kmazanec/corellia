@@ -1,8 +1,9 @@
 /**
  * `push_branch` and `open_pr` — the PR-opening boundary tools (ADR-025).
  *
- * Both tools run IN THE ENGINE PROCESS, not in any spawned child. The
- * GITHUB_TOKEN is read from the engine's `process.env` at execute time and
+ * Both tools run IN THE ENGINE PROCESS, not in any spawned child. The GitHub
+ * token comes from a {@link GitTokenSource} at execute time — the job's own
+ * repo-scoped credential (ADR-053), or the operator's `GITHUB_TOKEN` — and is
  * passed to git via GIT_ASKPASS (never placed in argv). The transcript and
  * the event log never contain a credential (ADR-012).
  *
@@ -15,6 +16,12 @@
  *   not write it to any log. The helper is written to a secure tmpfile, chmod
  *   0700, referenced via GIT_ASKPASS, then deleted after push — it is never
  *   left on disk. On failure the cleanup still runs (try/finally).
+ *
+ * A job's credential also decides where the push goes: to its repo on GitHub
+ * over HTTPS, whatever the checkout's remote says, with the checkout's hooks
+ * and credential helpers off. Hooks run as children that could ask the askpass
+ * helper for the token, and a helper could answer in the token's place or
+ * store it.
  *
  * Process-clean gate (AC-20): `push_branch` runs `scanDiffForProcessLanguage`
  *   over `git diff HEAD origin/<branch>` (or the full diff when the remote
@@ -36,7 +43,9 @@ import { randomBytes } from 'node:crypto';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
+import { operatorGitToken, type GitTokenSource } from './git-token.js';
 import { scanDiffForProcessLanguage, ALWAYS_DANGEROUS_PATTERNS } from './process-clean.js';
+import { scrubEnv } from './scrub-env.js';
 
 // ---------------------------------------------------------------------------
 // Fetch transport injection — isolates the GitHub REST path so tests never
@@ -66,8 +75,10 @@ export const realFetchTransport: FetchTransport = (url, init) => fetch(url, init
 
 /**
  * Write a tiny GIT_ASKPASS helper to a secure tmpfile, set it executable, and
- * return its path. The helper echoes the supplied token on stdout when git
- * queries credentials. Caller MUST delete the file after use (try/finally).
+ * return its path. Git runs it once per prompt, with the prompt as its
+ * argument: the username is `x-access-token`, which GitHub expects beside an
+ * installation token and accepts beside any other, and the password is the
+ * token. Caller MUST delete the file after use (try/finally).
  *
  * The token never appears in argv or any git command string — only inside the
  * helper file's content, which is 0700 and tmpdir-scoped.
@@ -75,28 +86,52 @@ export const realFetchTransport: FetchTransport = (url, init) => fetch(url, init
 function writeAskpassHelper(token: string): string {
   const name = `corellia-askpass-${randomBytes(8).toString('hex')}.sh`;
   const path = join(tmpdir(), name);
-  // The helper is a POSIX shell script: print the token, exit 0.
-  // Newlines in the token would be catastrophic but GITHUB_TOKEN is an
-  // alphanumeric opaque string — safe to embed verbatim.
-  writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${token.replace(/'/g, "'\\''")}'  \n`, { mode: 0o700 });
+  // A GitHub token is an alphanumeric opaque string; quoting it keeps the
+  // script well formed if one ever is not.
+  const quoted = `'${token.replace(/'/g, "'\\''")}'`;
+  writeFileSync(
+    path,
+    `#!/bin/sh\ncase "$1" in\n  Username*) printf '%s\\n' x-access-token ;;\n  *) printf '%s\\n' ${quoted} ;;\nesac\n`,
+    { mode: 0o700 },
+  );
   chmodSync(path, 0o700);
   return path;
 }
 
 /**
- * Get the URL for a named remote (default `origin`), used for the process-clean
- * diff label and the `branch-pushed` event. Returns null if the remote is not
- * configured.
+ * Get the URL for a named remote (default `origin`), used for the tool's output
+ * and the `branch-pushed` event. A checkout cloned with a token in its URL would
+ * put that token in both, so any user part of an HTTP(S) URL is dropped. Returns
+ * null if the remote is not configured.
  */
 function getRemoteUrl(repoRoot: string, remote = 'origin'): string | null {
   try {
     return execFileSync('git', ['-C', repoRoot, 'remote', 'get-url', remote], {
       stdio: 'pipe',
       encoding: 'utf-8',
-    }).trim();
+    }).trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
   } catch {
     return null;
   }
+}
+
+/** Where a push goes, and the git settings it runs under. */
+interface PushTarget {
+  /** A remote name or a URL, as `git push` takes it. */
+  to: string;
+  /** The target as it is reported and recorded; carries no credential. */
+  url: string;
+  gitArgs: string[];
+}
+
+/** The push target for a token: its own repo when it has one, else the checkout's remote. */
+function pushTargetFor(source: GitTokenSource, repoRoot: string, remote: string): PushTarget | null {
+  if (source.repo !== null) {
+    const url = `https://github.com/${source.repo}.git`;
+    return { to: url, url, gitArgs: ['-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper='] };
+  }
+  const url = getRemoteUrl(repoRoot, remote);
+  return url === null ? null : { to: remote, url, gitArgs: [] };
 }
 
 /**
@@ -164,31 +199,29 @@ function getDiffForCleanCheck(repoRoot: string, branch: string, remote = 'origin
 function pushWithToken(
   repoRoot: string,
   branch: string,
-  remote: string,
+  target: PushTarget,
   token: string,
 ): Promise<void> {
   const helperPath = writeAskpassHelper(token);
   return new Promise((resolve, reject) => {
     try {
+      // The askpass helper is the sole credential path: the child's environment
+      // holds none of the factory's secrets, the operator's token included.
       const env: NodeJS.ProcessEnv = {
-        ...process.env,
+        ...scrubEnv(),
         GIT_ASKPASS: helperPath,
         GIT_TERMINAL_PROMPT: '0',        // Prevent interactive prompts.
         GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', // No interactive SSH either.
       };
-      // Remove GITHUB_TOKEN from the child env — the askpass helper is the
-      // sole credential path; letting it leak into the child is redundant
-      // and widens the surface.
-      delete env['GITHUB_TOKEN'];
-      delete env['GH_TOKEN'];
 
       const child = execFile(
         'git',
-        ['-C', repoRoot, 'push', remote, `${branch}:${branch}`],
+        [...target.gitArgs, '-C', repoRoot, 'push', target.to, `${branch}:${branch}`],
         { env },
         (err) => {
           try { unlinkSync(helperPath); } catch { /* already gone */ }
-          if (err) reject(new Error(`git push failed: ${err.message}`));
+          // Git's own stderr rides on the message; nothing in it may carry the token out.
+          if (err) reject(new Error(`git push failed: ${err.message.replaceAll(token, '***')}`));
           else resolve();
         },
       );
@@ -246,12 +279,15 @@ export interface PushBranchDeps {
    * GitHub repo.
    */
   remote?: string;
+  /** Where the token comes from; defaults to the operator's `GITHUB_TOKEN`. */
+  gitToken?: GitTokenSource;
 }
 
 /**
  * Factory that returns the `push_branch` ToolImpl for a specific tree. The
  * tool:
- *   1. Reads `GITHUB_TOKEN` from `process.env` at execute time.
+ *   1. Asks its {@link GitTokenSource} for the token at execute time, and
+ *      pushes nothing when there is none.
  *   2. Runs the process-clean gate over the diff.
  *   3. Pushes via `GIT_ASKPASS` — token never in argv.
  *   4. Appends a `branch-pushed` event.
@@ -260,12 +296,13 @@ export interface PushBranchDeps {
 export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
   const { worktreeRoot, branch, treeId, store, repoSlug, factoryRepoSlug } = deps;
   const remote = deps.remote ?? 'origin';
+  const gitToken = deps.gitToken ?? operatorGitToken();
 
   return {
     def: {
       name: 'push_branch',
       description:
-        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GITHUB_TOKEN is read from the engine environment at execute time; it never appears in the transcript. A fast-forward repeat is allowed.',
+        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed.',
       parameters: {
         type: 'object',
         properties: {},
@@ -274,19 +311,15 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
     },
 
     async execute(goal: Goal, _args: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
-      // 1. Read the token from the engine's environment at execute time.
-      const token = process.env['GITHUB_TOKEN'] ?? '';
-      if (!token) {
-        return {
-          ok: false,
-          output: 'push_branch: GITHUB_TOKEN is not set in the engine environment. Set it before running live pushes.',
-        };
-      }
+      // 1. Refuse before touching the worktree when there is no token to push with.
+      const credential = await gitToken.token();
+      if (!credential.ok) return { ok: false, output: `push_branch: ${credential.reason}` };
 
-      // 2. Resolve the push remote's URL (default 'origin'; the harness may bind
-      //    a different remote, e.g. a `github` mirror when origin is GitLab).
-      const remoteUrl = getRemoteUrl(worktreeRoot, remote);
-      if (!remoteUrl) {
+      // 2. Resolve where the push goes: the job's own repo, or the checkout's
+      //    remote (default 'origin'; the harness may bind a different one, e.g. a
+      //    `github` mirror when origin is GitLab).
+      const target = pushTargetFor(gitToken, worktreeRoot, remote);
+      if (target === null) {
         return {
           ok: false,
           output: `push_branch: no "${remote}" remote is configured for this worktree's repo.`,
@@ -342,7 +375,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
 
       // 4. Push via GIT_ASKPASS — token never in argv.
       try {
-        await pushWithToken(worktreeRoot, branch, remote, token);
+        await pushWithToken(worktreeRoot, branch, target, credential.token);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: ${msg}` };
@@ -355,12 +388,12 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         goalId: goal.id,
         treeId,
         branch,
-        remote: remoteUrl,
+        remote: target.url,
       });
 
       return {
         ok: true,
-        output: `push_branch: pushed ${branch} to ${remoteUrl}`,
+        output: `push_branch: pushed ${branch} to ${target.url}`,
       };
     },
   };
@@ -384,6 +417,8 @@ export interface OpenPrDeps {
   store: EventStore;
   /** Injectable fetch transport; defaults to `realFetchTransport` in production. */
   fetchTransport?: FetchTransport;
+  /** Where the token comes from; defaults to the operator's `GITHUB_TOKEN`. */
+  gitToken?: GitTokenSource;
 }
 
 /**
@@ -408,7 +443,7 @@ export function extractRepoSlug(url: string): string | null {
  * Factory that returns the `open_pr` ToolImpl for a specific tree. The tool:
  *   1. Checks the event log for a prior `pr-opened` for this treeId —
  *      idempotence: refuses with the existing URL on a repeat call.
- *   2. Reads `GITHUB_TOKEN` from `process.env` at execute time.
+ *   2. Asks its {@link GitTokenSource} for the token at execute time.
  *   3. Calls the GitHub REST API (POST /repos/{owner}/{repo}/pulls) via the
  *      injectable fetch transport.
  *   4. Returns the PR URL and appends a `pr-opened` event.
@@ -416,7 +451,7 @@ export function extractRepoSlug(url: string): string | null {
  * No merge/approve/close capability — structural (ADR-025, R13).
  */
 export function openPrTool(deps: OpenPrDeps): ToolImpl {
-  const { branch, treeId, repoSlug, store, fetchTransport = realFetchTransport } = deps;
+  const { branch, treeId, repoSlug, store, fetchTransport = realFetchTransport, gitToken = operatorGitToken() } = deps;
 
   return {
     def: {
@@ -456,14 +491,9 @@ export function openPrTool(deps: OpenPrDeps): ToolImpl {
         };
       }
 
-      // 2. Read the token from the engine's environment at execute time.
-      const token = process.env['GITHUB_TOKEN'] ?? '';
-      if (!token) {
-        return {
-          ok: false,
-          output: 'open_pr: GITHUB_TOKEN is not set in the engine environment.',
-        };
-      }
+      // 2. Ask for the token at execute time.
+      const credential = await gitToken.token();
+      if (!credential.ok) return { ok: false, output: `open_pr: ${credential.reason}` };
 
       // 3. Validate args.
       const title = typeof args['title'] === 'string' ? args['title'].trim() : '';
@@ -484,7 +514,7 @@ export function openPrTool(deps: OpenPrDeps): ToolImpl {
           method: 'POST',
           headers: {
             Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${credential.token}`,
             'X-GitHub-Api-Version': '2022-11-28',
             'Content-Type': 'application/json',
           },
