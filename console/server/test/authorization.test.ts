@@ -28,7 +28,7 @@ describe.skipIf(!DB_URL)('authorization', () => {
 
   beforeEach(async () => {
     console_ = await openConsole('authz', { recheckMs: 50 });
-    const { github, link, job } = console_;
+    const { github, link, job, ready } = console_;
     acme = github.org('acme');
     globex = github.org('globex');
     acmeInstall = github.install(acme, ['widgets', 'secret', 'misc']);
@@ -45,6 +45,7 @@ describe.skipIf(!DB_URL)('authorization', () => {
     await job('secret-job', 'acme/secret', String(acme.id), { withEvents: true });
     await job('ledger-job', 'globex/ledger', String(globex.id), { withEvents: true });
     await job('operator-job', 'acme/widgets', null);
+    await ready('acme/widgets');
   });
   afterEach(async () => {
     await console_.close();
@@ -182,7 +183,9 @@ describe.skipIf(!DB_URL)('authorization', () => {
     expect(cursor).toBe(jobs[0]!.lastSeq);
     expect(cursor).toBeLessThan(model.cursor);
     expect(await ada.json('/api/workers')).toMatchObject({ workers: [{ id: 'w1', repos: ['acme/widgets'], currentJobId: null }] });
-    expect(await ada.json('/api/repos')).toEqual({ repos: [{ repo: 'acme/widgets', workers: 1, alive: 1, busy: 0, permission: 'write' }] });
+    expect(await ada.json('/api/repos')).toEqual({
+      repos: [{ repo: 'acme/widgets', workers: 1, alive: 1, busy: 0, permission: 'write', registration: { status: 'ready', defaultBranch: 'main', ceilingUsd: null } }],
+    });
     expect(await ada.json('/api/health')).toEqual({ ok: true, queue: true });
     await link.deregister('w1');
   });

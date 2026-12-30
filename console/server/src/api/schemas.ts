@@ -65,6 +65,10 @@ export const WorkerView = z
 
 export const RepoPermission = z.enum(['read', 'write', 'admin']).openapi('RepoPermission');
 
+export const RepoStatus = z
+  .enum(['pending', 'ready', 'error', 'disabled', 'revoked'])
+  .openapi('RepoStatus', { description: 'Only a `ready` repo takes commissions' });
+
 export const RepoView = z
   .object({
     repo: z.string(),
@@ -74,6 +78,10 @@ export const RepoView = z
     permission: RepoPermission.optional().openapi({
       description: "The signed-in user's own GitHub permission; commissioning needs write. Absent for the operator token",
     }),
+    registration: z
+      .object({ status: RepoStatus, defaultBranch: z.string(), ceilingUsd: z.number().nullable() })
+      .optional()
+      .openapi({ description: 'How the repo stands in the registry. Absent when it was never enabled and a worker is only pinned to it' }),
   })
   .openapi('Repo');
 
@@ -94,7 +102,7 @@ export const CommissionRequest = z
       .optional()
       .openapi({ description: 'Defaults to a slug of the title plus a short suffix. Only the operator token may choose one' }),
     title: z.string().trim().min(3).max(200),
-    repo: z.string().min(1).openapi({ description: 'A repo some worker serves (see GET /repos)' }),
+    repo: z.string().min(1).openapi({ description: "An enabled repo, or for the operator's own jobs one a worker is pinned to (see GET /repos)" }),
     description: z.string().trim().min(1).openapi({ description: 'What should exist when done: behaviour, not implementation' }),
     constraints: z.array(z.string().trim().min(1)).default([]),
     scope: z.array(z.string().trim().min(1)).default([]).openapi({ description: 'Path prefixes the job owns; empty means the whole repo' }),
@@ -171,6 +179,7 @@ export const Org = z
     login: z.string(),
     accountType: z.enum(['Organization', 'User']),
     status: z.enum(['active', 'suspended', 'uninstalled']).openapi({ description: "The App installation's standing on GitHub" }),
+    houseKeyAllowed: z.boolean().optional().openapi({ description: "Whether its jobs may run on the operator's model key. Shown to factory admins" }),
   })
   .openapi('Org');
 

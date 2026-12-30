@@ -23,6 +23,8 @@ export interface GitHubApp extends GitHubAppKey {
 export interface NewGitHubApp extends GitHubApp {
   name: string;
   ownerLogin: string;
+  /** The GitHub account id of whoever owns the App, when GitHub named one. */
+  ownerId: string | null;
 }
 
 /** How long "there is no App" is believed before the database is asked again. */
@@ -91,6 +93,7 @@ export class AppRegistry {
         slug: app.slug,
         name: app.name,
         ownerLogin: app.ownerLogin,
+        ownerId: app.ownerId,
         clientId: app.clientId,
         clientSecretSealed: this.#box.seal(app.clientSecret, 'github-app:client-secret'),
         webhookSecretSealed: app.webhookSecret === null ? null : this.#box.seal(app.webhookSecret, 'github-app:webhook-secret'),

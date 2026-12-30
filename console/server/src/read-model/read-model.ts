@@ -1,6 +1,7 @@
 /**
  * The live read-model: the event log folded into a {@link JobIndex}, joined
- * with the job queue's rows, kept current by pulling past a cursor.
+ * with the job queue's rows and the repo registry, kept current by pulling past
+ * a cursor.
  *
  * Two kinds of subscriber:
  * - {@link ReadModel.subscribe}: every indexed event, with its job.
@@ -14,6 +15,7 @@
 
 import type { EventSource, StoredEvent } from '../events/event-source.js';
 import type { JobQueue, JobRecord, WorkerRecord } from '../factory.js';
+import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { JobIndex } from './job-index.js';
 import { jobView, type JobView } from './job-view.js';
 
@@ -30,18 +32,21 @@ export class ReadModel {
   readonly index = new JobIndex();
   readonly #source: EventSource;
   readonly #queue: JobQueue | undefined;
+  readonly #registry: Pick<RepoRegistry, 'list'> | undefined;
   readonly #subscribers = new Set<Subscriber>();
   readonly #jobSubscribers = new Set<JobSubscriber>();
   #records = new Map<string, JobRecord>();
   #workers: WorkerRecord[] = [];
+  #repos: RegisteredRepo[] = [];
   #cursor = 0;
   #syncing: Promise<void> | null = null;
   #again = false;
   #timer: NodeJS.Timeout | null = null;
 
-  constructor(source: EventSource, queue?: JobQueue) {
+  constructor(source: EventSource, queue?: JobQueue, registry?: Pick<RepoRegistry, 'list'>) {
     this.#source = source;
     this.#queue = queue;
+    this.#registry = registry;
   }
 
   /** The highest `seq` indexed so far. */
@@ -63,6 +68,11 @@ export class ReadModel {
 
   workers(): WorkerRecord[] {
     return this.#workers;
+  }
+
+  /** Every repo in the registry, whatever its status. */
+  repos(): RegisteredRepo[] {
+    return this.#repos;
   }
 
   /**
@@ -135,6 +145,7 @@ export class ReadModel {
       this.#records = next;
       this.#workers = workers;
     }
+    if (this.#registry) this.#repos = await this.#registry.list();
     for (const jobId of changed) this.#emit(this.#jobSubscribers, jobId);
   }
 

@@ -14,16 +14,21 @@ import type { AccessDirectory, OrgMembership, RepoGrant, UserAccess } from '../i
 import { repoKey } from '../identity/repo-slug.js';
 import { SessionEnded, type Session, type Sessions } from '../identity/sessions.js';
 import type { JobView } from '../read-model/job-view.js';
+import type { RegisteredRepo } from '../settings/repo-registry.js';
 
 export interface View {
   /** The factory's operator: sees every job and every org. */
   readonly factoryAdmin: boolean;
   /** The caller's GitHub orgs that installed the App. Empty for the machine. */
   readonly orgs: readonly OrgMembership[];
+  /** Every repo the caller can reach on GitHub that an active installation covers. Empty for the machine. */
+  readonly grants: readonly RepoGrant[];
   /** The caller's own GitHub permission on `repo`, when an active installation covers it. */
   grantOn(repo: string): RepoGrant | null;
   /** Whether the caller may see anything about `repo`. */
   seesRepo(repo: string): boolean;
+  /** Whether the caller may see how `repo` is registered, including that it is. */
+  seesRegistration(repo: Pick<RegisteredRepo, 'slug' | 'orgId'>): boolean;
   /** Whether the caller may see anything about `job`, including that it exists. */
   seesJob(job: JobView): boolean;
   /** Equal for two views that show the same repos. */
@@ -43,8 +48,10 @@ export interface Caller {
 const EVERYTHING: View = {
   factoryAdmin: true,
   orgs: [],
+  grants: [],
   grantOn: () => null,
   seesRepo: () => true,
+  seesRegistration: () => true,
   seesJob: () => true,
   signature: '*',
 };
@@ -96,8 +103,10 @@ function viewOf(access: UserAccess, factoryAdmin: boolean): View {
   return {
     factoryAdmin,
     orgs: access.orgs,
+    grants: [...access.repos.values()],
     grantOn,
     seesRepo: (repo) => factoryAdmin || grantOn(repo) !== null,
+    seesRegistration: ({ slug, orgId }) => factoryAdmin || grantOn(slug)?.orgId === orgId,
     seesJob: (job) => factoryAdmin || ownsJob(job, grantOn),
     signature: factoryAdmin ? '*' : [...access.repos.values()].map((r) => `${r.orgId}:${repoKey(r.repo)}`).sort().join('\n'),
   };

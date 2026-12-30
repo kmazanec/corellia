@@ -21,6 +21,8 @@ export interface Org {
   accountType: AccountType;
   status: OrgStatus;
   installationId: number;
+  /** Whether a factory admin lets its jobs run on the operator's model key. */
+  houseKeyAllowed: boolean;
 }
 
 export class Installations {
@@ -47,6 +49,7 @@ export class Installations {
         accountType: corelliaOrgs.accountType,
         status: corelliaOrgs.status,
         installationId: corelliaOrgs.installationId,
+        houseKeyAllowed: corelliaOrgs.houseKeyAllowed,
       })
       .from(corelliaOrgs)
       .orderBy(corelliaOrgs.login);

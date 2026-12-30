@@ -93,7 +93,7 @@ describe.skipIf(!DB_URL)('setting up the deployment', () => {
       callback_urls: [`${ORIGIN}/api/auth/callback`],
       setup_url: `${ORIGIN}/api/github/setup`,
       hook_attributes: { url: `${ORIGIN}/api/github/webhook`, active: true },
-      default_events: ['organization'],
+      default_events: ['organization', 'repository'],
       default_permissions: { contents: 'write', pull_requests: 'write', metadata: 'read', checks: 'read', members: 'read' },
     });
     expect((await begin(console_.browser(), auth, { organization: '../../evil' })).status).toBe(400);

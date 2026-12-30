@@ -31,7 +31,8 @@ export function orgsRoutes(identity: Identity | undefined) {
     const view = await viewFor(c);
     if (!view.factoryAdmin || identity === undefined) return c.json({ orgs: view.orgs.map(orgOnly) }, 200);
     await identity.installations.sync(LISTING_FRESH_MS).catch(() => refuse(503, 'GitHub could not list the installations; try again shortly'));
-    return c.json({ orgs: wire(z.array(Org), (await identity.installations.list()).map(orgOnly)) }, 200);
+    const orgs = (await identity.installations.list()).map((org) => ({ ...orgOnly(org), houseKeyAllowed: org.houseKeyAllowed }));
+    return c.json({ orgs: wire(z.array(Org), orgs) }, 200);
   });
 }
 
