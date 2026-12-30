@@ -43,6 +43,8 @@ export type ReviewItem =
       kind: 'comment';
       /** GitHub's id of the comment or review to answer. */
       githubId: number;
+      /** GitHub's id of the comment that began the thread, for one that is itself a reply: GitHub takes replies to that one only. */
+      threadOf?: number;
       /** On a line of the diff, as the body of a review, or in the conversation. */
       on: 'line' | 'review' | 'conversation';
       /** The login of the reviewer, who has write access to the repo. */
@@ -84,6 +86,8 @@ export interface RevisePrSpec {
   /** What the pull request was commissioned to do. */
   commissioned: { title: string; spec: unknown };
   items: ReviewItem[];
-  /** What the first delivery was held to, and the revision still is unless a reviewer's item overrules it. */
+  /** What the last job to change the pull request was held to, and the revision still is unless a reviewer's item overrules it. */
   criteria: AcceptanceCriterion[];
+  /** The ids of those that job did not meet. Where one of them fails, that is the revision's to put right. */
+  unmet?: string[];
 }

@@ -24,6 +24,7 @@ export const REVISE_PR_SPEC_SCHEMA = {
     commissioned: { type: 'object', properties: { title: string, spec: {} }, required: ['title', 'spec'] },
     items: { type: 'array', items: { type: 'object', properties: { id: string, kind: string, text: string }, required: ['id', 'kind', 'text'] } },
     criteria: { type: 'array', items: { type: 'object' } },
+    unmet: { type: 'array', items: string },
   },
   required: ['pullRequest', 'headSha', 'commissioned', 'items', 'criteria'],
 };
@@ -31,7 +32,7 @@ export const REVISE_PR_SPEC_SCHEMA = {
 /** What is wrong with the spec of a `revise-pr` root, or null. */
 export const revisePrInput: InputValidator = (spec) => {
   if (!isRecord(spec)) return 'a revise-pr spec must be a structured object';
-  const { pullRequest, headSha, commissioned, items, criteria } = spec;
+  const { pullRequest, headSha, commissioned, items, criteria, unmet = [] } = spec;
   if (!isPullRequest(pullRequest)) return 'pullRequest must give openedBy, url, number, branch, and base, and the url must end in the number';
   if (typeof headSha !== 'string' || !/^[0-9a-f]{40,64}$/.test(headSha)) return 'headSha must be a full commit id';
   if (!isRecord(commissioned) || typeof commissioned['title'] !== 'string') return 'commissioned must give the title and spec the pull request was opened for';
@@ -41,6 +42,7 @@ export const revisePrInput: InputValidator = (spec) => {
   if (!Array.isArray(criteria)) return 'criteria must be a list, empty when the first delivery had none';
   const badCriterion = criteria.findIndex((criterion) => !isWellFormedCriterion(criterion));
   if (badCriterion !== -1) return `criterion ${badCriterion} does not name an id, a claim, and a check that can be run`;
+  if (!Array.isArray(unmet) || !unmet.every((id) => typeof id === 'string')) return 'unmet must list ids of criteria';
   const repeated = repeatedId(items as ReviewItem[]) ?? repeatedId(criteria as AcceptanceCriterion[]);
   return repeated === null ? null : `the id "${repeated}" is used twice`;
 };
@@ -132,6 +134,7 @@ function isReviewItem(value: unknown): value is ReviewItem {
   return (
     kind === 'comment' &&
     Number.isSafeInteger(value['githubId']) &&
+    (value['threadOf'] === undefined || Number.isSafeInteger(value['threadOf'])) &&
     typeof value['by'] === 'string' &&
     ['line', 'review', 'conversation'].includes(value['on'] as string)
   );
