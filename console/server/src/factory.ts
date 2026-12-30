@@ -84,6 +84,7 @@ export {
   conclude,
   criteriaOf,
   decide,
+  lastDirection,
   nextRound,
   parsePullRequestUrl,
   projectPullRequests,
