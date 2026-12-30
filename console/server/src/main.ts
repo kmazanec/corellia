@@ -10,6 +10,11 @@
  *   GITHUB_APP_*            a host-provisioned GitHub App (ID, SLUG, CLIENT_ID,
  *                           CLIENT_SECRET, PRIVATE_KEY, WEBHOOK_SECRET); without
  *                           them the App is created from the console
+ *   CORELLIA_AUTO_REFRESH_REPOS  repos (owner/name, comma-separated) whose merges
+ *                           may refresh the factory's knowledge without a person
+ *                           (ADR-055); none by default
+ *   CORELLIA_ISSUE_LABEL    the GitHub label that proposes an issue to the factory
+ *                           (default corellia)
  *   DATABASE_URL            the shared Postgres: event log, job queue, fleet; or
  *   CONSOLE_EVENTS_JSONL    read a local JSONL log instead (read-only; development)
  *   CONSOLE_PORT            listen port (default 8090)
@@ -36,7 +41,10 @@ import { openIdentity, type Identity } from './identity/identity.js';
 import { originResolver } from './identity/public-origin.js';
 import { PgNotifier } from './jobs/notifier.js';
 import { PgJobQueue } from './jobs/pg-job-queue.js';
+import { policyFromEnv } from './proposals/policy.js';
 import { ReadModel } from './read-model/read-model.js';
+import { openProposals } from './signals/open-proposals.js';
+import { keepProposalsCurrent } from './signals/schedule.js';
 
 /** How often org standings are re-read from GitHub, for hosts its webhooks cannot reach. */
 const INSTALLATION_SYNC_MS = 10 * 60_000;
@@ -55,14 +63,16 @@ const pollMs = Number(process.env['CONSOLE_POLL_MS'] ?? 500);
 const webDist = resolve(process.env['CONSOLE_WEB_DIST'] ?? resolve(here, '../../web/dist'));
 
 const { source, queue, pool } = await connect();
-const identity = pool ? await identityOrExit(pool) : undefined;
+const identity = pool ? await orExit(() => openIdentity({ pool, env: process.env, originOf: originResolver(process.env['CORELLIA_PUBLIC_URL']) })) : undefined;
+const standing = pool ? await orExit(() => openProposals({ pool, identity, policy: policyFromEnv(process.env), issueLabel: process.env['CORELLIA_ISSUE_LABEL'] })) : undefined;
 const model = new ReadModel(source, queue);
 await model.start(pollMs);
 const notifier = pool ? new PgNotifier(pool, () => void model.sync().catch(() => {})) : undefined;
 await notifier?.start();
 if (identity) keepInstallationsCurrent(identity);
+const stopStanding = standing ? keepProposalsCurrent(standing) : undefined;
 
-const server = new Hono().route('/', createApp({ model, token, identity, ...(queue ? { queue } : {}) }));
+const server = new Hono().route('/', createApp({ model, token, identity, proposals: standing?.proposals, signals: standing?.github, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 if (existsSync(webDist)) {
   server.use('/*', serveStatic({ root: webDist }));
@@ -77,6 +87,7 @@ serve({ fetch: server.fetch, port }, (info) => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     void (async () => {
+      await stopStanding?.();
       await notifier?.close();
       await model.stop();
       await pool?.end();
@@ -85,11 +96,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
-async function identityOrExit(pool: pg.Pool): Promise<Identity | undefined> {
+/** What `open` opens; a configuration it refuses ends the process with the reason. */
+async function orExit<T>(open: () => T | Promise<T>): Promise<T> {
   try {
-    return await openIdentity({ pool, env: process.env, originOf: originResolver(process.env['CORELLIA_PUBLIC_URL']) });
+    return await open();
   } catch (err) {
-    console.error(`[console] cannot start: ${err instanceof Error ? err.message : 'identity setup failed'}`);
+    console.error(`[console] cannot start: ${err instanceof Error ? err.message : 'setup failed'}`);
     process.exit(1);
   }
 }

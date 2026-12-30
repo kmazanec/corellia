@@ -440,8 +440,13 @@ interrupted, present the token again and press **Sign in as factory admin**.
 optionally `GITHUB_APP_WEBHOOK_SECRET`. Give the App these addresses under your
 origin: callback `/api/auth/callback`, setup `/api/github/setup`, webhook
 `/api/github/webhook`. Permissions: Contents and Pull requests read/write; Checks,
-Metadata, and organization Members read. Subscribe to the Organization event, and
-leave user token expiry on.
+Issues, Metadata, and organization Members read. Subscribe to the Organization,
+Push, Check suite, and Issues events, and leave user token expiry on.
+
+**An App created before these were asked for** keeps what it had. Add the Issues
+permission and the Push, Check suite, and Issues events in the App's settings on
+GitHub. Each account that installed it is then asked to approve the permission.
+Until it does, its labelled issues are not seen; everything else works.
 
 ### Grant access to repos
 
@@ -458,3 +463,29 @@ still works.
 
 Jobs commissioned with the operator token on a repo no installation covers
 belong to no org, and only factory admins see them.
+
+### Work the factory proposes
+
+The control plane watches enabled repos and files **proposals**: findings of
+finished jobs, failing checks on the default branch, open issues labelled
+`corellia`, and refreshes of the factory's repo knowledge after merges
+([ADR-055](adrs/ADR-055-listener-channels-and-triage.md)). GitHub's webhooks make
+this prompt; without them each repo is looked at every ten minutes. A proposal
+starts nothing until someone who can push to the repo accepts it:
+
+```bash
+curl -H "Authorization: Bearer $FRONT_DOOR_TOKEN" "$CORELLIA_PUBLIC_URL/api/proposals?state=open"
+curl -H "Authorization: Bearer $FRONT_DOOR_TOKEN" -H 'content-type: application/json' \
+  -d '{"revision": 1}' "$CORELLIA_PUBLIC_URL/api/proposals/<id>/accept"
+```
+
+Send back the `revision` you read. `edits` may change the title, description,
+constraints, scope, intent, budget, and spend ceiling. Rejecting takes a `reason`,
+and the same evidence does not return for 30 days.
+
+Two settings on the control plane, both optional:
+
+- `CORELLIA_ISSUE_LABEL` names another label.
+- `CORELLIA_AUTO_REFRESH_REPOS=owner/name,…` lets those repos' merges refresh the
+  factory's knowledge without a person. This spends model budget: at most one job
+  per repo per hour, with a ceiling of one dollar for each kind of knowledge.

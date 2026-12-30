@@ -1,0 +1,120 @@
+/** What repos on the fake GitHub hold: a default branch and its commits, checks on them, and issues. */
+
+import { createHash } from 'node:crypto';
+
+export interface FakeFile {
+  filename: string;
+  status: 'added' | 'modified' | 'removed' | 'renamed';
+  previous_filename?: string;
+}
+interface Commit {
+  sha: string;
+  files: FakeFile[];
+  checks: { name: string; status: string; conclusion: string | null }[];
+}
+interface Issue {
+  number: number;
+  title: string;
+  body: string | null;
+  state: 'open' | 'closed';
+  labels: { name: string }[];
+  pull_request?: object;
+  /** Set when the issue was moved: GitHub answers with the new repo's copy. */
+  movedTo?: string;
+}
+
+export interface RepoAnswer {
+  repo: string;
+  /** The App permission the call needs. */
+  needs: 'metadata' | 'contents' | 'checks' | 'issues';
+  body: unknown;
+  status: number;
+}
+
+class Repo {
+  defaultBranch = 'main';
+  readonly commits: Commit[] = [];
+  /** Where the default branch was moved back to, when it is not at the newest commit. */
+  movedBackTo: string | null = null;
+  readonly issues = new Map<number, Issue>();
+}
+
+export class FakeRepos {
+  readonly #repos = new Map<string, Repo>();
+
+  /** The repo `slug`, created empty when it is new. */
+  repo(slug: string): Repo {
+    const existing = this.#repos.get(slug);
+    if (existing) return existing;
+    const repo = new Repo();
+    this.#repos.set(slug, repo);
+    return repo;
+  }
+
+  /** Land one commit on the default branch that edits `files`. Returns its sha. */
+  merge(slug: string, ...files: (string | FakeFile)[]): string {
+    const { commits } = this.repo(slug);
+    const sha = createHash('sha1').update(`${slug}:${commits.length}`).digest('hex');
+    commits.push({ sha, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
+    return sha;
+  }
+
+  /** Report checks on the head commit: a conclusion for each name, or null while it still runs. */
+  check(slug: string, results: Record<string, 'success' | 'failure' | 'timed_out' | 'skipped' | null>): void {
+    this.repo(slug).commits.at(-1)!.checks = Object.entries(results).map(([name, conclusion]) => ({
+      name,
+      conclusion,
+      status: conclusion === null ? 'in_progress' : 'completed',
+    }));
+  }
+
+  openIssue(slug: string, number: number, title: string, body: string | null, ...labels: string[]): Issue {
+    const issue: Issue = { number, title, body, state: 'open', labels: labels.map((name) => ({ name })) };
+    this.repo(slug).issues.set(number, issue);
+    return issue;
+  }
+
+  /** What GitHub answers to a repo call, or null when there is no such repo. */
+  answer(url: URL): RepoAnswer | null {
+    const parsed = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname);
+    const slug = parsed?.[1] ?? '';
+    const repo = this.#repos.get(slug);
+    if (!repo) return null;
+    const path = parsed?.[2] ?? '';
+    const found = (needs: RepoAnswer['needs'], body: unknown): RepoAnswer =>
+      body === undefined ? { repo: slug, needs, body: { message: 'Not Found' }, status: 404 } : { repo: slug, needs, body, status: 200 };
+
+    if (path === '') return found('metadata', { full_name: slug, default_branch: repo.defaultBranch });
+    if (path === `/commits/${encodeURIComponent(`heads/${repo.defaultBranch}`)}`) return found('contents', repo.commits.find((c) => c.sha === repo.movedBackTo) ?? repo.commits.at(-1));
+    const checks = /^\/commits\/([0-9a-f]+)\/check-runs$/.exec(path);
+    if (checks) {
+      const runs = repo.commits.find((c) => c.sha === checks[1])?.checks;
+      return found('checks', runs && { total_count: runs.length, check_runs: runs });
+    }
+    const compared = /^\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(path);
+    if (compared) return found('contents', this.#compare(repo, compared[1]!, compared[2]!));
+    if (path === '/issues') return found('issues', this.#list(slug, repo, url.searchParams));
+    const one = /^\/issues\/(\d+)$/.exec(path);
+    const issue = one && repo.issues.get(Number(one[1]));
+    return found('issues', issue ? describeIssue(slug, issue) : undefined);
+  }
+
+  #compare({ commits }: Repo, base: string, head: string) {
+    const [from, to] = [base, head].map((sha) => commits.findIndex((c) => c.sha === sha));
+    if (from === -1 || to === -1) return undefined;
+    if (to! <= from!) return { status: to === from ? 'identical' : 'behind', files: [] };
+    return { status: 'ahead', files: commits.slice(from! + 1, to! + 1).flatMap((c) => c.files).slice(0, 300) };
+  }
+
+  #list(slug: string, { issues }: Repo, query: URLSearchParams) {
+    const label = query.get('labels')!.toLowerCase();
+    return [...issues.values()]
+      .filter((i) => i.movedTo === undefined && i.state === query.get('state') && i.labels.some((l) => l.name.toLowerCase() === label))
+      .slice(0, Number(query.get('per_page')))
+      .map((i) => describeIssue(slug, i));
+  }
+}
+
+function describeIssue(slug: string, { movedTo, ...issue }: Issue) {
+  return { ...issue, repository_url: `https://api.github.com/repos/${movedTo ?? slug}` };
+}

@@ -6,7 +6,9 @@
  * control plane queries with types instead of SQL strings. DDL stays with the
  * factory (ADR-050), and a round-trip test keeps the mirror honest.
  *
- * - `corellia_events`: read only. The log belongs to the workers (ADR-003).
+ * - `corellia_events`: the workers' log (ADR-003). The control plane reads it and
+ *   appends only what it decides itself: proposals, their outcomes, and merges it
+ *   observed (ADR-055).
  * - `corellia_jobs`: the control plane inserts jobs and records answers and
  *   cancels; workers claim, park, and finish them (ADR-051). `envelope_usd` is
  *   the workers' own bookkeeping and is left out.

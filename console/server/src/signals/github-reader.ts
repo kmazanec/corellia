@@ -1,0 +1,148 @@
+/**
+ * What GitHub says is true of a repo, asked as the App with read-only tokens
+ * (ADR-055). Every signal the factory acts on comes from here; a webhook only
+ * says when to look.
+ *
+ * Null answers mean "not ours to read": the installation does not cover the
+ * repo, or has not granted the permission. Outages throw.
+ */
+
+import { GitHubApiError, githubRequest, RepoTokens, type ChangedPath } from '../factory.js';
+import type { AppRegistry } from '../identity/app-registry.js';
+import { readPages } from '../identity/github-access.js';
+import { repoKey } from '../identity/repo-slug.js';
+import type { ReadyRepo } from '../proposals/ready-repos.js';
+
+/** What a commit or comparison changed; `too-many` when GitHub's answer stops short of all of it. */
+export type Changes = ChangedPath[] | 'too-many';
+
+export interface BranchHead {
+  sha: string;
+  /** What the head commit itself changed. */
+  changes: Changes;
+}
+
+export interface OpenIssue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+}
+
+export type CiState = { state: 'failing'; checks: string[] } | { state: 'passing' } | { state: 'undecided' };
+
+/** GitHub lists at most this many files for a commit or comparison. */
+const MAX_LISTED_FILES = 300;
+const ISSUES_PER_READ = 100;
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const SHA = /^[0-9a-f]{40,64}$/;
+
+interface RawFile {
+  filename: string;
+  previous_filename?: string;
+  status: string;
+}
+interface RawIssue {
+  number: number;
+  title: string;
+  body: string | null;
+  state: string;
+  labels: (string | { name?: string })[];
+  repository_url: string;
+  pull_request?: unknown;
+}
+
+export class GitHubReader {
+  readonly #fetch: typeof fetch;
+  readonly #code: RepoTokens;
+  /** Apart from {@link #code}, so an installation that has not granted issues still has its merges and CI read. */
+  readonly #issues: RepoTokens;
+
+  constructor({ apps, fetchImpl, now }: { apps: AppRegistry; fetchImpl: typeof fetch; now: () => number }) {
+    this.#fetch = fetchImpl;
+    const appKey = async () => {
+      const app = await apps.current();
+      if (app === null) throw new Error('no GitHub App is configured');
+      return app;
+    };
+    this.#code = new RepoTokens({ appKey, fetchImpl, now, permissions: { contents: 'read', checks: 'read', metadata: 'read' } });
+    this.#issues = new RepoTokens({ appKey, fetchImpl, now, permissions: { issues: 'read', metadata: 'read' } });
+  }
+
+  /** The newest commit on the default branch. */
+  async defaultHead(repo: ReadyRepo): Promise<BranchHead | null> {
+    const about = await this.#read<{ full_name: string; default_branch: string }>(this.#code, repo, '', 'read repo');
+    // GitHub follows renames: an answer about another name is not about this repo.
+    if (about === null || repoKey(about.full_name) !== repoKey(repo.repo)) return null;
+    const ref = encodeURIComponent(`heads/${about.default_branch}`);
+    const head = await this.#read<{ sha: string; files?: RawFile[] }>(this.#code, repo, `/commits/${ref}`, 'read default branch');
+    return head === null || !SHA.test(head.sha) ? null : { sha: head.sha, changes: changesOf(head.files) };
+  }
+
+  /**
+   * What `head` has that `base` does not: `nothing` when it is the same commit or
+   * an ancestor, null when GitHub no longer knows `base`.
+   */
+  async changesBetween(repo: ReadyRepo, base: string, head: string): Promise<Changes | 'nothing' | null> {
+    const compared = await this.#read<{ status: string; files?: RawFile[] }>(this.#code, repo, `/compare/${base}...${head}`, 'compare commits');
+    if (compared === null) return null;
+    return compared.status === 'behind' || compared.status === 'identical' ? 'nothing' : changesOf(compared.files);
+  }
+
+  /** The checks on one commit, taken together. One failure decides it; passing needs all of them finished. */
+  async ciState(repo: ReadyRepo, sha: string): Promise<CiState> {
+    const token = await this.#code.tokenFor(repo.installationId, repo.repo);
+    if (token === null) return { state: 'undecided' };
+    const runs = await readPages<{ name: string; status: string; conclusion: string | null }>(
+      `/repos/${repo.repo}/commits/${sha}/check-runs`,
+      'check_runs',
+      token.token,
+      this.#fetch,
+    );
+    const checks = runs.filter((r) => FAILED.has(r.conclusion ?? '')).map((r) => r.name);
+    if (checks.length > 0) return { state: 'failing', checks };
+    return runs.length > 0 && runs.every((r) => r.status === 'completed') ? { state: 'passing' } : { state: 'undecided' };
+  }
+
+  /** The open issues carrying `label`, and whether that is all of them. */
+  async labelledIssues(repo: ReadyRepo, label: string): Promise<{ issues: OpenIssue[]; complete: boolean } | null> {
+    const query = new URLSearchParams({ labels: label, state: 'open', sort: 'updated', per_page: String(ISSUES_PER_READ) });
+    const raw = await this.#read<RawIssue[]>(this.#issues, repo, `/issues?${query}`, 'list issues');
+    if (raw === null) return null;
+    return { issues: raw.map((r) => openIssue(r, repo)).filter((i) => i !== null), complete: raw.length < ISSUES_PER_READ };
+  }
+
+  /** One issue: `gone` when it is closed, deleted, moved to another repo, or a pull request. */
+  async issue(repo: ReadyRepo, number: number): Promise<OpenIssue | 'gone' | null> {
+    if ((await this.#issues.tokenFor(repo.installationId, repo.repo)) === null) return null;
+    const raw = await this.#read<RawIssue>(this.#issues, repo, `/issues/${number}`, 'read issue');
+    const found = raw === null ? null : openIssue(raw, repo);
+    return found?.number === number ? found : 'gone';
+  }
+
+  async #read<T>(tokens: RepoTokens, repo: ReadyRepo, path: string, operation: string): Promise<T | null> {
+    const token = await tokens.tokenFor(repo.installationId, repo.repo);
+    if (token === null) return null;
+    try {
+      return await githubRequest<T>({ path: `/repos/${repo.repo}${path}`, token: token.token, operation }, this.#fetch);
+    } catch (err) {
+      if (err instanceof GitHubApiError && (err.status === 404 || err.status === 410)) return null;
+      throw err;
+    }
+  }
+}
+
+function changesOf(files: RawFile[] = []): Changes {
+  if (files.length >= MAX_LISTED_FILES) return 'too-many';
+  return files.flatMap(({ filename, previous_filename, status }) => {
+    const moved = status === 'added' || status === 'removed' || status === 'renamed';
+    return [filename, ...(previous_filename === undefined ? [] : [previous_filename])].map((path) => ({ path, moved }));
+  });
+}
+
+function openIssue(raw: RawIssue, { repo }: ReadyRepo): OpenIssue | null {
+  if (raw.state !== 'open' || raw.pull_request !== undefined) return null;
+  if (!raw.repository_url.toLowerCase().endsWith(`/repos/${repoKey(repo)}`)) return null;
+  const labels = raw.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? '')));
+  return { number: raw.number, title: raw.title, body: raw.body ?? '', labels };
+}

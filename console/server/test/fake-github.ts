@@ -2,13 +2,15 @@
  * GitHub as the console sees it, held in memory: accounts, the App's
  * installations, who can reach which repo, and the OAuth and App endpoints over
  * them. It checks what GitHub checks (the client secret, PKCE, one-time codes and
- * refresh tokens, the App's JWT signature), so a flow that would fail there fails
- * here.
+ * refresh tokens, the App's JWT signature, an installation token's repo and
+ * permissions), so a flow that would fail there fails here. What a repo holds is
+ * in `fake-github-repos.ts`.
  */
 
 import { createHash, createHmac, createVerify, generateKeyPairSync, randomBytes } from 'node:crypto';
 
 import type { GitHubApp } from '../src/identity/app-registry.js';
+import { FakeRepos } from './fake-github-repos.js';
 
 export type Permission = 'pull' | 'triage' | 'push' | 'maintain' | 'admin';
 
@@ -23,7 +25,11 @@ interface Installation {
   account: Account;
   repos: Set<string>;
   suspended_at: string | null;
+  /** What its owner has let the App do. */
+  permissions: Record<string, 'read' | 'write'>;
 }
+
+const GRANTED = { contents: 'write', pull_requests: 'write', metadata: 'read', checks: 'read', issues: 'read', members: 'read' } as const;
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -52,6 +58,8 @@ export class FakeGitHub {
   onAnswer: ((path: string) => void | Promise<void>) | null = null;
   /** The App a manifest code converts to. */
   readonly manifestCodes = new Set<string>();
+  /** Branches, commits, checks, and issues. */
+  readonly repos = new FakeRepos();
 
   readonly #now: () => number;
   readonly #accounts = new Map<string, Account>();
@@ -61,6 +69,7 @@ export class FakeGitHub {
   readonly #codes = new Map<string, { userId: number; challenge: string; redirectUri: string }>();
   readonly #access = new Map<string, { userId: number; expiresAt: number }>();
   readonly #refresh = new Map<string, { userId: number; access: string }>();
+  readonly #installationTokens = new Map<string, { repos: string[]; permissions: string[]; expiresAt: number }>();
   #nextId = 1000;
 
   constructor(now: () => number) {
@@ -78,12 +87,22 @@ export class FakeGitHub {
   /** Install the App on `account` for `repos` (names, without the owner). */
   install(account: Account, repos: string[]): number {
     const id = this.#nextId++;
-    this.#installations.set(id, { id, account, repos: new Set(repos.map((r) => `${account.login}/${r}`)), suspended_at: null });
+    this.#installations.set(id, { id, account, repos: new Set(repos.map((r) => `${account.login}/${r}`)), suspended_at: null, permissions: { ...GRANTED } });
     return id;
   }
 
   uninstall(installationId: number): void {
     this.#installations.delete(installationId);
+  }
+
+  /** The installation's owner has not approved `permission`. */
+  withhold(installationId: number, permission: string): void {
+    delete this.#installations.get(installationId)!.permissions[permission];
+  }
+
+  /** Every token minted for an installation, for checking where none may appear. */
+  installationTokens(): string[] {
+    return [...this.#installationTokens.keys()];
   }
 
   suspend(installationId: number, suspended = true): void {
@@ -138,7 +157,7 @@ export class FakeGitHub {
     this.calls.push(url.pathname);
     if (this.down) throw new TypeError('fetch failed');
     const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
-    const answer = url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : this.#api(url, token);
+    const answer = url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : this.#api(url, token, init?.body);
     await this.onAnswer?.(url.pathname);
     return answer;
   };
@@ -175,11 +194,13 @@ export class FakeGitHub {
     return json({ access_token: access, refresh_token: refresh, expires_in: 28_800, token_type: 'bearer', scope: '' });
   }
 
-  #api(url: URL, token: string): Response {
+  #api(url: URL, token: string, body: unknown): Response {
     const path = url.pathname;
     const conversion = /^\/app-manifests\/([^/]+)\/conversions$/.exec(path);
     if (conversion) return this.#convert(decodeURIComponent(conversion[1]!));
-    if (path.startsWith('/app/') || path.endsWith('/installation')) return isAppJwt(token) ? this.#asApp(path) : json({ message: 'Bad credentials' }, 401);
+    if (path.startsWith('/app/') || path.endsWith('/installation')) return isAppJwt(token) ? this.#asApp(path, body) : json({ message: 'Bad credentials' }, 401);
+    const installed = this.#installationTokens.get(token);
+    if (installed) return this.#asInstallation(url, installed);
     const session = this.#access.get(token);
     if (!session || session.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
     return this.#asUser(path, url, [...this.#accounts.values()].find((a) => a.id === session.userId)!);
@@ -192,14 +213,36 @@ export class FakeGitHub {
     return json({ id: Number(appId), slug, name: slug, owner, client_id: clientId, client_secret: clientSecret, webhook_secret: webhookSecret, pem: privateKey }, 201);
   }
 
-  #asApp(path: string): Response {
+  #asApp(path: string, body: unknown): Response {
     if (path === '/app/installations') return json([...this.#installations.values()].map(describe));
+    const mint = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(path);
+    if (mint) return this.#mint(this.#installations.get(Number(mint[1])), JSON.parse(String(body)) as MintRequest);
     const one = /^\/app\/installations\/(\d+)$/.exec(path);
     const repo = /^\/repos\/([^/]+\/[^/]+)\/installation$/.exec(path)?.[1];
     const found = one
       ? this.#installations.get(Number(one[1]))
       : [...this.#installations.values()].find((i) => [...i.repos].some((r) => r.toLowerCase() === repo?.toLowerCase()));
     return found ? json(describe(found)) : json({ message: 'Not Found' }, 404);
+  }
+
+  #mint(installation: Installation | undefined, { repositories, permissions }: MintRequest): Response {
+    if (!installation) return json({ message: 'Not Found' }, 404);
+    if (installation.suspended_at) return json({ message: 'This installation has been suspended' }, 403);
+    const repos = repositories.map((name) => `${installation.account.login}/${name}`);
+    const granted = Object.entries(permissions).every(([name, level]) => level === 'read' ? name in installation.permissions : installation.permissions[name] === 'write');
+    if (!granted || !repos.every((r) => installation.repos.has(r))) return json({ message: 'The permissions or repositories requested are not granted to this installation.' }, 422);
+    const token = secret('ghs');
+    const expiresAt = this.#now() + 3_600_000;
+    this.#installationTokens.set(token, { repos, permissions: Object.keys(permissions), expiresAt });
+    return json({ token, expires_at: new Date(expiresAt).toISOString() }, 201);
+  }
+
+  #asInstallation(url: URL, token: { repos: string[]; permissions: string[]; expiresAt: number }): Response {
+    if (token.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
+    const answer = this.repos.answer(url);
+    if (answer === null || !token.repos.includes(answer.repo)) return json({ message: 'Not Found' }, 404);
+    if (!token.permissions.includes(answer.needs)) return json({ message: 'Resource not accessible by integration' }, 403);
+    return json(answer.body, answer.status);
   }
 
   #asUser(path: string, url: URL, user: Account): Response {
@@ -221,6 +264,11 @@ export class FakeGitHub {
     const role = membership && this.#orgRoles.get(`${user.id}:${decodeURIComponent(membership[1]!)}`);
     return role ? json({ role, state: 'active' }) : json({ message: 'Not Found' }, 404);
   }
+}
+
+interface MintRequest {
+  repositories: string[];
+  permissions: Record<string, 'read' | 'write'>;
 }
 
 const describe = ({ id, account, suspended_at }: Installation) => ({ id, account, target_type: account.type, suspended_at });

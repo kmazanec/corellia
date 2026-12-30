@@ -15,9 +15,11 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import type { RepoPermission } from '../db/schema.js';
+import type { ProposalRecord } from '../factory.js';
 import { VerificationUnavailable, type OrgMembership, type RepoGrant } from '../identity/access-directory.js';
 import { SessionEnded } from '../identity/sessions.js';
 import type { JobView } from '../read-model/job-view.js';
+import type { PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import { changesSomething, type ApiEnv } from './auth.js';
 import type { View } from './caller.js';
@@ -108,4 +110,24 @@ export async function requireSteerableJob(c: Context<ApiEnv>, model: ReadModel, 
 function visibleJob(view: View, model: ReadModel, jobId: string): JobView {
   const job = model.job(jobId);
   return job !== undefined && view.seesJob(job) ? job : refuse(404, `no job ${jobId}`);
+}
+
+/** A proposal belongs to an org as a job does, and one that belongs to none is the operator's. */
+export function seesProposal(view: View, { proposal: { repo, orgId } }: ProposalRecord): boolean {
+  if (view.factoryAdmin) return true;
+  return repo !== null && orgId !== undefined && view.grantOn(repo)?.orgId === orgId;
+}
+
+/** A proposal the caller may see. */
+export async function requireVisibleProposal(c: Context<ApiEnv>, proposals: PgProposalQueue, id: string): Promise<ProposalRecord> {
+  const view = await viewFor(c);
+  const record = await proposals.get(id);
+  return record !== null && seesProposal(view, record) ? record : refuse(404, `no proposal ${id}`);
+}
+
+/** A proposal the caller may see and, by writing to its repo, accept or reject. */
+export async function requireDecidableProposal(c: Context<ApiEnv>, proposals: PgProposalQueue, id: string): Promise<ProposalRecord> {
+  const record = await requireVisibleProposal(c, proposals, id);
+  if (record.proposal.repo !== null) await requireRepoPermission(c, record.proposal.repo, 'write');
+  return record;
 }

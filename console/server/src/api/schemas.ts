@@ -108,6 +108,68 @@ export const CommissionRequest = z
   })
   .openapi('CommissionRequest');
 
+export const ProposalState = z.enum(['open', 'approved', 'rejected']).openapi('ProposalState');
+
+/** The commission a proposal would run. `spec.evidence`, when present, quotes text from outside the factory. */
+export const ProposedCommission = z
+  .looseObject({
+    id: z.string().openapi({ description: 'The id the job will have' }),
+    title: z.string(),
+    rootType: z.string().optional().openapi({ description: 'Set for maintenance work; absent for an ordinary commission' }),
+    spec: z.record(z.string(), z.unknown()),
+    scope: z.array(z.string()),
+    budget: Budget,
+    spendCeilingUsd: z.number().optional(),
+  })
+  .openapi('ProposedCommission');
+
+export const ProposalView = z
+  .object({
+    id: z.string(),
+    source: z.enum(['finding', 'signal', 'backlog']),
+    title: z.string(),
+    rationale: z.string(),
+    repo: z.string().nullable(),
+    orgId: z.string().nullable(),
+    kind: z.enum(['product', 'improvement', 'maintenance']),
+    evidence: z.array(z.string()).openapi({ description: 'Pointers to what prompted it: job ids and URLs' }),
+    commission: ProposedCommission,
+    state: ProposalState,
+    revision: z.number().int().openapi({ description: 'Send it back with a decision; it changes when the proposal does' }),
+    heldBecause: z.string().nullable(),
+    filedAt: z.number().int(),
+    updatedAt: z.number().int(),
+    decision: z
+      .object({ by: z.string(), at: z.number().int(), reason: z.string().nullable(), jobId: z.string().nullable() })
+      .nullable(),
+  })
+  .openapi('Proposal');
+
+const Revision = z.number().int().positive().openapi({ description: 'The revision the decision was made on' });
+
+/** Unknown members are refused, so nobody believes they changed something they may not. */
+export const AcceptProposalRequest = z
+  .strictObject({
+    revision: Revision,
+    edits: z
+      .strictObject({
+        title: CommissionRequest.shape.title.optional(),
+        description: CommissionRequest.shape.description.optional(),
+        constraints: z.array(z.string().trim().min(1)).optional(),
+        scope: z.array(z.string().trim().min(1)).optional(),
+        intent: z.enum(['production', 'spike', 'characterization']).optional(),
+        budget: Budget.optional(),
+        spendCeilingUsd: CommissionRequest.shape.spendCeilingUsd,
+      })
+      .optional()
+      .openapi({ description: 'What to change before it runs; what is left out runs as proposed' }),
+  })
+  .openapi('AcceptProposalRequest');
+
+export const RejectProposalRequest = z
+  .strictObject({ revision: Revision, reason: z.string().trim().min(1).max(1000) })
+  .openapi('RejectProposalRequest');
+
 export const AnswerRequest = z.object({ answer: z.string().trim().min(1).max(4000) }).openapi('AnswerRequest');
 
 export interface GoalTreeNodeShape {
@@ -177,6 +239,7 @@ export const Org = z
 export const OrgMembership = Org.extend({ role: z.enum(['member', 'admin']) }).openapi('OrgMembership');
 
 export const JobId = z.string().min(1).openapi({ param: { name: 'jobId', in: 'path' } });
+export const ProposalId = z.string().min(1).openapi({ param: { name: 'proposalId', in: 'path' } });
 export const GoalId = z.string().min(1).openapi({ param: { name: 'goalId', in: 'path' } });
 
 export const ErrorBody = z.object({ error: z.string() }).openapi('Error');

@@ -12,6 +12,8 @@ import { corelliaJobs, corelliaWorkers } from '../db/schema.js';
 import type { CommissionInput, EnqueueOptions, JobCommandResult, JobQueue, JobRecord, JobState, WorkerRecord } from '../factory.js';
 
 type Db = NodePgDatabase;
+/** What a statement needs, so it can join a transaction somebody else opened. */
+export type JobsTx = Pick<Db, 'insert' | 'execute'>;
 
 export class PgJobQueue implements JobQueue {
   readonly #db: Db;
@@ -23,28 +25,7 @@ export class PgJobQueue implements JobQueue {
   }
 
   async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
-    const now = this.#now();
-    return this.#db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(corelliaJobs)
-        .values({
-          id: input.id,
-          repo,
-          title: input.title,
-          input,
-          state: 'queued',
-          createdAt: now,
-          updatedAt: now,
-          kind: opts.kind ?? 'product',
-          orgId: opts.orgId ?? null,
-          commissionedBy: opts.commissionedBy ?? null,
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (!row) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
-      await notify(tx, row.id);
-      return { ok: true, job: row };
-    });
+    return this.#db.transaction((tx) => enqueueJob(tx, input, repo, opts, this.#now()));
   }
 
   answer(jobId: string, answer: string): Promise<JobCommandResult> {
@@ -86,6 +67,29 @@ export class PgJobQueue implements JobQueue {
         : { ok: false, error: 'not-found', message: `no job ${jobId}` };
     });
   }
+}
+
+/** Queue a job as part of `tx`, so it exists if and only if the rest of the transaction does. */
+export async function enqueueJob(tx: JobsTx, input: CommissionInput, repo: string, opts: EnqueueOptions, now: number): Promise<JobCommandResult> {
+  const [row] = await tx
+    .insert(corelliaJobs)
+    .values({
+      id: input.id,
+      repo,
+      title: input.title,
+      input,
+      state: 'queued',
+      createdAt: now,
+      updatedAt: now,
+      kind: opts.kind ?? 'product',
+      orgId: opts.orgId ?? null,
+      commissionedBy: opts.commissionedBy ?? null,
+    })
+    .onConflictDoNothing()
+    .returning();
+  if (!row) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
+  await notify(tx, row.id);
+  return { ok: true, job: row };
 }
 
 function notify(tx: Pick<Db, 'execute'>, jobId: string): Promise<unknown> {

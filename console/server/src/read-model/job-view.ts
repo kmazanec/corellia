@@ -66,7 +66,7 @@ export function jobView(summary: JobSummary | undefined, record: JobRecord | und
   return {
     jobId: summary?.jobId ?? record!.id,
     title: summary?.title ?? record!.title,
-    goalType: summary?.goalType ?? 'deliver-intent',
+    goalType: summary?.goalType ?? record!.input.rootType ?? 'deliver-intent',
     status: record?.state ?? summary!.state,
     startedAt: summary?.startedAt ?? record!.createdAt,
     lastEventAt: Math.max(summary?.lastEventAt ?? 0, record?.updatedAt ?? 0),
