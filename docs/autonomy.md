@@ -53,7 +53,8 @@ These are cheaper than new features, and the documents already claim they work.
 3. **[Let escalations reach a person](issues/escalations-deny-themselves.md).**
    Autonomy means asking when it matters. Today the factory fails instead.
 4. **[Plan with fresh repo knowledge in deployment](issues/knowledge-gate-off-in-deployment.md).**
-   The coverage gate runs only from the example scripts.
+   Built (ADR-065): workers read a repo before they plan and share what they learn.
+   A measured comparison with and without it remains.
 5. **[Produce lessons, and find them again](issues/lessons-never-produced.md).**
    Memory has a store, a promotion loop, decay, and layers, but no input.
 6. **[Turn the structure flywheel](issues/structure-flywheel-barely-turns.md).**
