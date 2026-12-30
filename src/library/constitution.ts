@@ -4,7 +4,10 @@
  */
 
 import type { GoalTypeDef } from '../contract/goal-type.js';
+import type { Tier } from '../contract/goal.js';
 import { loadFamilySkill } from './skills.js';
+
+const TIERS_ASCENDING: readonly Tier[] = ['low', 'mid', 'high'];
 
 const CORE_TYPES: ReadonlyMap<string, GoalTypeDef['kind']> = new Map([
   ['deliver-intent', 'make'],
@@ -151,6 +154,17 @@ export function lintLibrary(defs: GoalTypeDef[], opts: LintOptions = {}): string
     if (def.tier.ladder.length > 0 && def.tier.ladder[0] !== def.tier.default) {
       violations.push(
         `Type "${def.name}" tier ladder does not start at default tier "${def.tier.default}" (starts at "${def.tier.ladder[0]}")`,
+      );
+    }
+
+    // Every rung is a higher band than the one before (ADR-061). A repeated band
+    // resolves to the same model, so climbing to it is a retry, not an escalation.
+    const outOfOrder = def.tier.ladder.find(
+      (band, i, ladder) => i > 0 && TIERS_ASCENDING.indexOf(band) <= TIERS_ASCENDING.indexOf(ladder[i - 1]!),
+    );
+    if (outOfOrder !== undefined) {
+      violations.push(
+        `Type "${def.name}" tier ladder [${def.tier.ladder.join(', ')}] does not climb: every rung must be a higher band than the one before`,
       );
     }
 

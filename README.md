@@ -106,8 +106,8 @@ database.
 
 ## First live run
 
-Runs a real `deliver-intent` goal ("Ship a word-count CLI") against
-OpenRouter's Anthropic models.  The factory splits the goal, implements the
+Runs a real `deliver-intent` goal ("Ship a word-count CLI") through OpenRouter.
+The factory splits the goal, implements the
 artifact, judges it, and optionally repairs it — all via live LLM calls.
 
 **Setup**
@@ -133,14 +133,13 @@ Artifacts land in `out/live/`; the full event log at `out/live/events.jsonl`.
 The script also runs a smoke test of the produced CLI and prints a brain-call
 summary (decide / produce / judge / repair counts).
 
-**Expected cost** — a small tree like this typically issues ~10–20 LLM calls
-(a few decides, one or two produces, one or two judge calls at haiku/sonnet
-class).  At current OpenRouter haiku pricing that is well under $0.01.
+A small tree like this typically issues 10–20 model calls. `corellia logs --cost`
+prints what a run spent.
 
-**Defaults chosen from `GET https://openrouter.ai/api/v1/models`** (checked
-2026-06-10): `anthropic/claude-haiku-latest` (haiku tier),
-`anthropic/claude-sonnet-latest` (sonnet tier), `anthropic/claude-opus-4-5`
-(opus tier).  Re-check that endpoint if you want newer versions.
+**Which models run** — a goal-type asks for a band (`low`, `mid`, or `high`), and
+the catalog in `src/brains/model-catalog.ts` serves each call with the cheapest
+model in that band that meets the call's needs (ADR-044, ADR-061). Pin a band
+with `CORELLIA_MODEL_LOW`, `_MID`, or `_HIGH`; see `.env.example`.
 
 ---
 
@@ -157,9 +156,9 @@ const brain = new LlmBrain({
   baseUrl: 'https://api.openai.com/v1',
   apiKey: process.env.OPENAI_API_KEY ?? '',
   modelByTier: {
-    haiku:  'gpt-4o-mini',
-    sonnet: 'gpt-4o',
-    opus:   'gpt-4o',
+    low:  'gpt-4o-mini',
+    mid:  'gpt-4o',
+    high: 'gpt-4o',
   },
 });
 
@@ -174,9 +173,9 @@ const brain = new LlmBrain({
   baseUrl: 'http://localhost:11434/v1',
   apiKey: 'ollama',          // many local servers accept any value
   modelByTier: {
-    haiku:  'llama3.2',
-    sonnet: 'llama3.2',
-    opus:   'llama3.1:70b',
+    low:  'llama3.2',
+    mid:  'llama3.2',
+    high: 'llama3.1:70b',
   },
 });
 ```
@@ -186,6 +185,34 @@ Inject a `fetchImpl` to stub the network in tests:
 ```ts
 const brain = new LlmBrain({ ..., fetchImpl: myStubFetch });
 ```
+
+---
+
+## Commissioning from the backlog
+
+The factory works from its own issues. Hand it one by name:
+
+```bash
+npm run corellia -- commission <slug>                       # to a running daemon
+npm run corellia -- commission <slug> --scope src/listener  # name what it may touch
+npm run corellia -- commission <slug> --queue               # to the job queue, for a worker
+npm run corellia -- commission <slug> --print               # show the commission, send nothing
+```
+
+`<slug>` is a file in `docs/issues/`. Its acceptance hint becomes the
+commission's criteria. The issue must say what is wrong, how to tell it is fixed,
+and which paths the work may touch (`scope: [src/listener]` in its frontmatter,
+or `--scope`); one that does not is refused with everything it lacks. The daemon
+takes the same request as `POST /intents` with
+`{"issue": "<slug>", "scope": ["src/listener"]}`.
+
+The command reads `FRONT_DOOR_TOKEN` and `CORELLIA_FRONT_DOOR_URL` (default
+`http://127.0.0.1:8080`), or `DATABASE_URL` with `--queue`.
+
+Delivery closes the loop in the same pull request: the issue is deleted, or
+marked `partially-fixed` when some of the work blocked, and a record in
+`docs/iterations/` states what the run did and spent, with a line in
+`docs/log.md`.
 
 ---
 

@@ -107,6 +107,7 @@ async function runSandboxedRoot(
       worktree: assembly.worktree,
       store: params.store,
       now: params.now,
+      pushBranch: assembly.pushBranch,
     });
     params.setActiveAssembly(undefined);
   }

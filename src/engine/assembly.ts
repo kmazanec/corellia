@@ -197,6 +197,8 @@ export interface SandboxAssembly {
   broker: ToolBroker;
   /** The full worktree descriptor for collect/preserve at tree end. */
   worktree: TreeWorktree;
+  /** Push the tree's branch through the same gated tool its goals use. Absent without a PR boundary. */
+  pushBranch?: (goal: Goal) => Promise<{ ok: boolean; output: string }>;
   /**
    * Manufacture the CheckContext an executing deterministic check reads, with a
    * script runner that logs `script-ran` against the EXECUTING goal's id — not
@@ -338,6 +340,7 @@ export async function openSandboxAssembly(
         }),
       ]
     : [];
+  const pushTool = prTools.find((tool) => tool.def.name === 'push_branch');
 
   // ── Backlog tools (ADR-034) ────────────────────────────────────────
   // file_issue and update_issue are always registered — they write within the
@@ -402,7 +405,12 @@ export async function openSandboxAssembly(
     };
   };
 
-  return { broker, worktree, checkContextFor };
+  return {
+    broker,
+    worktree,
+    checkContextFor,
+    ...(pushTool !== undefined ? { pushBranch: (goal: Goal) => pushTool.execute(goal, {}) } : {}),
+  };
 }
 
 // ───────────────────────────────────────────────────────────────────────────

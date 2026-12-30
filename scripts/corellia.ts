@@ -10,6 +10,7 @@
  *   npm run logs -- [path] [--follow] [--tree] [--cost] [--goal <s>] [--type <e>]
  *
  * COMMANDS
+ *   commission commission an issue from docs/issues/ through the front door or the job queue.
  *   logs       view the event log — replay a finished run, or --follow a live one.
  *   label      attach an exogenous outcome to a tree's golden candidates.
  *   calibrate  replay a judge's golden set and print its agreement score.
@@ -19,12 +20,17 @@
  *   conform    replay a run's log and assert its runtime conduct invariants.
  */
 
+import pg from 'pg';
+
 import { parseLogsArgs, runLogs, type LogsConsole } from '../src/eventlog/logs-cli.js';
 import { parseLabelArgs, runLabel } from '../src/eventlog/label-cli.js';
 import { parseConformArgs, runConform } from '../src/eventlog/conform-cli.js';
 import { parseCalibrateArgs, runCalibrate } from '../src/eval/golden/calibrate-cli.js';
 import { parseTrustArgs, runTrust, runPatternsList } from '../src/eventlog/patterns-cli.js';
 import { buildStore, buildPatternStore } from '../src/daemon/config.js';
+import { parseCommissionArgs, runCommission } from '../src/daemon/commission-cli.js';
+import { deriveRepoSlug } from '../src/daemon/live-engine.js';
+import { enqueueJob } from '../src/substrate/pg-enqueue.js';
 import { loadDotEnv } from '../src/env.js';
 
 const io: LogsConsole = {
@@ -34,7 +40,7 @@ const io: LogsConsole = {
 
 const [command, ...rest] = process.argv.slice(2);
 
-const COMMANDS = 'logs, label, calibrate, patterns, trust, distrust, conform';
+const COMMANDS = 'commission, logs, label, calibrate, patterns, trust, distrust, conform';
 
 /**
  * Open the event store and the pattern store on the daemon's substrate (Pg when
@@ -59,8 +65,26 @@ async function withStores(
   }
 }
 
+/** Run `commission` with a pool on DATABASE_URL when there is one, so `--queue` can use it. */
+async function commission(): Promise<number> {
+  loadDotEnv();
+  const url = process.env['DATABASE_URL'];
+  const pool = url ? new pg.Pool({ connectionString: url }) : undefined;
+  try {
+    const { code } = await runCommission(parseCommissionArgs(rest), io, process.env, {
+      repoSlug: deriveRepoSlug,
+      ...(pool ? { enqueue: (input, repo) => enqueueJob(pool, input, repo) } : {}),
+    });
+    return code;
+  } finally {
+    await pool?.end();
+  }
+}
+
 async function main(): Promise<number> {
   switch (command) {
+    case 'commission':
+      return commission();
     case 'logs': {
       const args = parseLogsArgs(rest);
       const { code, stop } = await runLogs(args, io, process.env);

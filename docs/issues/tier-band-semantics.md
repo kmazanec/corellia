@@ -4,7 +4,7 @@ title: Reconcile tier semantics — low/mid/high capability bands vs GOAL-TYPES'
 description: The code resolves tiers as capability bands over an 11-model OpenRouter catalog while GOAL-TYPES.md still specifies literal haiku/sonnet/opus; one of them should be declared authoritative in an ADR.
 tags: [brain, model-catalog, tiers, docs, adr-needed]
 timestamp: 2026-07-07
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: idea
 severity: low
 ---
@@ -42,3 +42,5 @@ model-name tiers remain in the library docs.
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): ADR-044 keeps `Tier` as an abstract capability band resolved by `src/brains/model-catalog.ts`. Remaining: an explicit decision that bands are authoritative over model names, and GOAL-TYPES.md still speaks in haiku/sonnet/opus.
+
+**2026-12-30 — fixed-pending-live-proof.** ADR-061 makes demand bands the only tier vocabulary. GOAL-TYPES.md states every type's exact grants, ladder, and leaf rule in bands, and `npm run lint` compares each row with the registered types (`src/library/goal-type-doc.ts`), naming the row or cell to write. Seven types disagreed on tier, leaf rule, or being listed at all; ADR-061 says which side was right. Grants were summaries and are now exact. A ladder must now climb. No model name is used as a tier in the library docs, the README, or the PRD. Nothing here needs a live run except `improve-factory`'s shorter ladder.

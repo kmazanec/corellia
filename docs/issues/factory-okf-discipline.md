@@ -4,7 +4,7 @@ title: "Make OKF doc discipline a property the factory enforces, not just follow
 description: The factory should keep docs/ OKF-conformant and route durable findings to the right home (issue vs iteration vs ADR vs log) as a native rule, so the doc model self-maintains.
 tags: [factory, docs, okf, constitution, self-hosting]
 timestamp: 2026-06-25
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: idea
 severity: low
 ---
@@ -54,3 +54,5 @@ and the routing rule for findings is written somewhere checkable, not only in pr
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): conformance is enforced — `scripts/lint-docs.ts` (in `npm run lint`) hard-fails on a missing `type`, missing issue fields, and backlog drift (lifecycle vocabulary, `## Resolution` presence, catalog section/kind/status agreement; `src/library/issue-backlog.ts`). Remaining: the finding-routing rule (ADR vs issue vs iteration vs log) is still prose only, and reserved `index.md`/`log.md` structure beyond the issues catalog is unchecked.
+
+**2026-12-30 — fixed-pending-live-proof.** The routing rule is data (`src/library/doc-routing.ts`): each kind of finding has a type, a place, and the sections that make it that kind, and `npm run lint` fails on a document that contradicts itself. Every `index.md` must list what sits beside it and nothing that is gone (`src/library/doc-catalogs.ts`), and `log.md` must run newest first under date headings (`src/library/doc-log.ts`); an entry that points at no record is a warning. ADR-035's 2026-12-30 amendment holds the decision. Remaining: the lint passing on docs a live delivery wrote.

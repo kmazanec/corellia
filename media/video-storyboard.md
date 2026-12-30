@@ -48,7 +48,7 @@ is just this one move, everywhere. Brief insets flash as the VO mentions them:
 a "harness" card (context · memory · tools · evals · tier) snaps onto a node
 like a casing; three small gate icons (`split` / `type` / `integration`)
 appear at the three moments of the operation; a tier ladder
-(haiku → sonnet → opus) with a tiny human silhouette at the very top, dimmed.
+(low → mid → high) with a tiny human silhouette at the very top, dimmed.
 
 **VO:**
 > The design is called Corellia. Here's the whole machine in one breath.
@@ -444,7 +444,7 @@ VO phrase. The cursor blinks twice. Cut to black.
    tools · evals · tier (Scenes 2, 7, 11).
 4. **Three-evals gate icons** — split / goal-type / integration, placed at the
    operation's three moments (Scene 2).
-5. **Tier ladder** — haiku → sonnet → opus → (dimmed) human silhouette
+5. **Tier ladder** — low → mid → high → (dimmed) human silhouette
    (Scenes 2, 11 ladder-jump variant).
 6. **Well-foundedness annotations** — shrinking bracket, attempts countdown
    `3→2→1`, downward-only verify arrow, padlocked `factory code` box

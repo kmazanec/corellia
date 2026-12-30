@@ -158,6 +158,14 @@ describe('lintLibrary violations', () => {
     expect(violations.some((v) => v.includes('does not start at default tier'))).toBe(true);
   });
 
+  it.each([['a repeated band', ['high', 'high']], ['a step down', ['mid', 'high', 'low']]] as [string, GoalTypeDef['tier']['ladder']][])(
+    'reports a ladder with %s: every rung climbs',
+    (_name, ladder) => {
+      const violations = lintLibrary([{ ...baseLeaf, name: 'no-climb', tier: { default: ladder[0]!, ladder } }]);
+      expect(violations).toContainEqual(expect.stringContaining(`tier ladder [${ladder.join(', ')}] does not climb`));
+    },
+  );
+
   it('reports duplicate type names', () => {
     const defs: GoalTypeDef[] = [
       { ...baseLeaf, name: 'dup' },

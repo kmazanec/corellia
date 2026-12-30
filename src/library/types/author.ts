@@ -67,8 +67,8 @@ export function authorTypes(): GoalTypeDef[] {
     /**
      * `design-arch` — turn a PRD slice and knowledge artifacts into a design
      * and ADR set. The terraced scan is the default policy: k candidate
-     * architectures at a cheap tier compete, critique-doc ranks, the winner
-     * is deepened at full tier. Losing candidates become the ADR's
+     * architectures compete, one per lens and all at this type's band,
+     * critique-doc ranks, and the best goes on. Losing candidates become the ADR's
      * "alternatives considered" — the proof artifact falls out of the scan.
      *
      * scan: k=3 by default per DESIGN.md's terraced-scan description for novel

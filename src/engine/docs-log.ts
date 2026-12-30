@@ -1,35 +1,30 @@
 /**
- * `docs/log.md` — the OKF change log, newest date first. Entries are one line
- * each under a `## YYYY-MM-DD` heading; a missing heading is created at the top
- * of the log body.
+ * `docs/log.md` — the OKF change log: dated sections, newest first, under a
+ * short introduction. New entries go at the top of their date's section; a date
+ * without a section gets one in its place among the others.
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Insert `line` directly under the `## <date>` heading of docs/log.md. No-op when the log is absent. */
-export function appendLogEntry(root: string, date: string, line: string): void {
+const DATE_HEADING = /^## (\d{4}-\d{2}-\d{2})\b/;
+
+/** Insert `entry` under the `## <date>` heading of docs/log.md. No-op when the log is absent. */
+export function appendLogEntry(root: string, date: string, entry: string): void {
   const logPath = join(root, 'docs', 'log.md');
   if (!existsSync(logPath)) return;
+  const lines = readFileSync(logPath, 'utf-8').split('\n');
 
-  let content = readFileSync(logPath, 'utf-8');
-  const dateHeading = `## ${date}`;
-
-  if (content.includes(dateHeading)) {
-    const headingIdx = content.indexOf(dateHeading);
-    const afterHeading = content.slice(headingIdx + dateHeading.length);
-    const nextNewline = afterHeading.indexOf('\n');
-    let insertIdx = headingIdx + dateHeading.length + (nextNewline === -1 ? afterHeading.length : nextNewline + 1);
-    if (content.startsWith('\n', insertIdx)) insertIdx += 1;
-    content = content.slice(0, insertIdx) + line + '\n' + content.slice(insertIdx);
+  const sectionDate = (line: string): string | undefined => DATE_HEADING.exec(line)?.[1];
+  const own = lines.findIndex((line) => sectionDate(line) === date);
+  if (own !== -1) {
+    const afterHeading = lines[own + 1]?.trim() === '' ? own + 2 : own + 1;
+    lines.splice(afterHeading, 0, entry);
   } else {
-    const firstHeadingMatch = content.match(/^# .+\n\n/m);
-    const insertIdx = firstHeadingMatch
-      ? content.indexOf(firstHeadingMatch[0]) + firstHeadingMatch[0].length
-      : content.indexOf('\n\n') + 2;
-    const newSection = `\n${dateHeading}\n\n${line}\n`;
-    content = content.slice(0, insertIdx) + newSection + content.slice(insertIdx);
+    const older = lines.findIndex((line) => (sectionDate(line) ?? date) < date);
+    const section = [`## ${date}`, '', entry, ''];
+    if (older !== -1) lines.splice(older, 0, ...section);
+    else lines.splice(lines.length, 0, ...(lines.at(-1)?.trim() === '' ? [] : ['']), ...section);
   }
-
-  writeFileSync(logPath, content, 'utf-8');
+  writeFileSync(logPath, lines.join('\n'), 'utf-8');
 }

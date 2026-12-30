@@ -6,12 +6,13 @@
  * `docs/issues/index.md`, and — on resolution — a line in `docs/log.md`
  * together, so the backlog the docs lint checks is consistent by construction.
  * The factory reaches this through the brokered `update_issue` tool; delivery of
- * an issue-sourced commission reaches `resolveIssue` directly.
+ * an issue-sourced commission calls `recordFix` or `removeIssue` directly.
  */
 
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RESOLUTION_HEADING } from '../library/issue-backlog.js';
+import { isIssueSlug } from '../library/issue-provenance.js';
 import { appendLogEntry } from './docs-log.js';
 
 export const ISSUE_TRANSITIONS = ['partially-fixed', 'fixed-pending-live-proof', 'resolved'] as const;
@@ -28,7 +29,7 @@ export async function updateIssue(
   const status = typeof args['status'] === 'string' ? args['status'] : '';
   const resolution = typeof args['resolution'] === 'string' ? args['resolution'].trim() : '';
 
-  if (!/^[a-zA-Z0-9][-a-zA-Z0-9]*$/.test(slug)) {
+  if (!isIssueSlug(slug)) {
     return fail('"slug" must be a safe kebab-case identifier naming an existing issue');
   }
   if (!isTransition(status)) {
@@ -77,18 +78,22 @@ export function recordFix(
  * The terminal transition: the work became code (+ an iteration or ADR), so the
  * issue is deleted, its catalog row removed, and the resolution logged.
  */
-export function resolveIssue(root: string, slug: string, resolution: string, date: string): void {
-  const issuePath = join(root, 'docs', 'issues', `${slug}.md`);
-  if (existsSync(issuePath)) unlinkSync(issuePath);
-  removeCatalogRow(root, slug);
+function resolveIssue(root: string, slug: string, resolution: string, date: string): void {
+  removeIssue(root, slug);
   appendLogEntry(root, date, `- **Resolved issue \`${slug}\`** — ${resolution}`);
+}
+
+/** Delete an issue and its catalog row. The caller logs what became of the work. */
+export function removeIssue(root: string, slug: string): void {
+  unlinkSync(join(root, 'docs', 'issues', `${slug}.md`));
+  removeCatalogRow(root, slug);
 }
 
 // ---------------------------------------------------------------------------
 // Catalog rows
 // ---------------------------------------------------------------------------
 
-export function removeCatalogRow(root: string, slug: string): void {
+function removeCatalogRow(root: string, slug: string): void {
   editCatalog(root, (lines) => lines.filter((line) => !rowPattern(slug).test(line)));
 }
 

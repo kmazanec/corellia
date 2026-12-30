@@ -44,9 +44,11 @@ export function improveTypes(): GoalTypeDef[] {
      * factory's own repo.
      * May spawn. No product-repo write capability. No merge or approval grant.
      *
-     * Tier: high (bad harness output poisons every run beneath or after it).
-     * Terminates at a factory-maintainer-reviewed PR — the human gate is the
-     * proof of non-self-approval.
+     * Tier: high (bad harness output poisons every run beneath or after it),
+     * with nothing above it to climb to: doubt about whether a lesson is
+     * repo-specific goes to an investigate child or a memory write, not to a
+     * retry. Terminates at a factory-maintainer-reviewed PR — the human gate is
+     * the proof of non-self-approval.
      *
      * Deep harness content (routing logic, generality threshold, eval-set
      * authoring guidance) is iteration 6 work — the current harness section
@@ -57,12 +59,7 @@ export function improveTypes(): GoalTypeDef[] {
       kind: 'evolve',
       family: 'improve',
       leafOnly: false,
-      // Tier: high is the default (bad harness output poisons every run beneath
-      // it). The ladder allows escalation to a higher-capability model when the
-      // generality judgment is uncertain — "am I looking at a repo-specific
-      // lesson or a general harness gap?" is exactly the question where a richer
-      // context window and stronger reasoning pays. ADR-027.
-      tier: { default: 'high', ladder: ['high', 'high'] },
+      tier: { default: 'high', ladder: ['high'] },
       deterministic: [],
       judgeType: null,
       grants: ['event-log.read', 'repo.branch', 'repo.pr'],

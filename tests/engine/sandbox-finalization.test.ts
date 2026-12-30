@@ -1,18 +1,27 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Goal } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
+import { pushBranchTool } from '../../src/engine/pr-tools.js';
 import { finalizeSandboxedRun } from '../../src/engine/sandbox-finalization.js';
 import { openTreeWorktree, type TreeWorktree } from '../../src/engine/worktree.js';
+import { commissionFromIssue } from '../../src/listener/issue-commission.js';
+import { issueText } from '../listener/issue-fixture.js';
 import { makeGoal, MemoryEventStore, textArtifact } from './stubs.js';
 
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()!();
+  vi.unstubAllEnvs();
 });
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf-8' });
+}
 
 function makeTempRepo(): string {
   const root = mkdtempSync(join(tmpdir(), 'corellia-finalize-'));
@@ -223,34 +232,103 @@ describe('sandbox finalization', () => {
     expect(byPath.get('public-page.txt')).toBe(true);
     expect(byPath.get('src/tax/engine.ts')).toBe(false);
   });
+});
 
-  it('writes deliver-intent lifecycle files before collecting', async () => {
-    const { repo, worktree, store } = await openWorktree('deliver');
-    const now = () => new Date(2026, 5, 27, 12, 0, 0).getTime();
+describe('delivering an issue', () => {
+  /** A repo that keeps iteration records, commissioned from one of its own issues. */
+  async function commissionIssue(): Promise<{ repo: string; worktree: TreeWorktree; store: MemoryEventStore; goal: Goal }> {
+    const repo = makeTempRepo();
+    const files = {
+      'docs/issues/add-widget.md': issueText(),
+      'docs/iterations/index.md': '# Iterations\n\n| Dir | Iteration | Status |\n|---|---|---|\n',
+      'docs/log.md': '# Log\n',
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(repo, path, '..'), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    git(repo, 'add', '--all');
+    git(repo, 'commit', '-m', 'docs');
 
-    await finalizeSandboxedRun({
-      goal: makeGoal({
-        id: 'deliver',
-        type: 'deliver-intent',
-        title: 'Ship Split Round',
-      }),
-      report: report(),
-      worktree,
-      store,
-      now,
-    });
+    const commissioned = await commissionFromIssue(repo, { slug: 'add-widget' });
+    if (!commissioned.ok) throw new Error(commissioned.message);
+    const goal = makeGoal({ ...commissioned.input, type: 'deliver-intent' });
+    const store = new MemoryEventStore();
+    await store.append({ type: 'goal-received', at: 1, goalId: goal.id, goal });
+    const worktree: TreeWorktree = { ...(await openTreeWorktree(repo, goal.id, store)), repoRoot: repo, goalId: goal.id };
+    mkdirSync(join(worktree.root, 'src', 'widget'), { recursive: true });
+    mkdirSync(join(worktree.root, 'docs', 'adrs'), { recursive: true });
+    writeFileSync(join(worktree.root, 'src', 'widget', 'index.ts'), 'export {};\n');
+    writeFileSync(join(worktree.root, 'docs', 'adrs', 'ADR-001-widgets.md'), '# ADR-001: Widgets\n');
+    return { repo, worktree, store, goal };
+  }
 
-    const iterFile = execFileSync(
-      'git',
-      [
-        '-C',
-        repo,
-        'show',
-        `${worktree.branch}:docs/iterations/2026-06-27-12-ship-split-round/index.md`,
+  const now = () => new Date(2026, 5, 27, 12, 0, 0).getTime();
+  const record = 'docs/iterations/2026-06-27-12-add-a-widget-tool/index.md';
+
+  it('commits the work, its record, and the resolved issue together', async () => {
+    const { repo, worktree, store, goal } = await commissionIssue();
+    await finalizeSandboxedRun({ goal, report: report(), worktree, store, now });
+
+    const changed = git(repo, 'show', '--name-status', '--no-renames', '--format=', worktree.branch).trim().split('\n').sort();
+    expect(changed).toEqual([
+      'A\tdocs/adrs/ADR-001-widgets.md',
+      `A\t${record}`,
+      'A\tsrc/widget/index.ts',
+      'D\tdocs/issues/add-widget.md',
+      'M\tdocs/iterations/index.md',
+      'M\tdocs/log.md',
+    ]);
+    expect(git(repo, 'show', `${worktree.branch}:docs/log.md`)).toContain('Decisions: [ADR-001](adrs/ADR-001-widgets.md)');
+  });
+
+  it("does not count the delivery's own records among the files the goals touched", async () => {
+    const { worktree, store, goal } = await commissionIssue();
+    await finalizeSandboxedRun({ goal, report: report(), worktree, store, now });
+
+    const [touched] = await store.list({ type: 'files-touched' });
+    expect(touched).toMatchObject({
+      files: [
+        { path: 'docs/adrs/ADR-001-widgets.md', inScope: false },
+        { path: 'src/widget/index.ts', inScope: true },
       ],
-      { stdio: 'pipe', encoding: 'utf-8' },
-    );
-    expect(iterFile).toContain('type: iteration');
-    expect(await store.list({ type: 'worktree-collected' })).toHaveLength(1);
+    });
+  });
+
+  it('brings a branch the run already pushed up to date with the record', async () => {
+    const { repo, worktree, store, goal } = await commissionIssue();
+    const origin = mkdtempSync(join(tmpdir(), 'corellia-finalize-origin-'));
+    cleanups.push(() => rmSync(origin, { recursive: true, force: true }));
+    git(origin, 'init', '--bare');
+    git(repo, 'remote', 'add', 'origin', origin);
+    vi.stubEnv('GITHUB_TOKEN', 'unused-by-a-local-remote');
+    const push = pushBranchTool({
+      worktreeRoot: worktree.root,
+      branch: worktree.branch,
+      treeId: worktree.treeId,
+      store,
+      repoSlug: 'acme/factory',
+      factoryRepoSlug: 'acme/factory',
+    });
+    const pushBranch = (g: Goal) => push.execute(g, {});
+    expect(await pushBranch(goal)).toMatchObject({ ok: true });
+
+    await finalizeSandboxedRun({ goal, report: report(), worktree, store, now, pushBranch });
+    expect(git(origin, 'show', `${worktree.branch}:${record}`)).toContain('type: iteration');
+  });
+
+  it('pushes nothing for a run that pushed nothing, and collects even when a push throws', async () => {
+    const quiet = await commissionIssue();
+    const pushBranch = vi.fn(() => Promise.reject(new Error('remote hung up')));
+    await finalizeSandboxedRun({ ...quiet, report: report(), now, pushBranch });
+    expect(pushBranch).not.toHaveBeenCalled();
+
+    const pushed = await commissionIssue();
+    await pushed.store.append({
+      type: 'branch-pushed', at: 1, goalId: pushed.goal.id, treeId: pushed.worktree.treeId, branch: pushed.worktree.branch, remote: 'r',
+    });
+    await finalizeSandboxedRun({ ...pushed, report: report(), now, pushBranch });
+    expect(pushBranch).toHaveBeenCalledOnce();
+    expect(await pushed.store.list({ type: 'worktree-collected' })).toHaveLength(1);
   });
 });

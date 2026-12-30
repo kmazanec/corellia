@@ -94,10 +94,11 @@ A lesson is repo-agnostic when:
 For repo-agnostic fixes: proceed to the PR discipline section below.
 
 **When uncertain about generality**: if the evidence is ambiguous (some signals
-point to repo-specific, others to general), escalate to a higher model tier
-(the tier ladder on this card allows escalation). Do not guess. An
-incorrectly-routed PR contaminates the factory for every user; an
-incorrectly-routed memory write is recoverable.
+point to repo-specific, others to general), do not guess, and do not retry
+hoping for a surer answer: this goal already runs in the highest band. Split off
+an `investigate` child to settle the question. If it stays unsettled, take
+Route A: an incorrectly-routed memory write is recoverable, while an
+incorrectly-routed PR contaminates the factory for every user.
 
 **This decision is enforced by test** — harness tests assert that repo-specific
 signals route to memory writes and repo-agnostic signals route to PRs. If you
@@ -119,8 +120,8 @@ Improvement PRs may NOT:
 - Remove or restructure goal kinds.
 - Grant `merge-to-main`, `self-approval`, or any grant that bypasses the
   human-review gate.
-- Grant `push_branch` or `open_pr` to a `make`-kind type (only `evolve`-kind
-  `improve-factory` holds these grants — structural, not policed by runtime).
+- Grant `repo.branch` or `repo.pr` to another type: `open-pr` ships product work
+  and `improve-factory` ships factory work.
 - Add untyped human exits (every `onTimeout` must be `deny | park | bounce`).
 
 These constraints are enforced by the factory repo's CI constitution check.
