@@ -52,6 +52,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [follow-pr-through-review](follow-pr-through-review.md) | future-work | open | listener, github, pull-request, review, autonomous-seam |
 | [github-app-identity-and-grants](github-app-identity-and-grants.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051 |
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
+| [greenfield-criteria-grounding](greenfield-criteria-grounding.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, greenfield, anchors, explore-economy, deliver-intent |
 | [isolate-jobs-on-a-worker](isolate-jobs-on-a-worker.md) | future-work | open | worker, security, tenancy, isolation, deploy, adr-064 |
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
@@ -112,6 +113,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [bundled-trace-backend](bundled-trace-backend.md) | idea | fixed-pending-live-proof | observability, otlp, compose, deploy, ui |
 | [cross-repo-programs](cross-repo-programs.md) | idea | open | engine, structural, multi-repo, contracts, pull-request |
 | [detect-missing-goal-types](detect-missing-goal-types.md) | idea | open | library, goal-types, improvement-loop, refusals |
+| [duplicate-read-return-cached-value](duplicate-read-return-cached-value.md) | bug | fixed-pending-live-proof | in-run-stall, engine, broker |
 | [factory-okf-discipline](factory-okf-discipline.md) | idea | fixed-pending-live-proof | factory, docs, okf, constitution, self-hosting |
 | [improvement-envelope-dollar-accounting](improvement-envelope-dollar-accounting.md) | bug | fixed-pending-live-proof | listener, budget, improvement-loop, cost |
 | [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | fixed-pending-live-proof | engine, memory, governance, consolidation |

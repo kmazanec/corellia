@@ -14,7 +14,8 @@ import { addNote, type Scratchpad } from './scratchpad.js';
 import {
   READ_ONLY_TOOL_NAMES,
   dupKey,
-  invalidateReadGuardForPath,
+  releaseGuardForCallId,
+  releaseReadsChangedByWrite,
   isReadCall,
   type ReadOutputCache,
 } from './step-loop-guards.js';
@@ -106,13 +107,14 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
       if (result.ok && READ_ONLY_TOOL_NAMES.has(call.name)) {
         params.readOutputCache.set(params.callKeyByCallId.get(call.id) ?? dupKey(call.name, call.args), result.output);
       }
+      if (!result.ok) releaseGuardForCallId(params.seenCalls, params.callKeyByCallId, call.id);
     }
     const isWrite = FILE_WRITING_TOOLS.has(call.name);
     if (isWrite && result.ok) {
       state.writeCalls++;
       const writtenPath = typeof call.args['path'] === 'string' ? call.args['path'] : undefined;
       if (writtenPath !== undefined) {
-        invalidateReadGuardForPath(params.seenCalls, writtenPath, params.readOutputCache);
+        releaseReadsChangedByWrite(params.seenCalls, writtenPath, params.readOutputCache);
       }
     }
 
@@ -209,9 +211,9 @@ async function refuseDuplicateRead(params: StepToolRoutingParams, call: ToolCall
   // The read was already executed this attempt. Rather than refuse and make the
   // model reason around a bare error, hand back the prior result's cached output
   // (prefixed) so the leaf proceeds. Re-costing those tokens is exactly what
-  // scratchpad eviction already manages. If the cache has since been released
-  // (evicted / write-invalidated), the guard would have been released too and
-  // we'd never reach here — so a miss falls back to a plain refusal.
+  // scratchpad eviction already manages. A read that failed, was evicted, or may
+  // have changed with a write released its guard and its cache together, so a
+  // miss here means the first call never got an answer.
   const cached = params.readOutputCache.get(key);
   const content =
     cached !== undefined

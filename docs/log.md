@@ -16,14 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
-- **Five issues proven by the live runs** in
-  [28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md), and
-  deleted. `event-log-conformance-check`: `corellia conform` passes on all five real
-  logs. `greenfield-criteria-grounding`: criteria for an empty directory froze without
-  one read, and the tree was collected. `descriptive-commit-messages`: the collected
-  commits name the intent and the goals behind it. `duplicate-read-return-cached-value`:
-  one run served 32 repeated reads from cache and carried on. `tier-band-semantics`:
-  settled by ADR-061 and held by lint, so no run was needed.
+- **Three issues closed**, two of them by the live runs in
+  [28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
+  `event-log-conformance-check`: `corellia conform` passes on five real logs.
+  `descriptive-commit-messages`: both collected commits name the intent and the goals
+  behind it. `tier-band-semantics`: settled by ADR-061 and held by lint, so no run was
+  needed.
 - **Spend caps and metered billing** landed as an API (ADR-063). Monthly caps on an org,
   its users, and its house-key use hold jobs at claim and lower their ceilings. An org
   with a payment method can run on the house key at cost plus a markup, billed through

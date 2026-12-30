@@ -1,7 +1,7 @@
 ---
 type: iteration
 title: "28.00 — The milestone loop, proven live"
-description: Two live commissions put the milestone loop to its test; one converged twice, one halted honestly on an impossible requirement, and the runs exposed seven factory defects.
+description: Two live commissions put the milestone loop to its test; one converged twice, one halted honestly on an impossible requirement, and the runs exposed a dozen factory defects.
 tags: [milestone-loop, live-proof, engine, worktree, split, acceptance-criteria]
 timestamp: 2026-12-30
 status: landed; the pull request half unproven
@@ -56,7 +56,7 @@ the report.
 ## What run 6 showed
 
 The commission is possible but strict: 22 cases, with rules that are easy to
-read past. The first build passed 14. Two weaknesses let the work go downhill:
+read past. The first build passed 14. Four weaknesses let the work go downhill:
 
 - The builder handed over a module that did not parse, and its reviewer passed
   it. Module files and `package.json` are now parsed before any judge
@@ -64,6 +64,12 @@ read past. The first build passed 14. Two weaknesses let the work go downhill:
 - The builder handed over while the test it had written was failing. Nothing in
   the artifact said so. A judge is now told which of the author's own commands
   last failed, read from the event log.
+- The repair spent its first minute guessing where the files were, because the
+  integration judge names them without a directory. Its spec now lists the files
+  the assembled work changed.
+- A read that had failed could not be asked again, and a line range or a directory
+  listing read before an edit was answered with the old content. A repeat is now
+  refused only while its earlier answer still holds.
 
 ## Defects found and fixed
 
@@ -87,8 +93,8 @@ read past. The first build passed 14. Two weaknesses let the work go downhill:
 - **No pull request was opened.** These runs had no push target. The loop and
   its commits are proven; the green-PR half of the acceptance hint is not.
 - Runs 3 and 5 converged in one round. No live run has yet converged after failing one.
-- The word-count criteria cited `test` and not the operator's `smoke` script. A
-  tree may choose a weaker check than the one it was handed:
-  [operator-checks-are-optional](../../issues/operator-checks-are-optional.md).
-- A script that is red before the tree starts is charged to the tree:
-  [baseline-red-checks](../../issues/baseline-red-checks.md).
+- [operator-checks-are-optional](../../issues/operator-checks-are-optional.md) and
+  [baseline-red-checks](../../issues/baseline-red-checks.md), which these runs
+  exposed, are built in [slice 14](14-the-loop-tells-the-truth.md). Each still needs
+  a run that shows it.
+- No run went through the daemon.

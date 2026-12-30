@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import type { GoalTypeDef } from '../contract/goal-type.js';
 
 /**
@@ -62,8 +63,9 @@ export function dupKey(name: string, args: Record<string, unknown>): string {
 export type ReadOutputCache = Map<string, string>;
 
 /**
- * Release the duplicate-read guard for a call whose result was evicted from the
- * transcript. The read is no longer in context, so the model may re-read it.
+ * Release the duplicate-read guard for one call, so the model may ask again: its
+ * result was evicted from the transcript, or it failed and there is no answer to
+ * hand back.
  */
 export function releaseGuardForCallId(
   seenCalls: Set<string>,
@@ -79,25 +81,33 @@ export function releaseGuardForCallId(
 }
 
 /**
- * After a successful write_file call, invalidate read guard entries targeting
- * the written path, so a re-read after a write is allowed.
+ * Release the guard for every read a write may have changed the answer to: reads
+ * of the written file, whatever range they asked for, and everything that looks
+ * across the tree (listings, searches, symbol lookups). Reads of other files keep
+ * their cached answer.
  */
-export function invalidateReadGuardForPath(
+export function releaseReadsChangedByWrite(
   seenCalls: Set<string>,
   writtenPath: string,
-  readOutputCache?: ReadOutputCache,
+  readOutputCache: ReadOutputCache,
 ): void {
-  for (const readTool of READ_ONLY_TOOL_NAMES) {
-    const candidateKeys = [
-      dupKey(readTool, { path: writtenPath }),
-      dupKey(readTool, { filePath: writtenPath }),
-      dupKey(readTool, { query: writtenPath }),
-    ];
-    for (const key of candidateKeys) {
-      seenCalls.delete(key);
-      readOutputCache?.delete(key);
-    }
+  const written = posix.normalize(writtenPath);
+  for (const key of [...seenCalls]) {
+    const { name, args } = parseDupKey(key);
+    const readsAnotherFile =
+      name === 'read_file' && typeof args['path'] === 'string' && posix.normalize(args['path']) !== written;
+    if (readsAnotherFile) continue;
+    seenCalls.delete(key);
+    readOutputCache.delete(key);
   }
+}
+
+function parseDupKey(key: string): { name: string; args: Record<string, unknown> } {
+  const separator = key.indexOf('\0');
+  return {
+    name: key.slice(0, separator),
+    args: JSON.parse(key.slice(separator + 1)) as Record<string, unknown>,
+  };
 }
 
 /**

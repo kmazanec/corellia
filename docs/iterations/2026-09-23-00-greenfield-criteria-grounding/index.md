@@ -13,7 +13,7 @@ status: landed on main; live proof pending
 
 The stuck point recorded by daemon proof runs 4-6 (2026-07-07,
 `proof-word-count-{4,5b,6}`), filed as
-greenfield-criteria-grounding:
+[greenfield-criteria-grounding](../../issues/greenfield-criteria-grounding.md):
 for a greenfield CLI whose scope directory does not exist yet, the implement
 leaf built and judge-passed the deliverable in ~2 minutes, but the
 `author-acceptance-criteria` leaf read 50-92 host-repo files until the tree
