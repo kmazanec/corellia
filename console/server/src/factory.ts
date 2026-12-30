@@ -35,5 +35,14 @@ export type { CommissionInput } from '../../../src/contract/brief.js';
 export { TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
+export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
+export { createSecretBox, secretBoxFromEnv, type SecretBox } from '../../../src/credentials/secret-box.js';
+export {
+  GitHubApiError,
+  githubRequest,
+  mintRepoToken,
+  signAppJwt,
+  type GitHubAppKey,
+} from '../../../src/credentials/github-app.js';
 export { sampleRun, type SampleOutcome } from '../../../src/dev/sample-run.js';
 export { PgEventStore } from '../../../src/substrate/pg-event-store.js';

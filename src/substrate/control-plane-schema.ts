@@ -1,0 +1,130 @@
+/**
+ * The control plane's tables: who may use the factory, on which repos, paid for
+ * by whose key.
+ *
+ * The factory owns all DDL (ADR-050); the console mirrors these definitions in
+ * Drizzle and writes most of the rows, and workers read the ones a claim
+ * depends on. No column here holds a secret in the clear: `*_sealed` columns are
+ * {@link SecretBox} ciphertexts bound to the context given beside each.
+ */
+
+import type pg from 'pg';
+
+export const CONTROL_PLANE_DDL = [
+  // The one GitHub App this deployment acts as. Seal contexts:
+  // `github-app:client-secret`, `github-app:webhook-secret`, `github-app:private-key`.
+  `CREATE TABLE IF NOT EXISTS corellia_github_app (
+     id                    integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+     app_id                text    NOT NULL,
+     slug                  text    NOT NULL,
+     name                  text    NOT NULL,
+     owner_login           text    NOT NULL,
+     client_id             text    NOT NULL,
+     client_secret_sealed  text    NOT NULL,
+     webhook_secret_sealed text,
+     private_key_sealed    text    NOT NULL,
+     created_at            bigint  NOT NULL
+   )`,
+  // One org per App installation; `id` is the GitHub account id as text.
+  `CREATE TABLE IF NOT EXISTS corellia_orgs (
+     id                text    PRIMARY KEY,
+     login             text    NOT NULL,
+     account_type      text    NOT NULL,
+     installation_id   bigint  NOT NULL,
+     status            text    NOT NULL,
+     house_key_allowed boolean NOT NULL DEFAULT false,
+     cap_usd           double precision,
+     created_at        bigint  NOT NULL,
+     updated_at        bigint  NOT NULL
+   )`,
+  // `id` is the GitHub user id as text.
+  `CREATE TABLE IF NOT EXISTS corellia_users (
+     id            text    PRIMARY KEY,
+     login         text    NOT NULL,
+     factory_admin boolean NOT NULL DEFAULT false,
+     created_at    bigint  NOT NULL,
+     last_seen_at  bigint  NOT NULL
+   )`,
+  // Caches of GitHub facts, never grants: `verified_at` bounds their use.
+  `CREATE TABLE IF NOT EXISTS corellia_memberships (
+     user_id     text   NOT NULL,
+     org_id      text   NOT NULL,
+     role        text   NOT NULL,
+     verified_at bigint NOT NULL,
+     PRIMARY KEY (user_id, org_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS corellia_repo_access (
+     user_id     text   NOT NULL,
+     repo        text   NOT NULL,
+     org_id      text   NOT NULL,
+     permission  text   NOT NULL,
+     verified_at bigint NOT NULL,
+     PRIMARY KEY (user_id, repo)
+   )`,
+  // `id` is the sha256 of the cookie value. Seal contexts:
+  // `session:<id>:access`, `session:<id>:refresh`.
+  `CREATE TABLE IF NOT EXISTS corellia_sessions (
+     id                    text   PRIMARY KEY,
+     user_id               text   NOT NULL,
+     access_token_sealed   text   NOT NULL,
+     refresh_token_sealed  text,
+     access_expires_at     bigint,
+     created_at            bigint NOT NULL,
+     expires_at            bigint NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_sessions_user ON corellia_sessions (user_id)`,
+  // Seal context: `org-key:<org_id>:<provider>`.
+  `CREATE TABLE IF NOT EXISTS corellia_org_keys (
+     org_id     text   NOT NULL,
+     provider   text   NOT NULL,
+     key_id     text   NOT NULL,
+     key_sealed text   NOT NULL,
+     last4      text   NOT NULL,
+     label      text,
+     set_by     text   NOT NULL,
+     set_at     bigint NOT NULL,
+     PRIMARY KEY (org_id, provider)
+   )`,
+  // The repos the factory works on. `slug` is `owner/name`, the key jobs use.
+  `CREATE TABLE IF NOT EXISTS corellia_repos (
+     slug           text   PRIMARY KEY,
+     org_id         text   NOT NULL,
+     enabled_by     text   NOT NULL,
+     default_branch text   NOT NULL,
+     status         text   NOT NULL,
+     ceiling_usd    double precision,
+     stack          jsonb,
+     last_synced_at bigint,
+     last_error     text,
+     created_at     bigint NOT NULL,
+     updated_at     bigint NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_repos_org ON corellia_repos (org_id)`,
+  // The standing improvement envelope per repo (ADR-027): a dollar limit per period.
+  `CREATE TABLE IF NOT EXISTS corellia_envelope (
+     repo         text   PRIMARY KEY,
+     limit_usd    double precision NOT NULL,
+     spent_usd    double precision NOT NULL DEFAULT 0,
+     period_ms    bigint,
+     period_start bigint NOT NULL
+   )`,
+];
+
+/** The advisory-lock key that serialises schema creation (arbitrary, fixed). */
+const SCHEMA_LOCK = 0x636f7232;
+
+/** Create the tables. Idempotent; every process may run it at start, at the same time. */
+export async function ensureControlPlaneSchema(pool: pg.Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [SCHEMA_LOCK]);
+    for (const ddl of CONTROL_PLANE_DDL) await client.query(ddl);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}

@@ -1,0 +1,109 @@
+/**
+ * Acting as a GitHub App: signing the App's JWT and minting installation
+ * tokens scoped to one repository.
+ *
+ * The App's private key never leaves this module's caller; what jobs receive is
+ * the short-lived token (about an hour), good for one repo.
+ */
+
+import { createSign } from 'node:crypto';
+
+import type { GitCredential } from '../contract/credentials.js';
+
+export const GITHUB_API = 'https://api.github.com';
+
+/** What a job may do with its repo. Nothing at the org level, no workflow or admin rights. */
+export const JOB_TOKEN_PERMISSIONS = {
+  contents: 'write',
+  pull_requests: 'write',
+  metadata: 'read',
+  checks: 'read',
+} as const;
+
+export interface GitHubAppKey {
+  appId: string;
+  /** PEM private key. */
+  privateKey: string;
+}
+
+/** A GitHub API call that answered with an error status. Carries no credential. */
+export class GitHubApiError extends Error {
+  readonly status: number;
+  constructor(status: number, operation: string, message: string) {
+    super(`GitHub ${operation} failed (${status}): ${message}`);
+    this.name = 'GitHubApiError';
+    this.status = status;
+  }
+}
+
+/** The App's own JWT, valid ten minutes; backdated a minute for clock drift. */
+export function signAppJwt(key: GitHubAppKey, nowMs: number = Date.now()): string {
+  const now = Math.floor(nowMs / 1000);
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const body = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iat: now - 60, exp: now + 540, iss: key.appId })}`;
+  const signature = createSign('RSA-SHA256').update(body).sign(key.privateKey).toString('base64url');
+  return `${body}.${signature}`;
+}
+
+export interface GitHubRequest {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  path: string;
+  /** Sent as `Authorization: Bearer <token>`: an App JWT, installation token, or user token. */
+  token: string;
+  body?: unknown;
+  /** Names the call in error messages, e.g. `mint installation token`. */
+  operation: string;
+}
+
+/** One GitHub REST call. Throws {@link GitHubApiError} on any non-2xx answer. */
+export async function githubRequest<T>(request: GitHubRequest, fetchImpl: typeof fetch = fetch): Promise<T> {
+  const response = await fetchImpl(`${GITHUB_API}${request.path}`, {
+    method: request.method ?? 'GET',
+    headers: {
+      authorization: `Bearer ${request.token}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      'user-agent': 'corellia',
+      ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new GitHubApiError(response.status, request.operation, errorMessage(text));
+  }
+  return (text === '' ? undefined : JSON.parse(text)) as T;
+}
+
+function errorMessage(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === 'object' && parsed !== null && 'message' in parsed) return String(parsed.message);
+  } catch {
+    // Not JSON: a proxy or outage page, whose body says nothing useful here.
+  }
+  return 'no message';
+}
+
+/** Mint an installation token that works on `repo` (`owner/name`) and nothing else. */
+export async function mintRepoToken(
+  key: GitHubAppKey,
+  installationId: number,
+  repo: string,
+  opts: { fetchImpl?: typeof fetch; now?: () => number } = {},
+): Promise<GitCredential> {
+  const name = repo.split('/')[1];
+  if (name === undefined || name === '') throw new Error(`"${repo}" is not an owner/name repo slug`);
+  const minted = await githubRequest<{ token: string; expires_at: string }>(
+    {
+      method: 'POST',
+      path: `/app/installations/${installationId}/access_tokens`,
+      token: signAppJwt(key, opts.now?.()),
+      body: { repositories: [name], permissions: JOB_TOKEN_PERMISSIONS },
+      operation: `mint token for ${repo}`,
+    },
+    opts.fetchImpl,
+  );
+  return { token: minted.token, expiresAt: Date.parse(minted.expires_at) };
+}
