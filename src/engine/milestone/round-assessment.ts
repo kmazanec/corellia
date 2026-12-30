@@ -12,6 +12,14 @@ import {
 } from '../../library/acceptance-criteria.js';
 import { criteriaNeedVision } from '../../library/capture-vision.js';
 import { appendGoldenCandidate, enrichRubric } from '../judge-support.js';
+import {
+  proposeAnchorAmendments,
+  withMovedAnchors,
+  type AnchorAmendment,
+  type AnchorAmendmentState,
+} from './anchor-amendment.js';
+
+type CheckResult = { id: string; ok: boolean; detail: string };
 
 export interface RoundAssessment {
   passingCount: number;
@@ -32,25 +40,36 @@ export async function assessMilestoneRound(params: {
   now: () => number;
   checkContext: CheckContext | undefined;
   goldenCapture: boolean;
+  /** Lets a stale anchor move (ADR-062). Absent when the goal has no worktree. */
+  amendable?: AnchorAmendmentState;
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
 }): Promise<RoundAssessment> {
   const parsed = parseAcceptanceCriteria(params.criteriaArtifact);
-  const criteria = parsed.ok ? parsed.criteria : [];
-  const checkResults = await runCriteriaChecks({
+  const minted = parsed.ok ? parsed.criteria : [];
+  const { amendable } = params;
+  let criteria = amendable === undefined ? minted : withMovedAnchors(minted, amendable.moved);
+  let checkResults = await runCriteriaChecks({
     goal: params.goal,
     artifact: params.mergedArtifact,
     criteria,
     checkContext: params.checkContext,
   });
+  const proposed = amendable === undefined ? [] : supportedAmendments(params.goal, criteria, checkResults, amendable);
 
-  const passingCount = checkResults.filter((result) => result.ok).length;
   const judgeVerdict = await judgeAcceptanceIfAvailable({
     ...params,
     criteria,
     checkResults,
+    proposed,
     declaredCaptures: params.checkContext?.declaredCaptures,
   });
+  if (amendable !== undefined && proposed.length > 0 && judgeVerdict.pass) {
+    await acceptAmendments(params, proposed, amendable.moved);
+    criteria = withMovedAnchors(criteria, amendable.moved);
+    checkResults = await rerunAmended(params, criteria, checkResults, proposed);
+  }
+  const passingCount = checkResults.filter((result) => result.ok).length;
   const diffDigest = checkResults
     .filter((result) => !result.ok)
     .map((result) => `unmet:${result.id}`);
@@ -69,13 +88,60 @@ export function iterativeAcceptanceJudge(registry: Registry, goalType: string): 
   return registry.get(goalType).iterative!.acceptanceJudge;
 }
 
+/** No readable evidence means no amendment: the probe stays, and the criterion stays unmet. */
+function supportedAmendments(
+  goal: Goal,
+  criteria: AcceptanceCriterion[],
+  checkResults: CheckResult[],
+  state: AnchorAmendmentState,
+): AnchorAmendment[] {
+  try {
+    return proposeAnchorAmendments({ goal, criteria, checkResults, state });
+  } catch {
+    return [];
+  }
+}
+
+async function acceptAmendments(
+  params: { goal: Goal; store: EventStore; now: () => number },
+  proposed: AnchorAmendment[],
+  moved: Map<string, string>,
+): Promise<void> {
+  for (const amendment of proposed) {
+    moved.set(amendment.criterionId, amendment.to);
+    await params.store.append({
+      type: 'criterion-amended',
+      at: params.now(),
+      goalId: params.goal.id,
+      ...amendment,
+    });
+  }
+}
+
+/** Run each moved probe, so the round counts a check that ran and not an assumption. */
+async function rerunAmended(
+  params: { goal: Goal; mergedArtifact: Artifact | null; checkContext: CheckContext | undefined },
+  criteria: AcceptanceCriterion[],
+  checkResults: CheckResult[],
+  amended: AnchorAmendment[],
+): Promise<CheckResult[]> {
+  const ids = new Set(amended.map((amendment) => amendment.criterionId));
+  const rerun = await runCriteriaChecks({
+    goal: params.goal,
+    artifact: params.mergedArtifact,
+    criteria: criteria.filter((criterion) => ids.has(criterion.id)),
+    checkContext: params.checkContext,
+  });
+  return checkResults.map((result) => rerun.find((fresh) => fresh.id === result.id) ?? result);
+}
+
 async function runCriteriaChecks(params: {
   goal: Goal;
   artifact: Artifact | null;
   criteria: AcceptanceCriterion[];
   checkContext: CheckContext | undefined;
-}): Promise<{ id: string; ok: boolean; detail: string }[]> {
-  const results: { id: string; ok: boolean; detail: string }[] = [];
+}): Promise<CheckResult[]> {
+  const results: CheckResult[] = [];
   for (const criterion of params.criteria) {
     const result = await criterionToCheck(criterion).run(
       params.goal,
@@ -91,7 +157,8 @@ async function judgeAcceptanceIfAvailable(params: {
   goal: Goal;
   mergedArtifact: Artifact | null;
   criteria: AcceptanceCriterion[];
-  checkResults: { id: string; ok: boolean; detail: string }[];
+  checkResults: CheckResult[];
+  proposed: AnchorAmendment[];
   registry: Registry;
   brain: Brain;
   store: EventStore;
@@ -108,7 +175,7 @@ async function judgeAcceptanceIfAvailable(params: {
 
   const rubric = enrichRubric(
     params.registry,
-    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params.criteria, params.checkResults)}`,
+    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params.criteria, params.checkResults, params.proposed)}`,
     judgeType,
     params.goal.intent,
   );
@@ -160,11 +227,19 @@ async function judgeAcceptanceIfAvailable(params: {
 
 function criteriaSummary(
   criteria: AcceptanceCriterion[],
-  checkResults: { id: string; ok: boolean; detail: string }[],
+  checkResults: CheckResult[],
+  proposed: AnchorAmendment[],
 ): string {
   return criteria
     .map((criterion) => {
       const result = checkResults.find((candidate) => candidate.id === criterion.id);
+      const amendment = proposed.find((candidate) => candidate.criterionId === criterion.id);
+      if (amendment !== undefined) {
+        return (
+          `- [PROPOSED] ${criterion.id}: ${criterion.claim} (the check looks for "${amendment.from}", a name guessed ` +
+          `before the code existed; proposed instead: "${amendment.to}", because ${amendment.evidence})`
+        );
+      }
       return `- [${result?.ok ? 'PASS' : 'FAIL'}] ${criterion.id}: ${criterion.claim} (${result?.detail ?? 'not run'})`;
     })
     .join('\n');

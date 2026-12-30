@@ -140,7 +140,7 @@ human:
 | Type (family) | Input → output | Proof | Grant (summary) | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- | --- |
 | **`deliver-intent`** (deliver) · **core** | commissioned intent (the *only* type that accepts free text) → integrated product increment as PR(s) + typed completion report | PR-View projection; full suite green at root | retrieval API, `classify_risk`, spawn — **no code tools**: the root literally cannot satisfy directly; the grant enforces it | `judge-integration` against the parsed intent | opus → human | no |
-| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | retrieval API | `criteriaWellFormed` (deterministic; no judge) | opus → human | yes |
+| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032). `anchorsGrounded`: rejects a file anchor found in neither the spec nor the worktree (ADR-062) | retrieval API | `criteriaWellFormed`, `anchorsGrounded` (deterministic; no judge) | opus → human | yes |
 | **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | doc read/write in workspace; retrieval API | schema/completeness lints → `critique-doc` (testability, no solutioning) | sonnet → opus | yes |
 | **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | doc read/write; retrieval API | **terraced scan by default**: k candidate architectures at a cheap tier, `critique-doc` ranks, winner deepened at full tier; then coverage lints (every requirement addressed) → `critique-doc` | opus → human | yes |
 | **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | see exemplar above | deterministic gate → `critique-code` | sonnet → opus | no |
@@ -155,7 +155,9 @@ human:
 > the per-tree dollar ceiling and a no-progress halt (deterministic `passingCount`
 > failing to strictly increase for two consecutive rounds), with `maxRounds`
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits
-> the worktree so verify-on-read anchors across rounds (ADR-032).
+> the worktree so verify-on-read anchors across rounds (ADR-032). The criteria are
+> frozen, with one exception: a file anchor that guessed a name may move once to the
+> name the code uses, on deterministic evidence and a passing judge (ADR-062).
 
 ### learn — four types
 

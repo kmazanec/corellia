@@ -80,9 +80,20 @@ async function collectGreenSubtree(params: {
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);
   const body = [
     commitMessage.body,
+    await amendedCriteriaNote(params.store, params.goal.id),
     isPartial ? renderBlockedModules(params.report) : '',
   ].filter((section) => section !== '');
   await collectTree(params.worktree, params.store, { subject: commitMessage.subject, body: body.join('\n\n') });
+}
+
+/** Tells whoever merges the work which acceptance checks moved after it was written. */
+async function amendedCriteriaNote(store: EventStore, goalId: string): Promise<string> {
+  const lines = (await store.list({ type: 'criterion-amended' })).flatMap((event) =>
+    event.type === 'criterion-amended' && event.goalId === goalId
+      ? [`- ${event.criterionId}: "${event.from}" → "${event.to}" (${event.evidence})`]
+      : [],
+  );
+  return lines.length === 0 ? '' : `Acceptance checks moved to the name the code uses:\n${lines.join('\n')}`;
 }
 
 /**

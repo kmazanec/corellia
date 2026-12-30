@@ -81,7 +81,8 @@ export function checkVocabularyBlock(vocabulary: CheckVocabulary | undefined): s
     `for the tree, not written in any repo file, so do not read the repo looking for more):\n` +
     `- ${scripts}\n- ${captures}\n` +
     `- { file, anchor? } checks are always available: the path must exist in the ` +
-    `worktree (and contain the anchor substring, when given).`
+    `worktree (and contain the anchor substring, when given). An anchor must be a string ` +
+    `the spec states or the repo already contains; any other anchor is rejected.`
   );
 }
 

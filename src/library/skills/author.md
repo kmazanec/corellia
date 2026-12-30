@@ -90,7 +90,9 @@ would have to read. Exactly three shapes are allowed:
   produce output.
 - `{ file: "<path>", anchor?: "<substring>" }` — the file exists in the worktree
   (and, with `anchor`, contains that substring). Use for "this module/endpoint
-  exists" structural facts no script asserts.
+  exists" structural facts no script asserts. An `anchor` must be a string the
+  spec states or the repo already contains. One found in neither is a guess at a
+  name nobody promised, and the artifact is REJECTED.
 
 The script and capture names you may use are listed in your context under CHECK
 VOCABULARY. That list is complete and comes from the tree's configuration — it is

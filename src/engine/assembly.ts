@@ -67,6 +67,8 @@ import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contr
 import { scopeWatchedTool } from './scope-watch.js';
 import { secretGatedPush } from './secret-gate.js';
 import { reviewablePr } from './reviewable-pr.js';
+import { rootGoal } from './root-goal.js';
+import { goalText } from '../library/anchor-grounding.js';
 
 /**
  * The optional sandbox/assembly configuration the engine accepts. When present
@@ -397,6 +399,10 @@ export async function openSandboxAssembly(
       runScript: (name: string): Promise<ScriptResult> =>
         perGoalRunner.run(name, undefined, CHECK_SCRIPT_TIME_LIMIT_MS),
       declaredScriptNames: Object.keys(config.declaredScripts),
+      commissionText: async () => {
+        const root = await rootGoal(store, rootGoalId);
+        return root === undefined ? '' : goalText(root);
+      },
       // A capture criterion runs its declared capture through a worktree-pinned,
       // env-scrubbed, time-bounded runner (ADR-042). The render/start scripts go
       // through the same per-goal logging script runner, so a capture's subprocess

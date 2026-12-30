@@ -37,6 +37,12 @@ export interface CheckContext {
   declaredCaptures?: DeclaredCaptures;
   /** Run one declared capture by name in the sandbox, returning its result. */
   runCapture?: CaptureRunner;
+  /**
+   * The text the tree was commissioned with: the root goal's title and spec. A check
+   * that asks whether the spec states something needs it, because a child's own spec
+   * is its parent's paraphrase. Empty when the root goal is not in the log.
+   */
+  commissionText?: () => Promise<string>;
 }
 
 /**
