@@ -22,6 +22,12 @@ export interface CheckContext {
   /** Run one repo-declared script by name in the sandbox, returning its result. */
   runScript?: (name: string) => Promise<ScriptResult>;
   /**
+   * Run one declared script on the commit the tree started from, at most once per
+   * tree. Null when the script did not exist there or the commit could not be
+   * checked out: then there is no earlier result to compare with.
+   */
+  runScriptAtBase?: (name: string) => Promise<ScriptResult | null>;
+  /**
    * The names of the scripts declared for this tree. A `{ script }` acceptance
    * criterion validates its name against this set at AUTHOR time, exactly as a
    * `{ capture }` criterion validates against declaredCaptures — a minted

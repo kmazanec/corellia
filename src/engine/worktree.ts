@@ -206,6 +206,22 @@ export async function openTreeWorktree(
     stdio: 'pipe',
   });
 
+  linkInstalledDependencies(repoRoot, root);
+
+  await store.append({
+    type: 'worktree-created',
+    at: Date.now(),
+    goalId: rootGoalId,
+    treeId,
+    branch,
+    path: root,
+  });
+
+  return { treeId, branch, root, baseSha };
+}
+
+/** Give a fresh checkout at `root` the dependencies installed in `repoRoot`. */
+export function linkInstalledDependencies(repoRoot: string, root: string): void {
   // A fresh worktree has no installed dependencies, so a target repo's declared
   // scripts (test runners, linters) would fail on toolchain resolution. Link the
   // repo root's per-stack dependency dir in when present — the worktree shares the
@@ -230,17 +246,6 @@ export async function openTreeWorktree(
       }
     }
   }
-
-  await store.append({
-    type: 'worktree-created',
-    at: Date.now(),
-    goalId: rootGoalId,
-    treeId,
-    branch,
-    path: root,
-  });
-
-  return { treeId, branch, root, baseSha };
 }
 
 // ---------------------------------------------------------------------------

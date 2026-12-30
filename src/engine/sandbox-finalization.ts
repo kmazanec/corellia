@@ -13,6 +13,7 @@ import {
 } from './collect-commit-message.js';
 import type { AdrRef } from './iteration-record.js';
 import { recordDelivery } from './iteration-tools.js';
+import { standingFailureNote } from './milestone/standing-failures.js';
 import { decidePartialDelivery, renderBlockedModules } from './partial-delivery.js';
 import { buildReviewManifest } from './review-manifest.js';
 import {
@@ -90,13 +91,12 @@ async function collectGreenSubtree(params: {
   await recordDeliveredIntent(params);
   const contributing = await gatherContributingGoals(params.store, params.goal.id);
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);
-  const amended = await amendedCriteriaNote(params.store, params.goal.id);
-  const body = [
-    commitMessage.body,
-    amended,
-    isPartial ? renderBlockedModules(params.report) : '',
-  ].filter((section) => section !== '');
-  const message = { subject: commitMessage.subject, body: body.join('\n\n'), evenWhenClean: amended !== '' };
+  const notes = [
+    await amendedCriteriaNote(params.store, params.goal.id),
+    standingFailuresNote(params.report),
+  ].filter((note) => note !== '');
+  const body = [commitMessage.body, ...notes, ...(isPartial ? [renderBlockedModules(params.report)] : [])];
+  const message = { subject: commitMessage.subject, body: body.join('\n\n'), evenWhenClean: notes.length > 0 };
   await collectTree(params.worktree, params.store, message, () => updatePushedBranch(params));
 }
 
@@ -129,6 +129,12 @@ async function amendedCriteriaNote(store: EventStore, goalId: string): Promise<s
       : [],
   );
   return lines.length === 0 ? '' : `Acceptance checks moved to the name the code uses:\n${lines.join('\n')}`;
+}
+
+/** Tells whoever merges the work which acceptance checks were red before it and still are. */
+function standingFailuresNote(report: Report): string {
+  const lines = (report.standingFailures ?? []).map((standing) => `- ${standingFailureNote(standing)}`);
+  return lines.length === 0 ? '' : `Checks this work neither broke nor repaired:\n${lines.join('\n')}`;
 }
 
 /**

@@ -80,6 +80,20 @@ export interface Report {
    * failure) is made downstream at collection. Absent means no child blocked.
    */
   partialDelivery?: PartialDelivery;
+  /**
+   * Acceptance checks that were failing before the work began and still are, for
+   * the same reasons. They were not counted as met, and they did not stop the
+   * delivery (ADR-032). Absent when there were none.
+   */
+  standingFailures?: StandingFailure[];
+}
+
+/** One acceptance check this work neither broke nor repaired. */
+export interface StandingFailure {
+  criterionId: string;
+  script: string;
+  /** What fails in it, as its runner names each failure. */
+  failures: string[];
 }
 
 /** One child module that blocked producing nothing usable, for the report. */

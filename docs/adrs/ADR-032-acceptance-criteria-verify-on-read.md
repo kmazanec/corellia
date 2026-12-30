@@ -163,3 +163,48 @@ the moving HEAD each round — ADR-019's SPLIT checkpoint now does real work acr
 rounds. The DECIDE and INTEGRATE global checkpoints remain **deferred** (unchanged
 from ADR-019); this amendment widens only the SPLIT checkpoint's effective reach
 by giving it a HEAD that actually moves.
+
+## Amendment (2026-12-30): what the commission declares, and what was already red
+
+The frozen checklist decides when a tree is done, but the tree's own author writes
+it. Two live runs showed what that leaves open: the author left out the one script
+that exercised the product, and a script that was red before the tree started was
+held against it. Three rules close this.
+
+**A commission's own checks are always criteria.** Every script in
+`declaredScripts` and every capture in `declaredCaptures` that the commission
+itself declares joins the round's criteria, cited or not
+(`src/library/commission-checks.ts`). They are held beside the authored criteria
+and never replace them: nothing is added to an empty list. Not binding: the
+engine's or daemon's default scripts, greenfield's defaults, a script that only
+starts or renders a capture, and any name the commission lists in `optionalChecks`.
+A name there that is not declared is refused at the front door.
+
+**A round with no criteria is not done.** It ends with a blocker that says nothing
+was assessed, whatever the judge says.
+
+**A failure the tree did not cause is set aside, and reported.** When a script
+criterion is red, the same script runs once on the commit the tree started from, in
+a checkout of its own (`src/engine/base-checkout.ts`), and the two outputs are
+compared (`src/library/script-failures.ts`):
+
+| At the base | Now | The criterion |
+|---|---|---|
+| green, or no such script | red | unmet |
+| red | red, nothing new | set aside as a standing failure |
+| red | red, with a failure the base did not have | unmet, naming the new failures |
+| red | red, but the outputs cannot be compared | unmet, and the person is told why |
+
+Two kinds of script are never set aside: one the commission declares, and one its
+text asks to have pass (`src/library/repair-request.ts`, which errs towards yes).
+A standing failure counts neither for nor against progress. The judge reads it as
+`[STANDING FAILURE]`, the report carries it (`Report.standingFailures`), and the
+delivery commit names it.
+
+The base run happens only when a criterion is red, not before round 0, so a healthy
+repo pays nothing for it.
+
+Accepted costs: a script that stops at its first failing stage can hide a later
+stage that the tree broke. The judge is told the script proves nothing there. If
+every authored criterion is a standing failure, the commission's own checks and the
+judge are what is left to decide.

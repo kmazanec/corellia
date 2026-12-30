@@ -15,6 +15,7 @@ import {
   type MilestoneOutcome,
 } from './outcome.js';
 import type { RoundAssessment } from './round-assessment.js';
+import { withStandingFailures } from './standing-failures.js';
 import type { RoundReDecision } from './redecide-round.js';
 
 export interface MilestoneRoundResult {
@@ -141,10 +142,11 @@ export async function runMilestoneLoop(params: {
     roundIndex += 1;
   }
 
-  const finalReport =
+  const assessedReport =
     outcome === 'done' || lastAssessment === null
       ? roundReport
       : withUnmetAcceptanceBlockers(roundReport, lastAssessment, openQuestion?.question);
+  const finalReport = withStandingFailures(assessedReport, lastAssessment?.standing ?? []);
   await params.store.append({
     type: 'emitted',
     at: params.now(),

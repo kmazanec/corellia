@@ -120,6 +120,21 @@ describe('worktree reaper', () => {
     expect(existsSync(wt.root)).toBe(false);
   });
 
+  it('removes a base checkout that a dead run left behind, whatever its script wrote there', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    const wt = await openTreeWorktree(repo, 'live-goal', store);
+    commitInTree(wt.root, 'feature.ts');
+    const base = `${wt.root}-base`;
+    git(repo, 'worktree', 'add', '--detach', base, wt.baseSha);
+    writeFileSync(join(base, 'report.xml'), 'output\n');
+
+    await reapTreeWorktrees(repo, store);
+
+    expect(existsSync(base)).toBe(false);
+    expect(existsSync(wt.root)).toBe(true);
+  });
+
   it('leaves alone a worktree someone locked by hand', async () => {
     const repo = makeTempRepo();
     const store = new InMemoryEventStore();

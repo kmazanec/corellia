@@ -6,9 +6,10 @@
  * Run with: npm run demo
  *
  * What this demonstrates:
- *   1. Root goal (deliver-intent) splits into three children:
- *      contract → [hello-cmd, farewell-cmd] (both depend on contract)
- *   2. The contract child (freeze-contract) lands first, publishing format.mjs.
+ *   1. Root goal (deliver-intent) splits into four children:
+ *      criteria → contract → [hello-cmd, farewell-cmd] (both depend on contract)
+ *   2. The criteria child says when the work is done, before anything is built;
+ *      then the contract child (freeze-contract) publishes format.mjs.
  *   3. hello-cmd's first produce fails critique-code with a prescription;
  *      the repair rung fires, the repaired artifact passes.
  *   4. farewell-cmd passes first try.
@@ -88,6 +89,17 @@ process.stdout.write(FAREWELL_TEMPLATE(name) + '\\n');
 
 // ── Verdicts ──────────────────────────────────────────────────────────────────
 
+/** What done means: both commands exist. Frozen before anything is built. */
+const criteria: Artifact = {
+  kind: 'text',
+  text: JSON.stringify({
+    criteria: [
+      { id: 'hello', claim: 'a hello command exists', check: { file: 'out/greeting/hello.mjs' } },
+      { id: 'farewell', claim: 'a farewell command exists', check: { file: 'out/greeting/farewell.mjs' } },
+    ],
+  }),
+};
+
 const pass: Verdict = { pass: true, findings: [] };
 
 // critique-code fails hello-cmd v1 with a concrete prescription
@@ -113,17 +125,26 @@ const helloV1Verdict: Verdict = {
 
 const brain = new ScriptedBrain({
   decide: {
-    // Root goal: split into the three children
+    // Root goal: split into the four children
     'Ship a greeting CLI': [
       {
         kind: 'split',
         children: [
           {
+            localId: 'criteria',
+            type: 'author-acceptance-criteria',
+            title: 'Say when the greeting CLI is done',
+            spec: { description: 'Name the checks that show both commands exist' },
+            dependsOn: [],
+            scope: ['out/greeting/'],
+            budgetShare: 0.1,
+          },
+          {
             localId: 'contract',
             type: 'freeze-contract',
             title: 'Freeze greeting format contract',
             spec: { description: 'Export GREETING_TEMPLATE and FAREWELL_TEMPLATE from format.mjs' },
-            dependsOn: [],
+            dependsOn: ['criteria'],
             scope: ['out/greeting/'],
             budgetShare: 0.2,
           },
@@ -151,6 +172,7 @@ const brain = new ScriptedBrain({
   },
 
   produce: {
+    'Say when the greeting CLI is done': [criteria],
     'Freeze greeting format contract': [formatMjs],
     // hello-cmd: first produce is flawed, second is the repaired artifact
     // (the second slot is for the repair path's recheckAndJudge — but repair
@@ -224,8 +246,8 @@ console.log('║          Corellia factory — greeting CLI demo                
 console.log('╚══════════════════════════════════════════════════════════════╝');
 console.log('');
 console.log('Goal:  Ship a greeting CLI');
-console.log('Tree:  deliver-intent → [freeze-contract] → [implement × 2]');
-console.log('       contract lands first; both implement children depend on it.');
+console.log('Tree:  deliver-intent → [criteria] → [freeze-contract] → [implement × 2]');
+console.log('       criteria say when it is done; both implement children wait for the contract.');
 console.log('       hello-cmd fails critique-code on its first produce;');
 console.log('       the repair rung fires and the corrected artifact passes.');
 console.log('');

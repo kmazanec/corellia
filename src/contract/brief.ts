@@ -56,16 +56,24 @@ export interface CommissionInput {
    * The scripts this commission declares (ADR-016): the names its tree's
    * `{ script }` acceptance criteria may cite and `run_script` may run. They
    * ride the root goal and are layered over the engine's default set for this
-   * tree only. At admission the listener verifies every node-file entry point
-   * exists on disk; a missing entry bounces at receive with zero subtree spend.
+   * tree only. Each one must pass before the tree can deliver, cited or not,
+   * unless {@link optionalChecks} names it. At admission the listener verifies
+   * every node-file entry point exists on disk; a missing entry bounces at
+   * receive with zero subtree spend.
    */
   declaredScripts?: DeclaredScripts;
   /**
    * The captures this commission declares (ADR-042), layered over the engine's
    * defaults like {@link declaredScripts}. Each capture's start/render script
-   * must be a declared script name.
+   * must be a declared script name. A declared capture is binding like a
+   * declared script; the script that starts or renders it is not.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * Declared scripts and captures to offer without binding: the tree may cite
+   * them, and delivers without them if it does not.
+   */
+  optionalChecks?: string[];
   /**
    * What the product needs from outside the repo (ADR-058): the hosts files may
    * be downloaded from, the files to vendor, and the facts to look up and cite.

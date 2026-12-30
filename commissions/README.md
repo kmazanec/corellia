@@ -131,13 +131,19 @@ after merging. The factory holds no deploy grant and never runs it.
   the commission so the factory has concrete maintainability evidence.
 - The `spec` for `deliver-intent` uses the proven `{ description, scope?,
   constraints? }` convention. Do **not** invent other `spec` fields.
-- **Declare the behavioral done-condition.** `declaredScripts` names the
-  scripts this commission's tree may cite as `{ script }` acceptance criteria;
-  they layer over the runner's (or daemon's `CORELLIA_DECLARED_SCRIPTS`) default
-  set for this tree only. Point them at an operator-owned check **outside** the
-  commission's scope (e.g. `commissions/checks/<id>-smoke.mjs`), so the tree can
-  cite the check but never author it. Entry points must exist when the
-  commission is admitted, except under `greenfield`.
+- **Declare the behavioral done-condition.** Every script in `declaredScripts`
+  and every capture in `declaredCaptures` is an acceptance criterion of this
+  commission, whether or not the tree's own criteria cite it. The scripts layer
+  over the runner's (or daemon's `CORELLIA_DECLARED_SCRIPTS`) default set for
+  this tree only; the defaults may be cited but are not required. Point yours at
+  an operator-owned check **outside** the commission's scope (e.g.
+  `commissions/checks/<id>-smoke.mjs`), so the tree is held to the check but
+  never authors it. Entry points must exist when the commission is admitted,
+  except under `greenfield`.
+- **Say which of your scripts are only tools.** Name a script the tree may run
+  but need not pass, such as a code generator or a formatter, in
+  `optionalChecks: ['generate']`. A script that only starts the app for a
+  declared capture is a tool already.
 - **Declare what must come from outside the repo.** `external` on the commission
   lists files to vendor and values to look up (ADR-058). Each is checked every
   round, whatever the acceptance criteria say:

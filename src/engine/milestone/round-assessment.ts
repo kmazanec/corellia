@@ -3,7 +3,7 @@ import type { DeclaredCaptures } from '../../contract/capture.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { CheckContext, Registry } from '../../contract/goal-type.js';
-import type { Artifact } from '../../contract/report.js';
+import type { Artifact, StandingFailure } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
 import {
   criterionToCheck,
@@ -11,6 +11,7 @@ import {
   type AcceptanceCriterion,
 } from '../../library/acceptance-criteria.js';
 import { criteriaNeedVision } from '../../library/capture-vision.js';
+import { withCommissionChecks } from '../../library/commission-checks.js';
 import { commissionNeedResults } from '../../library/declared-needs-checks.js';
 import { appendGoldenCandidate, enrichRubric } from '../judge-support.js';
 import {
@@ -19,6 +20,7 @@ import {
   type AnchorAmendment,
   type AnchorAmendmentState,
 } from './anchor-amendment.js';
+import { observeScripts, setAsideStandingFailures, standingFailureLine } from './standing-failures.js';
 
 type CheckResult = { id: string; ok: boolean; detail: string };
 
@@ -27,7 +29,9 @@ export interface RoundAssessment {
   criteriaTotal: number;
   judgeVerdict: Verdict;
   criteria: AcceptanceCriterion[];
+  /** The checks the round answers for: every criterion except the standing failures. */
   checkResults: { id: string; ok: boolean; detail: string }[];
+  standing: StandingFailure[];
   diffDigest: string[];
 }
 
@@ -47,29 +51,37 @@ export async function assessMilestoneRound(params: {
   debitUsage: (usage: Usage) => void;
 }): Promise<RoundAssessment> {
   const parsed = parseAcceptanceCriteria(params.criteriaArtifact);
-  const minted = parsed.ok ? parsed.criteria : [];
+  // What the commission declared is held to every round, whether or not the author
+  // of the criteria mentioned it. It never stands in for the criteria: with none
+  // frozen the round has nothing to be done against.
+  const minted = withCommissionChecks(parsed.ok ? parsed.criteria : [], params.goal);
   const { amendable } = params;
   let criteria = amendable === undefined ? minted : withMovedAnchors(minted, amendable.moved);
-  const criteriaResults = await runCriteriaChecks({
+  const scripts = observeScripts(params.checkContext);
+  const { counted, standing } = await setAsideStandingFailures({
     goal: params.goal,
-    artifact: params.mergedArtifact,
     criteria,
-    checkContext: params.checkContext,
+    checkResults: await runCriteriaChecks({
+      goal: params.goal,
+      artifact: params.mergedArtifact,
+      criteria,
+      checkContext: scripts.ctx,
+    }),
+    scriptResults: scripts.results,
+    runScriptAtBase: params.checkContext?.runScriptAtBase,
   });
-  // What the commission declared it needs from outside is held to every round,
-  // whether or not the author of the criteria mentioned it. It never stands in for
-  // the criteria: with none frozen the round has nothing to be done against.
   const needResults =
-    criteria.length === 0
+    counted.length === 0
       ? []
       : await commissionNeedResults(params.goal, params.mergedArtifact, params.checkContext);
-  let checkResults = [...criteriaResults, ...needResults];
+  let checkResults = [...counted, ...needResults];
   const proposed = amendable === undefined ? [] : supportedAmendments(params.goal, criteria, checkResults, amendable);
 
   const judgeVerdict = await judgeAcceptanceIfAvailable({
     ...params,
     criteria,
     checkResults,
+    standing,
     proposed,
     declaredCaptures: params.checkContext?.declaredCaptures,
   });
@@ -79,9 +91,10 @@ export async function assessMilestoneRound(params: {
     checkResults = await rerunAmended(params, criteria, checkResults, proposed);
   }
   const passingCount = checkResults.filter((result) => result.ok).length;
-  const diffDigest = checkResults
-    .filter((result) => !result.ok)
-    .map((result) => `unmet:${result.id}`);
+  const diffDigest = [
+    ...checkResults.filter((result) => !result.ok).map((result) => `unmet:${result.id}`),
+    ...standing.map((failure) => `standing:${failure.criterionId}`),
+  ];
 
   return {
     passingCount,
@@ -89,6 +102,7 @@ export async function assessMilestoneRound(params: {
     judgeVerdict,
     criteria,
     checkResults,
+    standing,
     diffDigest,
   };
 }
@@ -167,6 +181,7 @@ async function judgeAcceptanceIfAvailable(params: {
   mergedArtifact: Artifact | null;
   criteria: AcceptanceCriterion[];
   checkResults: CheckResult[];
+  standing: StandingFailure[];
   proposed: AnchorAmendment[];
   registry: Registry;
   brain: Brain;
@@ -184,7 +199,7 @@ async function judgeAcceptanceIfAvailable(params: {
 
   const rubric = enrichRubric(
     params.registry,
-    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params.criteria, params.checkResults, params.proposed)}`,
+    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params)}`,
     judgeType,
     params.goal.intent,
   );
@@ -234,11 +249,13 @@ async function judgeAcceptanceIfAvailable(params: {
   return value;
 }
 
-function criteriaSummary(
-  criteria: AcceptanceCriterion[],
-  checkResults: CheckResult[],
-  proposed: AnchorAmendment[],
-): string {
+function criteriaSummary(params: {
+  criteria: AcceptanceCriterion[];
+  checkResults: CheckResult[];
+  standing: StandingFailure[];
+  proposed: AnchorAmendment[];
+}): string {
+  const { criteria, checkResults, standing, proposed } = params;
   const authored = criteria.map((criterion) => {
     const amendment = proposed.find((candidate) => candidate.criterionId === criterion.id);
     if (amendment !== undefined) {
@@ -247,6 +264,8 @@ function criteriaSummary(
         `before the code existed; proposed instead: "${amendment.to}", because ${amendment.evidence})`
       );
     }
+    const setAside = standing.find((candidate) => candidate.criterionId === criterion.id);
+    if (setAside !== undefined) return standingFailureLine(criterion.claim, setAside);
     const result = checkResults.find((candidate) => candidate.id === criterion.id);
     return `- [${result?.ok ? 'PASS' : 'FAIL'}] ${criterion.id}: ${criterion.claim} (${result?.detail ?? 'not run'})`;
   });

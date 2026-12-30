@@ -229,6 +229,12 @@ export interface Goal {
    */
   declaredCaptures?: DeclaredCaptures;
   /**
+   * Root-only: names among {@link declaredScripts} and {@link declaredCaptures}
+   * the tree may cite but is not held to. Every other declared name must pass
+   * before the tree can deliver, whatever the acceptance criteria say (ADR-032).
+   */
+  optionalChecks?: string[];
+  /**
    * Root-only: what the commission declared it needs from outside the repo — the
    * hosts files may come from, the files, and the facts to look up. In force for
    * the whole tree. No model writes this field, so no model can widen the hosts

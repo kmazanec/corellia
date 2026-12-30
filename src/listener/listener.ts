@@ -31,12 +31,13 @@ import type { Intent, MemoryPointer } from '../contract/goal.js';
 import type { Report } from '../contract/report.js';
 import type { DecisionBrief } from '../contract/decision.js';
 import { verifyEntryPoints } from '../library/script-runner.js';
+import { optionalChecksProblem } from '../library/commission-checks.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
 import { externalNeedsProblem } from '../library/external-needs.js';
 import { treeSpendUsd } from '../eventlog/tree-spend.js';
 import type { CommissionInput, StandingEnvelope } from '../contract/brief.js';
 import { improvementCommission, isImprovementCommission, recordRoutedBlockers } from './improvement-commission.js';
-import { bootstrapTarget, declaredScriptsFor } from './greenfield.js';
+import { bootstrapTarget, declaredScriptsFor, optionalChecksFor } from './greenfield.js';
 import { scopesOverlap } from './scope-overlap.js';
 
 // ── Public input types ────────────────────────────────────────────────────────
@@ -201,6 +202,10 @@ export class Listener {
   commission(input: CommissionInput): Promise<Report> {
     if (input.declaredScripts !== undefined) {
       const problem = declaredScriptsProblem(input.declaredScripts);
+      if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
+    }
+    if (input.optionalChecks !== undefined) {
+      const problem = optionalChecksProblem(input.optionalChecks, input);
       if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
     }
     if (input.external !== undefined) {
@@ -434,6 +439,7 @@ export class Listener {
     this.reservations.set(input.id, input);
 
     const declaredScripts = declaredScriptsFor(input);
+    const optionalChecks = optionalChecksFor(input);
     const rootGoal = {
       id: input.id,
       type: input.rootType ?? 'deliver-intent',
@@ -453,6 +459,7 @@ export class Listener {
       // layers it over its default sandbox for this tree only.
       ...(declaredScripts !== undefined ? { declaredScripts } : {}),
       ...(input.declaredCaptures !== undefined ? { declaredCaptures: input.declaredCaptures } : {}),
+      ...(optionalChecks.length > 0 ? { optionalChecks } : {}),
       ...(input.external !== undefined ? { external: input.external } : {}),
     };
 

@@ -64,6 +64,9 @@ export function withUnmetAcceptanceBlockers(
 ): Report {
   const unmet = assessment.checkResults.filter((result) => !result.ok);
   const blockers = [...(openQuestion !== undefined ? [openQuestion] : []), ...report.blockers];
+  if (assessment.criteriaTotal === 0) {
+    blockers.push('No acceptance criterion was assessed, so nothing shows that this work is done.');
+  }
   if (unmet.length > 0) {
     blockers.push(
       `Acceptance criteria not yet met (${assessment.passingCount}/${assessment.criteriaTotal}): ` +

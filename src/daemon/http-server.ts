@@ -17,6 +17,7 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { Listener } from '../listener/listener.js';
 import type { CommissionInput, FrontDoorStatus } from '../contract/brief.js';
+import { optionalChecksProblem } from '../library/commission-checks.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
 import { commissionIssueForm, isIssueForm } from './issue-intake.js';
 import { externalNeedsProblem } from '../library/external-needs.js';
@@ -106,6 +107,10 @@ function validateCommissionInput(body: Record<string, unknown>): string | null {
   const captures = body['declaredCaptures'];
   if (captures !== undefined && (captures === null || typeof captures !== 'object' || Array.isArray(captures))) {
     return 'Invalid CommissionInput: "declaredCaptures" must be an object of name → capture';
+  }
+  if (body['optionalChecks'] !== undefined) {
+    const problem = optionalChecksProblem(body['optionalChecks'], body);
+    if (problem !== null) return `Invalid CommissionInput: ${problem}`;
   }
   if (body['greenfield'] !== undefined && typeof body['greenfield'] !== 'boolean') {
     return 'Invalid CommissionInput: "greenfield" must be a boolean';
