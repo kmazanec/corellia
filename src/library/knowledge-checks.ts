@@ -678,7 +678,7 @@ const ENV_VAR_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
  * Scan a blob of artifact-authored text for any value-shaped secret. Returns the
  * name of the first pattern that matched, or null when the text is clean.
  */
-function scanForSecretValue(text: string): string | null {
+export function scanForSecretValue(text: string): string | null {
   for (const { name, re } of SECRET_VALUE_PATTERNS) {
     if (re.test(text)) return name;
   }

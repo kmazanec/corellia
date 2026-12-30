@@ -543,3 +543,29 @@ describe('assembly — knowledge wiring', () => {
     expect(types).not.toContain('knowledge-checked');
   });
 });
+
+describe('assembly — memory tools', () => {
+  it('gives a promote-memory goal in a sandboxed tree the tool its grant names', async () => {
+    const [store, sharedStore] = [new MemoryEventStore(), new MemoryEventStore()];
+    const lesson = { claim: 'Criteria must name the script that proves them', evidence: 'two runs blocked without one' };
+    const engine = new Engine({
+      registry: buildRegistry(starterTypes()),
+      brain: planBrain([
+        { kind: 'tool-calls', calls: [{ id: 'c1', name: 'write_memory', args: lesson }], usage: ZERO_USAGE },
+        { kind: 'artifact', artifact: { kind: 'text', text: 'Promoted.' }, usage: ZERO_USAGE },
+      ]),
+      store,
+      sharedStore,
+      memory: new NoopMemoryView(),
+      sandbox: { repoRoot: makeTempRepo(), declaredScripts: {} },
+    });
+    const spec = { layer: 'type', namespace: 'author-acceptance-criteria', lesson };
+    const report = await engine.run(makeGoal({ id: 'promote', type: 'promote-memory', spec }));
+
+    expect(report.blockers).toEqual([]);
+    expect(await store.list({ type: 'memory-written' })).toEqual([]);
+    expect(await sharedStore.list({ type: 'memory-written' })).toMatchObject([
+      { goalId: 'promote', pointer: { layer: 'type', namespace: 'author-acceptance-criteria', provenance: 'provisional' } },
+    ]);
+  });
+});

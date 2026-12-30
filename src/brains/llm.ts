@@ -503,7 +503,7 @@ function formatMemories(memories: MemoryPointer[]): string {
   }
   const lines = memories.map(
     (m) =>
-      `  [memory id=${m.id} layer=${m.layer} provenance=${m.provenance}]\n  "${m.content}"`,
+      `  [memory id=${m.id} layer=${m.layer} provenance=${m.provenance}]\n  ${JSON.stringify(m.content)}`,
   );
   return (
     'The following memory pointers were retrieved and injected by the spawner.\n' +

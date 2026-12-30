@@ -57,8 +57,17 @@ export interface Report {
   proof: string[];
   /** Lessons encountered, offered up for eval-gated promotion to memory by the parent. */
   lessons: string[];
-  /** Ids of the memories this goal actually used — the causal signal for reinforcement and decay. */
+  /**
+   * Ids of the memories this goal says it used — the causal signal for
+   * reinforcement and decay. Being given a memory is not using it.
+   */
   memoriesUsed: string[];
+  /**
+   * Set when `lessons` and `memoriesUsed` were already promoted and credited at
+   * an edge below this report, so a parent forwards them without acting on them
+   * again. Absent means the receiving edge still has to route them.
+   */
+  memoryRouted?: true;
   /** Friction reports; out-of-tree work the goal could not do, escalated as blockers. */
   blockers: string[];
   /** Out-of-scope discoveries — proposed root goals (tickets), never in-tree fixes. */

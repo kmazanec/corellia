@@ -7,6 +7,7 @@ import { stepLoopHardToolCallCap } from './step-loop-budget.js';
 import { buildStepLoopInitialTranscript } from './step-loop-context.js';
 import { isExploreThenEmitLeaf, type ReadOutputCache } from './step-loop-guards.js';
 import { groundScope, type CheckVocabulary, type ScopeGrounding } from './leaf-grounding.js';
+import { REPORT_MEMORY_TOOL_DEF } from './leaf-testimony.js';
 import { NOTE_TOOL_DEF, deriveToolDefs } from './step-loop-tools.js';
 
 export interface StepLoopCounters {
@@ -47,18 +48,21 @@ export function createStepLoopSession(params: {
   priorTranscript: StepTranscript | undefined;
   priorRejectionReasons: string[] | undefined;
   checkVocabulary?: CheckVocabulary;
+  /** Whether the leaf is asked what it used and learned. */
+  asksTestimony?: boolean;
 }): StepLoopSession {
   const remainingToolCalls = params.budget.toolCalls;
   const isExploreThenEmit = isExploreThenEmitLeaf(params.typeDef);
   const grounding = groundScope(params.sandboxRepoRoot, params.goal.scope);
 
   return {
-    tools: stepLoopTools(params.grants, params.broker),
+    tools: stepLoopTools(params.grants, params.broker, params.asksTestimony === true),
     transcript: buildStepLoopInitialTranscript({
       goal: params.goal,
       typeDef: params.typeDef,
       isExploreThenEmit,
       grounding,
+      asksTestimony: params.asksTestimony === true,
       checkVocabulary: params.checkVocabulary,
       remainingToolCalls,
       sandboxRepoRoot: params.sandboxRepoRoot,
@@ -89,9 +93,14 @@ export function createStepLoopSession(params: {
   };
 }
 
-function stepLoopTools(grants: string[], broker: { defs?: () => ToolDef[] }): ToolDef[] {
+function stepLoopTools(
+  grants: string[],
+  broker: { defs?: () => ToolDef[] },
+  asksTestimony: boolean,
+): ToolDef[] {
   return [
     ...deriveToolDefs(grants, broker),
     NOTE_TOOL_DEF,
+    ...(asksTestimony ? [REPORT_MEMORY_TOOL_DEF] : []),
   ];
 }

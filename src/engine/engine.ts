@@ -25,6 +25,7 @@ import type { ToolBroker } from '../contract/tool.js';
 import { lintLibrary } from '../library/constitution.js';
 import { DEFAULT_SENSITIVITY } from '../library/risk.js';
 import { loadFamilySkill } from '../library/skills.js';
+import { curateTools } from '../memory/curate-tools.js';
 import type { CheckContext } from '../contract/goal-type.js';
 import {
   type SandboxAssembly,
@@ -35,6 +36,7 @@ import {
   type TreeState,
 } from './tree-spend.js';
 import { repoShapeHint as buildRepoShapeHint } from './repo-shape-hint.js';
+import { memoryRoutingFor, type MemoryRouting } from './report-memory.js';
 import { runRootGoal } from './root-runner.js';
 import type { EngineOptions } from './options.js';
 import { createRecursiveRunner } from './recursive-runner.js';
@@ -168,11 +170,21 @@ export class Engine {
       registry: this.registry,
       store: this.store,
       now: this.now,
+      engineTools: (treeState) => curateTools(this.memoryRouting(treeState)),
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;
       },
       runTree: (treeState) => this._run(goal, treeState),
     });
+  }
+
+  private memoryRouting(treeState: TreeState): MemoryRouting {
+    const { store, sharedStore, brain, registry, goldenCapture, now } = this;
+    return memoryRoutingFor(
+      { store, sharedStore, brain, registry, goldenCapture, now },
+      treeState,
+      this.sandbox?.repoRoot,
+    );
   }
 
   private async _run(goal: Goal, treeState: TreeState): Promise<Report> {

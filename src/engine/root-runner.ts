@@ -2,6 +2,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { Report } from '../contract/report.js';
+import type { ToolImpl } from '../contract/tool.js';
 import {
   openLearnAssembly,
   openSandboxAssembly,
@@ -26,6 +27,8 @@ export async function runRootGoal(params: {
   registry: Registry;
   store: EventStore;
   now: () => number;
+  /** Tools that act on the engine's own stores rather than on the worktree. */
+  engineTools?: (treeState: TreeState) => ToolImpl[];
   setActiveAssembly: (assembly: SandboxAssembly | undefined) => void;
   runTree: (treeState: TreeState) => Promise<Report>;
 }): Promise<Report> {
@@ -86,6 +89,7 @@ async function runSandboxedRoot(
     params.store,
     params.now,
     treeState.deadline,
+    params.engineTools?.(treeState),
   );
   params.setActiveAssembly(assembly);
   let report: Report | undefined;

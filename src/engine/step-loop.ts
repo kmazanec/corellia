@@ -15,6 +15,7 @@ import { recordStepOutput } from './step-loop-step.js';
 import { boundStepLoopTranscript } from './step-loop-transcript.js';
 import type { StepLoopResult } from './step-loop-result.js';
 import type { CheckVocabulary } from './leaf-grounding.js';
+import type { LeafTestimony } from './leaf-testimony.js';
 
 export async function runStepLoop(params: {
   goal: Goal;
@@ -28,6 +29,8 @@ export async function runStepLoop(params: {
   priorRejectionReasons: string[] | undefined;
   /** The tree's declared check names, for types that mint acceptance checks. */
   checkVocabulary?: CheckVocabulary;
+  /** Collects what the leaf says about memory; absent, the leaf is not asked. */
+  testimony?: LeafTestimony | undefined;
   brain: Brain;
   store: EventStore;
   now: () => number;
@@ -52,6 +55,7 @@ export async function runStepLoop(params: {
     priorTranscript: params.priorTranscript,
     priorRejectionReasons: params.priorRejectionReasons,
     ...(params.checkVocabulary !== undefined ? { checkVocabulary: params.checkVocabulary } : {}),
+    asksTestimony: params.testimony !== undefined,
   });
   const {
     tools,
@@ -245,6 +249,7 @@ export async function runStepLoop(params: {
       budget: params.budget,
       transcript,
       scratchpad,
+      testimony: params.testimony,
       broker: params.broker,
       store: params.store,
       now: params.now,

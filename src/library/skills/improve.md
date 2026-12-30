@@ -78,8 +78,10 @@ A lesson is repo-specific when:
 - The lesson is "always do X for this repo" — not "always do X for every repo
   of this type."
 
-For repo-specific lessons: write the lesson to project memory via
-`promote-memory`. Do NOT open a branch or PR. Route the goal to `done` once the
+For repo-specific lessons: write the lesson to project memory via a
+`promote-memory` child whose spec is `{ "layer": "project", "namespace":
+"owner/name", "lesson": { "claim": "…", "evidence": "…" } }`. The namespace is the
+repo the lesson is about, in lower case. Do NOT open a branch or PR. Route the goal to `done` once the
 memory write is recorded in the event log as `memory-written`. Return a report
 stating the lesson and the memory pointer.
 

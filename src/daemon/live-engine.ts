@@ -34,9 +34,10 @@ import {
   rebindKnowledgeScan,
   type SandboxConfig,
 } from '../engine/assembly.js';
-import { projectMemory, unionMemoryViews } from '../eventlog/projections.js';
+import { memoryViewOver } from '../memory/ledger.js';
 import { buildSharedStore } from './config.js';
 import type { EventStore } from '../contract/events.js';
+import type { GoalTypeDef } from '../contract/goal-type.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
 import { extractRepoSlug } from '../engine/pr-tools.js';
@@ -52,6 +53,14 @@ import { execFileSync } from 'node:child_process';
 export function buildLiveRegistry() {
   const types = rebindKnowledgeScan(starterTypes());
   return { registry: createRegistry(types), types };
+}
+
+/** The live brain for a library. Throws when OPENROUTER_API_KEY is missing. */
+export function buildLiveBrain(types: readonly GoalTypeDef[]): LlmBrain {
+  // The names a split may use for its children. Judges are left out: the engine
+  // runs them at the edges, never as goals.
+  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
+  return new LlmBrain(openRouterConfig(), childTypes);
 }
 
 // ── Options ────────────────────────────────────────────────────────────────────
@@ -124,24 +133,14 @@ export interface LiveEngineOptions {
  */
 export function buildLiveEngine(opts: LiveEngineOptions): Engine {
   const { registry, types } = buildLiveRegistry();
-  // The names a split may use for its children. Judges are left out: the engine
-  // runs them at the edges, never as goals.
-  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
-  const brain = new LlmBrain(openRouterConfig(), childTypes);
+  const brain = buildLiveBrain(types);
 
   // The shared store holds the compounding type/global layers (ADR-049); the
-  // per-project store holds the project layer. Retrieval unions both views so a
-  // child sees this repo's project memory plus its goal-type's type namespace and
-  // the global layer — with provenance and layer labels intact per view.
+  // per-project store holds the project layer. Retrieval reads both, so a child
+  // sees this repo's project memory plus its goal-type's type namespace and the
+  // global layer, each labeled with its layer and provenance.
   const sharedStore = opts.sharedStore ?? buildSharedStore().store;
-
-  const memory = {
-    query: async (topic: string, scope: string[], ctx?: import('../contract/memory.js').MemoryQueryContext) =>
-      unionMemoryViews(
-        projectMemory(await opts.store.list()),
-        projectMemory(await sharedStore.list()),
-      ).query(topic, scope, ctx),
-  };
+  const memory = memoryViewOver([opts.store, sharedStore]);
 
   const engineOpts = {
     registry,

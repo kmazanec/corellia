@@ -372,6 +372,7 @@ describe('transport failure at the top rung', () => {
       tierIndex: 0,
       tierLadder: ['high'],
       priorAttempt: { artifact: textArtifact('prior'), verdict: transportVerdict },
+      memoriesUsed: ['m1'],
       brain: new ScriptedBrain(),
       store,
       now: () => 9,
@@ -387,5 +388,7 @@ describe('transport failure at the top rung', () => {
     expect(result.kind === 'blocked' ? result.report.blockers[0] : '').toContain('cannot converge');
     // The block still names the transport cause via findings.
     expect(result.kind === 'blocked' ? result.report.findings.join(' ') : '').toContain('timeout');
+    // A silent provider is no evidence against the memories the goal used.
+    expect(result.kind === 'blocked' ? result.report.memoriesUsed : undefined).toEqual([]);
   });
 });

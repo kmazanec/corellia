@@ -13,6 +13,8 @@ export async function runBlock(params: {
   store: EventStore;
   now: () => number;
   onBrief: ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
+  /** Memories the goal used, when the block is the goal's own failure rather than the tree's. */
+  memoriesUsed?: string[];
 }): Promise<Report> {
   const resolution = params.onBrief
     ? await params.onBrief(params.brief)
@@ -24,7 +26,7 @@ export async function runBlock(params: {
     brief: params.brief,
     resolution,
   });
-  const report = blockedReport(params.brief.question);
+  const report = blockedReport(params.brief.question, [], null, params.memoriesUsed);
   await params.store.append({
     type: 'emitted',
     at: params.now(),

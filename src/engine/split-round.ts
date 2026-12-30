@@ -12,6 +12,8 @@ import type {
 import { createCheckpointShaMemo } from './checkpoint-verify.js';
 import { refreshDriftedKnowledgeBeforeIntegrate } from './integrate-checkpoint.js';
 import type { FactsForRegions } from './knowledge-memory.js';
+import type { ContradictionJudge } from '../memory/contradiction-judge.js';
+import { repoKey } from '../memory/repo-key.js';
 import type { RegionScanner } from './structural-floor.js';
 import {
   appendChildSpawnedEvents,
@@ -31,6 +33,7 @@ import {
   type SplitIntegrationJudgment,
 } from './split-integration.js';
 import { repairIntegration } from './repair-integration.js';
+import { memoryForProject } from './report-memory.js';
 import { worktreeFilesArtifact, type TreeWorktree } from './worktree.js';
 
 export interface SplitRoundResult {
@@ -51,6 +54,8 @@ export async function runSplitRound(params: {
   store: EventStore;
   /** The shared type/global memory store (ADR-049); omit to keep every layer in `store`. */
   sharedStore?: EventStore;
+  /** Settles contradictions a child's lessons raise against what is already remembered (ADR-060). */
+  contradictionJudge?: ContradictionJudge;
   now: () => number;
   activeRepoRoot: string | undefined;
   worktree: TreeWorktree | undefined;
@@ -69,10 +74,12 @@ export async function runSplitRound(params: {
   persist: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal) => Promise<Report>;
 }): Promise<SplitRoundResult> {
+  const project = repoKey(params.activeRepoRoot);
+  const memory = memoryForProject(params.memory, project);
   const childGoals = await buildSplitChildGoals({
     parent: params.goal,
     children: params.children,
-    memory: params.memory,
+    memory,
   });
   await appendChildSpawnedEvents({
     parent: params.goal,
@@ -116,18 +123,31 @@ export async function runSplitRound(params: {
   const comprehendBlockers =
     comprehendMerge.kind === 'handled' ? comprehendMerge.blockers : [];
 
+  // Children spawned to refresh knowledge or repair a seam are not part of the
+  // split's result, but what they learned and used is routed like any child's.
+  const integrationGoals: Goal[] = [];
+  const integrationReports: Report[] = [];
   const { mergedArtifact, integration } = await integrateWithRepair({
     ...params,
+    memory,
     checkpointShaMemo: params.checkpointShaMemo ?? createCheckpointShaMemo(),
     comprehendMerge,
     childReports,
+    async runChild(goal) {
+      const report = await params.runChild(goal);
+      integrationGoals.push(goal);
+      integrationReports.push(report);
+      return report;
+    },
   });
 
   const promotion = await promoteChildReports({
-    childGoals,
-    childReports,
+    childGoals: [...childGoals, ...integrationGoals],
+    childReports: [...childReports, ...integrationReports],
     store: params.store,
     ...(params.sharedStore !== undefined ? { sharedStore: params.sharedStore } : {}),
+    ...(params.contradictionJudge !== undefined ? { judge: params.contradictionJudge } : {}),
+    ...(project !== undefined ? { project } : {}),
     now: params.now,
   });
   const report = buildSplitRoundReport({

@@ -192,6 +192,7 @@ webhook), and ignores every other event.
 | `pr-opened` | `pr-opened` | `url`, `branch` |
 | `emitted` **at a tree root** | `tree-done` / `tree-failed` | `blockers` when failed |
 | `partial-delivered` | `tree-partial` | `blockedModules` |
+| `memory-conflict` with resolution `escalated` | `memory-conflict` | none beyond `text`; the claims stay in the log (ADR-060) |
 
 Every payload also carries `goalId`, `at`, and a ready-to-render `text` one-liner
 (the field most webhook bridges display directly). A tree terminal notifies **only

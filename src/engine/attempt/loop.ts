@@ -8,6 +8,7 @@ import type { RiskClass, SensitivityFact } from '../../contract/risk.js';
 import type { ToolBroker } from '../../contract/tool.js';
 import { debitAttempt } from '../budget-events.js';
 import { checkVocabularyFrom, type CheckVocabulary } from '../leaf-grounding.js';
+import { createLeafTestimony, statesTestimony, type LeafTestimony } from '../leaf-testimony.js';
 import { exhaustedBrief } from '../reports.js';
 import {
   debitTreeState,
@@ -62,7 +63,7 @@ export interface AttemptRunnerDeps {
   enforceToolCallBudget: boolean;
   goldenCapture: boolean;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
-  runBlock: (goal: Goal, brief: DecisionBrief) => Promise<Report>;
+  runBlock: (goal: Goal, brief: DecisionBrief, memoriesUsed?: string[]) => Promise<Report>;
   ceilingReport: (goal: Goal, treeState: TreeState) => Promise<Report>;
 }
 
@@ -70,6 +71,8 @@ export interface AttemptLoopContext extends AttemptLoopInput {
   deps: AttemptRunnerDeps;
   typeDef: GoalTypeDef;
   brainConfig: BrainConfig | undefined;
+  /** What the leaf says about memory, or undefined for a type that is not asked. */
+  testimony: LeafTestimony | undefined;
 }
 
 type AttemptIterationResult =
@@ -88,11 +91,13 @@ async function runAttemptLoop(
   deps: AttemptRunnerDeps,
   input: AttemptLoopInput,
 ): Promise<Report> {
+  const typeDef = deps.registry.get(input.goal.type);
   const context: AttemptLoopContext = {
     ...input,
     deps,
-    typeDef: deps.registry.get(input.goal.type),
+    typeDef,
     brainConfig: brainConfigFor(deps.brain),
+    testimony: statesTestimony(typeDef) ? createLeafTestimony(input.goal.memories) : undefined,
   };
   let state = createAttemptLoopState({
     budget: input.goal.budget,
@@ -120,6 +125,7 @@ async function runAttemptIteration(
     };
   }
 
+  context.testimony?.beginAttempt();
   const debitedState = await debitAttemptCounter(context, state);
   const production = await produceArtifactForAttempt(context, debitedState);
   if (production.kind !== 'artifact') {
@@ -169,6 +175,7 @@ async function produceArtifactForAttempt(
     broker: context.deps.effectiveBroker(),
     sandboxRepoRoot: context.deps.sandboxRepoRoot(),
     ...vocabularyFor(context),
+    testimony: context.testimony,
     brain: context.deps.brain,
     registry: context.deps.registry,
     store: context.deps.store,
@@ -248,7 +255,11 @@ async function evaluateProducedArtifact(
     debitUsage: (usage) => debitTreeState(context.treeState, usage),
     hasReachedCeiling: () => hasReachedSpendCeiling(context.treeState),
     blockOnToolCallExhausted: () =>
-      context.deps.runBlock(context.goal, exhaustedBrief(context.goal, 'toolCalls')),
+      context.deps.runBlock(
+        context.goal,
+        exhaustedBrief(context.goal, 'toolCalls'),
+        context.testimony?.usedInAnyAttempt(),
+      ),
     resolveFailure: (failure) =>
       handleAttemptFailure({
         context,
@@ -276,6 +287,7 @@ async function evaluateProducedArtifact(
         debitUsage: (usage) => debitTreeState(context.treeState, usage),
         hasReachedCeiling: () => hasReachedSpendCeiling(context.treeState),
       }),
+    testimony: context.testimony,
     persist: context.deps.persistLeafKnowledge,
   });
   return continueAfterEvaluation(context, evaluation);

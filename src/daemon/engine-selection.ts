@@ -10,7 +10,7 @@ import type { EventStore } from '../contract/events.js';
 import type { PatternStore } from '../contract/pattern.js';
 import { buildSimulatedEngine } from '../dev/simulated-engine.js';
 import type { Engine } from '../engine/engine.js';
-import { buildDeclaredScripts } from './config.js';
+import { buildDeclaredScripts, sharedStoreBeside } from './config.js';
 import { buildLiveEngine, deriveRepoSlug } from './live-engine.js';
 
 export interface EngineDeps {
@@ -86,7 +86,13 @@ export function selectEngine({ store, patterns }: EngineDeps): Engine {
           }
         : {}),
     };
-    const engine = buildLiveEngine({ store, sandbox, goldenCapture: true, patterns });
+    const engine = buildLiveEngine({
+      store,
+      sharedStore: sharedStoreBeside(store),
+      sandbox,
+      goldenCapture: true,
+      patterns,
+    });
     console.log('[engine]: live engine — commissions will be processed via OpenRouter');
     const defaultScriptNames = Object.keys(declaredScripts);
     console.log(

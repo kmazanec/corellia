@@ -31,6 +31,8 @@ export async function resolveAttemptFailure(params: {
   /** Partial work salvaged from the worktree, carried on a blocked report so a
    * resume starts from the partial diff instead of an empty worktree. */
   salvagedArtifact: Artifact | null;
+  /** Memories the goal used in any attempt, named on a blocked report. */
+  memoriesUsed?: string[];
   brain: Brain;
   store: EventStore;
   now: () => number;
@@ -39,6 +41,8 @@ export async function resolveAttemptFailure(params: {
   hasReachedCeiling: () => boolean;
   onCeilingReached: () => Promise<Report>;
 }): Promise<AttemptFailureResolution> {
+  // A provider that never answered says nothing about the memories the goal used.
+  const memoriesUsed = isTransportFailure(params.verdict) ? [] : (params.memoriesUsed ?? []);
   const escalatedFinding = params.verdict.findings.find(
     (finding) => finding.gating && finding.escalated,
   );
@@ -52,6 +56,7 @@ export async function resolveAttemptFailure(params: {
         `Escalated finding requires human decision: ${escalatedFinding.title}`,
         params.verdict.findings.map((finding) => finding.title),
         params.salvagedArtifact,
+        memoriesUsed,
       ),
       brief: escalatedBrief(params.goal, escalatedFinding),
     });
@@ -67,6 +72,7 @@ export async function resolveAttemptFailure(params: {
         `Isomorphic failure detected (signature: ${params.verdict.failureSignature}) — escalating to block`,
         params.verdict.findings.map((finding) => finding.title),
         params.salvagedArtifact,
+        memoriesUsed,
       ),
       brief: isomorphicBrief(params.goal, params.verdict.failureSignature!),
     });
@@ -132,8 +138,8 @@ export async function resolveAttemptFailure(params: {
   // live-tail run 16 died exactly here. A SECOND consecutive transport failure
   // (visible via priorAttempt's signature) falls through and blocks honestly.
   if (
-    params.verdict.failureSignature === 'step-loop:transport' &&
-    params.priorAttempt?.verdict.failureSignature !== 'step-loop:transport'
+    isTransportFailure(params.verdict) &&
+    (params.priorAttempt === undefined || !isTransportFailure(params.priorAttempt.verdict))
   ) {
     return { kind: 'escalated', tier: params.tier, budget: params.budget };
   }
@@ -150,6 +156,7 @@ export async function resolveAttemptFailure(params: {
       brief.question,
       params.verdict.findings.map((finding) => finding.title),
       params.salvagedArtifact,
+      memoriesUsed,
     ),
     brief,
   });
@@ -182,10 +189,14 @@ function isomorphicFailure(
   // window, not the model repeating a mistake. Exempt it from isomorphism; the
   // attempt budget and the tier ladder (a different model per rung) bound the
   // retries instead. (provider-timeout-isomorphic-block; live-tail runs 1/7/9.)
-  if (verdict.failureSignature === 'step-loop:transport') return false;
+  if (isTransportFailure(verdict)) return false;
   return priorAttempt !== undefined
     && verdict.failureSignature !== undefined
     && priorAttempt.verdict.failureSignature === verdict.failureSignature;
+}
+
+function isTransportFailure(verdict: Verdict): boolean {
+  return verdict.failureSignature === 'step-loop:transport';
 }
 
 function prescribedRepairs(verdict: Verdict): string[] {

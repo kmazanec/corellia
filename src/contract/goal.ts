@@ -102,10 +102,11 @@ export interface MemoryPointer {
    */
   layer: 'project' | 'type' | 'global';
   /**
-   * The goal-type this memory is scoped to, set ONLY on a `type`-layer pointer —
-   * type memory is "how *this operation* is done well," so it is namespaced by the
-   * operation (the goal-type name) and retrieved only for goals of that same type.
-   * Absent on `project` and `global` pointers, which are not type-scoped.
+   * What this memory is scoped to within its layer. On a `type` pointer it is the
+   * goal-type: type memory is "how *this operation* is done well," so it is
+   * retrieved only for goals of that same type. On a `project` pointer it is the
+   * repo the fact is about, so repos that share one log do not share facts; absent
+   * when the repo is unknown. Never set on a `global` pointer.
    */
   namespace?: string;
   /** The pointer text — what to recall and where to look, not the full body. */

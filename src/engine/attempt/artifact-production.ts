@@ -12,6 +12,7 @@ import {
   type StepLoopResult,
 } from '../step-loop-result.js';
 import { isToolGranted } from '../step-loop-tools.js';
+import type { LeafTestimony } from '../leaf-testimony.js';
 import type { CheckVocabulary } from '../leaf-grounding.js';
 import { repairHintsFor } from './repair-hints.js';
 import { salvageWorktreeArtifact } from './worktree-salvage.js';
@@ -55,6 +56,8 @@ export async function produceAttemptArtifact(params: {
   sandboxRepoRoot: string | undefined;
   /** The tree's declared check names, for types that mint acceptance checks. */
   checkVocabulary?: CheckVocabulary;
+  /** Collects what the leaf says about memory while it works. */
+  testimony?: LeafTestimony | undefined;
   brain: Brain;
   registry: Registry;
   store: EventStore;
@@ -92,6 +95,7 @@ async function produceWithStepLoop(
     priorTranscript: params.state.priorLoopTranscript,
     priorRejectionReasons: priorRejectionReasons(params.state.priorAttempt),
     ...(params.checkVocabulary !== undefined ? { checkVocabulary: params.checkVocabulary } : {}),
+    testimony: params.testimony,
     brain: params.brain,
     store: params.store,
     now: params.now,

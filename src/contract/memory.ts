@@ -9,8 +9,8 @@ import type { MemoryPointer } from './goal.js';
 
 /**
  * How a query narrows the retrievable layers to what is relevant to the child.
- * Only the type layer is namespaced (by goal-type); project and global always
- * match on topic alone.
+ * The type layer is namespaced by goal-type and the project layer by repo;
+ * global memory matches on topic alone.
  */
 export interface MemoryQueryContext {
   /**
@@ -19,6 +19,12 @@ export interface MemoryQueryContext {
    * (project + global only) — so an existing caller that omits it is unchanged.
    */
   goalType?: string;
+  /**
+   * The repo the child works in, as `owner/name` where a remote names it. A
+   * `project` memory written for a different repo is excluded; one that names no
+   * repo stays eligible, as does every project memory when this is absent.
+   */
+  project?: string;
 }
 
 /**

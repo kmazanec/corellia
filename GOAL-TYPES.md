@@ -170,12 +170,13 @@ human:
 goals for drift-fired categories. There is no separate bootstrap type —
 discovery is just-in-time, and the split gate spawns these as dependencies.
 
-### judge — six types
+### judge — seven types
 
 | Type (family) | Input → output | Grant (summary) | Calibration | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- |
 | **`judge-split`** (arbiter) · **core** | parent goal + proposed children + dependency structure (+ split-memo if consulted) → verdict `{sound, complete, dependency-correct}` + rationale | read-only: retrieval API | golden replays — where decomposition diverged from the human PR | sonnet → opus | yes |
 | **`judge-integration`** (arbiter) · **core** | original parent goal + assembled result + children reports → verdict + rationale | read-only: worktree, retrieval API | golden replays at pinned SHA | sonnet → opus | yes |
+| **`judge-contradiction`** (arbiter) | two claims from one memory namespace that the deterministic screen suspects → whether both can be followed (policy, not the judge, says which stands: ADR-060) | read-only; the two claims are all it sees | golden replays of captured pairs | mid → high | yes |
 | **`judge-acceptance`** (critique) | cumulative merged artifact + frozen acceptance criteria + this round's deterministic check RESULTS → gating verdict (its `pass` is load-bearing in the milestone ship gate, ADR-031) + quality findings that become next-round decide hints | read-only; no write grant | acceptance golden sets | sonnet → opus | yes |
 | **`critique-code`** (critique) | diff + spec + convention/exemplar pointers → verdict + findings (the mimicry bar: *could a team member have written this?*) | read code; `find_symbol`, `find_exemplar` | code golden sets | sonnet → opus | yes |
 | **`critique-ui`** (critique) | running UI / screenshots + spec + design-system pointers → verdict + findings | drive browser; screenshot; read token files | UI golden sets | sonnet → opus | yes |
@@ -198,8 +199,8 @@ artifact falls out of the scan for free.
 
 | Type (family) | Input → output | Grant (summary) | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- |
-| **`promote-memory`** (curate) | candidate lesson from a child's report + target layer → governed memory write (provisional) or rejection | memory-store write — the curate family holds the only memory-write grants in the library | "general, true, non-harmful beyond this project?" + contradiction-check | sonnet → opus | yes |
-| **`consolidate-memory`** (curate, scheduled) | a namespace + its event history → distilled semantic memories; eviction proposals ("dreaming") | memory-store write; event-log read | distillations verifiable against the episodes they summarize | sonnet → opus | yes |
+| **`promote-memory`** (curate) | spec `{ layer, namespace?, lesson: { claim, evidence } }` → governed memory write (provisional) or rejection | memory-store write — the curate family holds the only memory-write grants in the library | "general, true, non-harmful beyond this project?" + contradiction-check | sonnet → opus | yes |
+| **`consolidate-memory`** (curate; run by `corellia consolidate`) | spec `{ layer, namespace?, memories }` folded from the log by the spawner → near-duplicates merged, each source retired with a `memory-evicted` event ("dreaming") | memory-store write; event-log read | the memory tools check each merge: two or more sources on one subject, none opposed, a trusted memory retired only into a trusted one | sonnet → opus | yes |
 | **`propose-pattern`** (improve) | recurrence cluster from the event log (same spec-shape, similar runtime splits) → split-memo draft, **provisional** | event-log read; pattern-store write (provisional only — **trusted requires the human signoff**: the authority gap) | the split eval run against the memo's history of shapes | opus → human | yes |
 | **`improve-factory`** (improve) | blocker reports + stated rejection reasons implicating the harness → **factory-repo PR** (prompts, skills, scripts, eval sets, new type definitions), routed by generality | factory-repo branch + PR; spawn (may investigate, draft, test); repo-specific lessons re-route to `promote-memory` | constitution lint (deterministic) → factory-maintainer review (the human gate) | opus → human | no |
 
@@ -214,7 +215,7 @@ human-reviewed PR — the improvement loop never touches a product repo.
 | Tier | Types | Why |
 | --- | --- | --- |
 | **haiku** | `map-repo` | mechanical extraction with deterministic self-validation |
-| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
+| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `investigate`, all seven judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
 | **opus** | `deliver-intent`, `design-arch`, `freeze-contract`, `propose-pattern`, `improve-factory` | the five places a bad output poisons everything beneath or after it: the root split, the design, the shared shape, the structure, the harness |
 
 The assignment rule, position-free: *does this step require weighing
