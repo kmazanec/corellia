@@ -21,8 +21,11 @@ import type { SandboxConfig } from '../engine/assembly.js';
 import type { Engine } from '../engine/engine.js';
 import { operatorGitToken, type GitTokenSource } from '../engine/git-token.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
+import { scrubEnv } from '../engine/scrub-env.js';
+import { sharedStoreBeside } from './config.js';
 import { liveSandbox, logSandbox, selectSimulatedEngine } from './engine-selection.js';
-import { buildLiveBrain, buildLiveEngine } from './live-engine.js';
+import { buildLiveBrain, buildLiveEngine, withLiveTools } from './live-engine.js';
+import { semanticSearchFromEnv } from './semantic-search.js';
 
 /** Where a job's repo is on this worker's disk. */
 export interface JobWorkspace {
@@ -43,7 +46,7 @@ export interface JobEngine {
 
 export interface JobEngineOptions {
   store: EventStore;
-  /** The shared type/global memory store; defaults to the env-configured one. */
+  /** The shared type/global memory store; defaults to the one the host's environment names. */
   sharedStore?: EventStore;
   patterns: PatternStore;
   /** The worker's environment with its secrets, for jobs that bring no credentials of their own. */
@@ -67,7 +70,7 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
   const sandbox = liveSandbox(opts.workspace.repoRoot);
   const engine = buildLiveEngine({
     store: opts.store,
-    ...(opts.sharedStore !== undefined ? { sharedStore: opts.sharedStore } : {}),
+    sharedStore: opts.sharedStore ?? sharedStoreBeside(opts.store, opts.host),
     patterns: opts.patterns,
     sandbox,
     brain: UNBOUND_BRAIN,
@@ -79,16 +82,24 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
     engine,
     usesCredentials: true,
     bind(claimed, workspace) {
-      const { brain, refusal } = jobBrain(claimed, opts);
-      engine.bindJob({ brain, refusal, sandbox: jobSandbox(claimed, workspace, opts) });
+      const model = claimed.credentials?.model ?? hostModelCredential(opts.host);
+      const { brain, refusal } = jobBrain(claimed.job, model, opts);
+      const sandbox = withLiveTools({
+        ...jobSandbox(claimed, workspace, opts),
+        ...jobSemanticSearch(claimed.job, model, workspace, opts.host),
+      });
+      engine.bindJob({ brain, refusal, sandbox });
       return () => engine.bindJob(null);
     },
   };
 }
 
 /** The job's brain, and whether the org's key it runs on has been refused since. */
-function jobBrain({ job, credentials }: ClaimedJob, opts: JobEngineOptions): { brain: Brain; refusal: () => Error | null } {
-  const model = credentials?.model ?? hostModelCredential(opts.host);
+function jobBrain(
+  job: JobRecord,
+  model: ModelCredential,
+  opts: JobEngineOptions,
+): { brain: Brain; refusal: () => Error | null } {
   let refused: CredentialRefusal | null = null;
   const fetchImpl = keyedFetch({
     keys: model.env,
@@ -100,6 +111,21 @@ function jobBrain({ job, credentials }: ClaimedJob, opts: JobEngineOptions): { b
       : {}),
   });
   return { brain: buildLiveBrain(jobModelEnv(opts.host, model.env), fetchImpl), refusal: () => refused };
+}
+
+/**
+ * Search by meaning over the job's checkout, paid for by whoever pays for the
+ * job's model calls. An org's job sees the operator's embedding settings but none
+ * of the operator's keys, so it searches only where its own key can.
+ */
+function jobSemanticSearch(
+  job: JobRecord,
+  model: ModelCredential,
+  { repoRoot }: JobWorkspace,
+  host: Readonly<NodeJS.ProcessEnv>,
+): Pick<SandboxConfig, 'semanticIndex'> {
+  const env = model.source === 'house' ? host : { ...scrubEnv(host), ...model.env };
+  return semanticSearchFromEnv(repoRoot, job.repo, env, host['DATABASE_URL']);
 }
 
 /** A job that brings no model credential runs on the worker's own keys. */
@@ -115,14 +141,12 @@ function hostModelCredential(host: Readonly<NodeJS.ProcessEnv>): ModelCredential
 function jobSandbox({ job, credentials }: ClaimedJob, { repoRoot }: JobWorkspace, opts: JobEngineOptions): SandboxConfig {
   const git = credentials?.git ?? null;
   const sandbox = git === null ? liveSandbox(repoRoot) : liveSandbox(repoRoot, job.repo);
-  if (sandbox.prBoundary === undefined) return { ...sandbox, knowledge: true };
+  if (sandbox.prBoundary === undefined) return sandbox;
 
   const gitToken: GitTokenSource =
     git === null ? operatorGitToken(opts.host) : jobGitToken({ repo: job.repo, claimed: git, refresh: () => opts.gitFor(job) });
   return {
     ...sandbox,
-    // The read-only retrieval tools, as buildLiveEngine registers for its own sandbox.
-    knowledge: true,
     prBoundary: {
       ...sandbox.prBoundary,
       gitToken,

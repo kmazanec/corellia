@@ -1,7 +1,13 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
+import { consolidationInput } from '../../memory/curation-spec.js';
 
 export function curateTypes(): GoalTypeDef[] {
   return [
+    /**
+     * `promote-memory` — takes one lesson into the layer and namespace its spec
+     * names, or rejects it. The spec carries the lesson and the place; the
+     * brokered `write_memory` tool holds the write to both.
+     */
     {
       name: 'promote-memory',
       kind: 'evolve',
@@ -15,21 +21,16 @@ export function curateTypes(): GoalTypeDef[] {
     },
 
     /**
-     * `consolidate-memory` — scheduled distillation pass over a namespace's
-     * episode history. Reads the full event log for the namespace, distils the
-     * durable semantic signal into a smaller set of memory entries, and surfaces
-     * eviction candidates for maintainer review. It never permanently deletes —
-     * that authority is not delegated.
+     * `consolidate-memory` — merges the memories of one namespace that say the
+     * same thing. The spawner (`src/memory/consolidate.ts`) folds the event log
+     * and puts the namespace's memories, with their record of use, in the spec.
+     *
+     * It writes through `write_memory` and `retire_memory`, which hold the rules:
+     * a merge needs two sources on one subject, and a trusted memory leaves only
+     * for another trusted one. A retired memory's text stays in the log.
      *
      * Grants: memory.write (curate family) + event-log.read only. No product
      * repo access, no pattern-store access.
-     *
-     * Tier: mid (distillation is specified well enough). Escalates to high
-     * when the namespace has contradictory or unusually dense episodes.
-     *
-     * Deep harness content (distillation heuristics, eviction thresholds,
-     * contradiction-resolution policy) is iteration 6 work — the current
-     * harness section carries the family skill plus the minimal type card.
      */
     {
       name: 'consolidate-memory',
@@ -40,6 +41,7 @@ export function curateTypes(): GoalTypeDef[] {
       deterministic: [],
       judgeType: null,
       grants: ['memory.write', 'event-log.read'],
+      validateInput: consolidationInput,
     },
   ];
 }

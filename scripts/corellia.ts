@@ -18,6 +18,8 @@
  *   trust      promote a memo provisional → trusted (the authority gap; --by required).
  *   distrust   demote a memo trusted → provisional (deliberate; --by required).
  *   conform    replay a run's log and assert its runtime conduct invariants.
+ *   memory     list what is remembered, and settle conflicts only a person can.
+ *   consolidate  merge memories that say the same thing (--list runs no model).
  */
 
 import pg from 'pg';
@@ -27,9 +29,11 @@ import { parseLabelArgs, runLabel } from '../src/eventlog/label-cli.js';
 import { parseConformArgs, runConform } from '../src/eventlog/conform-cli.js';
 import { parseCalibrateArgs, runCalibrate } from '../src/eval/golden/calibrate-cli.js';
 import { parseTrustArgs, runTrust, runPatternsList } from '../src/eventlog/patterns-cli.js';
-import { buildStore, buildPatternStore } from '../src/daemon/config.js';
+import { buildStore, buildPatternStore, sharedStoreBeside } from '../src/daemon/config.js';
 import { parseCommissionArgs, runCommission } from '../src/daemon/commission-cli.js';
-import { deriveRepoSlug } from '../src/daemon/live-engine.js';
+import { buildLiveBrain, buildLiveRegistry, deriveRepoSlug } from '../src/daemon/live-engine.js';
+import { parseConsolidateArgs, runConsolidate } from '../src/memory/consolidate-cli.js';
+import { parseMemoryArgs, runMemory } from '../src/memory/memory-cli.js';
 import { enqueueJob } from '../src/substrate/pg-enqueue.js';
 import { loadDotEnv } from '../src/env.js';
 
@@ -40,7 +44,7 @@ const io: LogsConsole = {
 
 const [command, ...rest] = process.argv.slice(2);
 
-const COMMANDS = 'commission, logs, label, calibrate, patterns, trust, distrust, conform';
+const COMMANDS = 'commission, logs, label, calibrate, patterns, trust, distrust, conform, memory, consolidate';
 
 /**
  * Open the event store and the pattern store on the daemon's substrate (Pg when
@@ -121,6 +125,20 @@ async function main(): Promise<number> {
       const { code } = await runConform(parseConformArgs(rest), io, process.env);
       return code;
     }
+    case 'memory':
+      return withStores(({ store }) => runMemory(parseMemoryArgs(rest), [store, sharedStoreBeside(store)], io));
+    case 'consolidate':
+      return withStores(({ store }) =>
+        runConsolidate(
+          parseConsolidateArgs(rest),
+          [store, sharedStoreBeside(store)],
+          () => {
+            const { registry } = buildLiveRegistry();
+            return { registry, brain: buildLiveBrain() };
+          },
+          io,
+        ),
+      );
     case undefined:
       io.error('corellia: no command given');
       io.error(`  commands: ${COMMANDS}`);

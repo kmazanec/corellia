@@ -202,9 +202,10 @@ export type FactoryEvent =
    * A candidate memory contradicted one already in its namespace. `superseded`:
    * the candidate replaced it; `kept-existing`: the candidate was dropped;
    * `escalated`: neither could be preferred, so the candidate is held out of
-   * retrieval until a human resolves it.
+   * retrieval until a human resolves it. `decidedBy` names that human; absent
+   * means policy settled it.
    */
-  | { type: 'memory-conflict'; at: number; goalId: string; candidate: MemoryPointer; existingId: string; resolution: 'superseded' | 'kept-existing' | 'escalated'; reason: string }
+  | { type: 'memory-conflict'; at: number; goalId: string; candidate: MemoryPointer; existingId: string; resolution: 'superseded' | 'kept-existing' | 'escalated'; reason: string; decidedBy?: string }
   /** A memory left the retrievable set. The projection forgets; the log remembers. */
   | { type: 'memory-evicted'; at: number; goalId: string; memoryId: string; reason: 'contradicted' | 'consolidated' | 'decayed'; supersededBy?: string }
   /** A non-commissioned root goal was filed for human triage (DESIGN.md "Admission"). */

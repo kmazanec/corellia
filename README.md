@@ -42,6 +42,7 @@ summary.
 | `src/contract/` | The frozen type layer — the one handoff schema every layer is built on. No engine or brain logic here. |
 | `src/engine/` | The recursive engine (`engine.ts`) and pure budget accounting (`budget.ts`). Drives receive → decide → attempt-loop → repair → integrate → emit. |
 | `src/eventlog/` | The append-only event stores (`JsonlEventStore`, `InMemoryEventStore`) and pure projection functions (`renderTree`, `traceStats`, `projectMemory`). Every read-model is a fold over the log. |
+| `src/memory/` | Memory as a fold over the log: relevance, credit, the contradiction check on write, and consolidation (ADR-060). Operated with `corellia memory` and `corellia consolidate`. |
 | `src/library/` | The starter set of goal-type definitions (`starterTypes()`), the deterministic check library (`checks.ts`), and `createRegistry()`. |
 | `src/brains/` | `ScriptedBrain` (deterministic, for tests and demos) and `LlmBrain` (any OpenAI-compatible endpoint). |
 | `src/substrate/` | Durable store implementations: `PgEventStore`, `PgPatternStore`, and `InMemoryPatternStore`. |

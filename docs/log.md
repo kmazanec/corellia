@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Memory governance** landed (ADR-060, live proof pending). Leaves state lessons and
+  name the memories they used, and only those are credited. Every write is checked
+  for contradiction, and a trusted memory is never displaced by a new claim.
+  `corellia consolidate` merges near-duplicates.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/10-memory-governance.md).
 - **Semantic retrieval** landed (ADR-057, live proof pending). Leaves can search the
   target repo by meaning and get ranked pointers. Off until an embedding model is
   configured, because it sends repo text to a provider.

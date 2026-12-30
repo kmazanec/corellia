@@ -161,4 +161,8 @@ export const GRANT_TOOL_MAP = {
   // and writes image/response files — side effects above the judge/learn/evolve
   // ceiling, so the constitution confines this grant to make-kind types.
   run_capture: ['capture.run'],
+  // Governed writes to memory (ADR-060). Only the curate family holds the grant;
+  // the tools check every write against the goal's spec and the log.
+  write_memory: ['memory.write'],
+  retire_memory: ['memory.write'],
 } as const satisfies Record<string, readonly string[]>;

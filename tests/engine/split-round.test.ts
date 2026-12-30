@@ -56,6 +56,12 @@ const unusedBrain: Brain = {
 describe('split round runner', () => {
   it('spawns children, runs dependencies, merges, promotes, and returns child outcomes', async () => {
     const store = new MemoryEventStore();
+    await store.append({
+      type: 'memory-written',
+      at: 0,
+      goalId: 'earlier',
+      pointer: { id: 'm1', layer: 'project', content: 'an earlier lesson', provenance: 'provisional' },
+    });
     const registry = buildRegistry([nonLeafTypeDef({ name: 'splitter' })]);
     const goal = makeGoal({ id: 'root', type: 'splitter' });
     const children = [
@@ -110,6 +116,7 @@ describe('split round runner', () => {
       { goalId: 'root', childId: 'root/a', dependsOn: [] },
     ]);
     expect(await store.list({ type: 'memory-written' })).toMatchObject([
+      { goalId: 'earlier' },
       { goalId: 'root/a' },
     ]);
     expect(await store.list({ type: 'memory-reinforced' })).toMatchObject([

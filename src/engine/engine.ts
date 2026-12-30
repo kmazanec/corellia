@@ -25,6 +25,7 @@ import type { ToolBroker } from '../contract/tool.js';
 import { lintLibrary } from '../library/constitution.js';
 import { DEFAULT_SENSITIVITY } from '../library/risk.js';
 import { loadFamilySkill } from '../library/skills.js';
+import { curateTools } from '../memory/curate-tools.js';
 import type { CheckContext } from '../contract/goal-type.js';
 import {
   type SandboxAssembly,
@@ -35,6 +36,7 @@ import {
   type TreeState,
 } from './tree-spend.js';
 import { repoShapeHint as buildRepoShapeHint } from './repo-shape-hint.js';
+import { memoryRoutingFor, type MemoryRouting } from './report-memory.js';
 import { runRootGoal } from './root-runner.js';
 import type { EngineOptions, JobBinding } from './options.js';
 import { createRecursiveRunner } from './recursive-runner.js';
@@ -180,6 +182,7 @@ export class Engine {
       registry: this.registry,
       store: this.store,
       now: this.now,
+      engineTools: (treeState) => curateTools(this.memoryRouting(treeState)),
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;
       },
@@ -197,6 +200,15 @@ export class Engine {
     const refused = report.blockers.length > 0 ? refusal() : null;
     if (refused !== null) throw refused;
     return report;
+  }
+
+  private memoryRouting(treeState: TreeState): MemoryRouting {
+    const { store, sharedStore, registry, goldenCapture, now } = this;
+    return memoryRoutingFor(
+      { store, sharedStore, brain: this.job.brain ?? this.brain, registry, goldenCapture, now },
+      treeState,
+      (this.job.sandbox ?? this.sandbox)?.repoRoot,
+    );
   }
 
   private async _run(goal: Goal, treeState: TreeState): Promise<Report> {

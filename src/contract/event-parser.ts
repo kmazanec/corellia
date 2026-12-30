@@ -221,7 +221,8 @@ const EVENT_VALIDATORS = {
     hasObject(event, 'candidate') &&
     hasString(event, 'existingId') &&
     hasSetValue(event, 'resolution', CONFLICT_RESOLUTIONS) &&
-    hasString(event, 'reason'),
+    hasString(event, 'reason') &&
+    hasOptionalString(event, 'decidedBy'),
   'memory-evicted': (event) =>
     hasString(event, 'memoryId') &&
     hasSetValue(event, 'reason', EVICTION_REASONS) &&

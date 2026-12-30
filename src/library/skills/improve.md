@@ -76,9 +76,10 @@ Choose between two mutually exclusive routes before drafting any child.
 A lesson is repo-specific when the blocker comes from something true only of
 that project (its conventions, stack, or team decisions), or when fixing the
 factory for it would break other repos: "always do X for this repo", not "for
-every repo of this kind". Spawn exactly one `promote-memory` child whose spec
-states the lesson, the repo it holds for, and the log lines that show it. Do NOT
-open a branch or PR.
+every repo of this kind". Spawn exactly one `promote-memory` child whose spec is
+`{ "layer": "project", "namespace": "owner/name", "lesson": { "claim": "…",
+"evidence": "…" } }`. The namespace is the repo the lesson is about, in lower
+case, and the evidence is the log lines that show it. Do NOT open a branch or PR.
 
 **Route B — repo-agnostic fix → branch + PR on the factory repo**
 

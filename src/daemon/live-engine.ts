@@ -36,10 +36,11 @@ import {
   rebindKnowledgeScan,
   type SandboxConfig,
 } from '../engine/assembly.js';
-import { projectMemory, unionMemoryViews } from '../eventlog/projections.js';
+import { memoryViewOver } from '../memory/ledger.js';
 import { buildExternalAccess, buildSharedStore } from './config.js';
 import { semanticSearchFromEnv } from './semantic-search.js';
 import type { EventStore } from '../contract/events.js';
+import type { GoalTypeDef } from '../contract/goal-type.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
 import { extractRepoSlug } from '../engine/pr-tools.js';
@@ -126,6 +127,16 @@ export interface LiveEngineOptions {
   patterns?: PatternStore;
 }
 
+/**
+ * A sandbox with the tools every live tree has: the read-only retrieval tools,
+ * and the outside world as the operator's environment allows it. The tools are a
+ * per-leaf capability, grant-checked on each call, so having them is not the
+ * coverage gate, which {@link LiveEngineOptions.knowledge} turns on.
+ */
+export function withLiveTools(sandbox: SandboxConfig): SandboxConfig {
+  return { ...sandbox, knowledge: true, external: { ...buildExternalAccess(), ...sandbox.external } };
+}
+
 // ── Builder ────────────────────────────────────────────────────────────────────
 
 /**
@@ -151,18 +162,11 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
   const brain = opts.brain ?? buildLiveBrain();
 
   // The shared store holds the compounding type/global layers (ADR-049); the
-  // per-project store holds the project layer. Retrieval unions both views so a
-  // child sees this repo's project memory plus its goal-type's type namespace and
-  // the global layer — with provenance and layer labels intact per view.
+  // per-project store holds the project layer. Retrieval reads both, so a child
+  // sees this repo's project memory plus its goal-type's type namespace and the
+  // global layer, each labeled with its layer and provenance.
   const sharedStore = opts.sharedStore ?? buildSharedStore().store;
-
-  const memory = {
-    query: async (topic: string, scope: string[], ctx?: import('../contract/memory.js').MemoryQueryContext) =>
-      unionMemoryViews(
-        projectMemory(await opts.store.list()),
-        projectMemory(await sharedStore.list()),
-      ).query(topic, scope, ctx),
-  };
+  const memory = memoryViewOver([opts.store, sharedStore]);
 
   const engineOpts = {
     registry,
@@ -170,17 +174,13 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
     store: opts.store,
     sharedStore,
     memory,
-    // Always register the read-only retrieval tools in the broker. They are a
-    // per-leaf capability (grant-checked per call), not a run-mode choice, so a
-    // leaf granted retrieval.api can always use them. The coverage GATE below is
-    // the run-mode choice, kept separate behind opts.knowledge.
-    // semantic_search joins them only when an embedding provider is configured.
-    sandbox: {
-      ...semanticSearchFromEnv(opts.sandbox.repoRoot, deriveRepoSlug(opts.sandbox.repoRoot)),
+    sandbox: withLiveTools({
+      // Whoever brings the brain holds the model keys, and so brings the index too.
+      ...(opts.brain === undefined
+        ? semanticSearchFromEnv(opts.sandbox.repoRoot, deriveRepoSlug(opts.sandbox.repoRoot))
+        : {}),
       ...opts.sandbox,
-      knowledge: true,
-      external: { ...buildExternalAccess(), ...opts.sandbox.external },
-    },
+    }),
     goldenCapture: opts.goldenCapture ?? true,
     ...(opts.patterns !== undefined ? { patterns: opts.patterns } : {}),
   };

@@ -9,6 +9,7 @@ import type { Finding, Verdict } from '../../contract/verdict.js';
 import { debitTokenUsage } from '../budget-events.js';
 import { runDeterministicGate } from '../deterministic-gate.js';
 import { judgeLeafArtifact } from '../leaf-judge.js';
+import type { LeafTestimony } from '../leaf-testimony.js';
 import { isDeliveryRefusal, deliveryRefusalVerdict } from './delivery-refusal.js';
 import { salvageWorktreeArtifact } from './worktree-salvage.js';
 import { checkEmissionAuthority } from './emission-authority.js';
@@ -59,6 +60,8 @@ export async function evaluateAttemptArtifact(params: {
     budget: Parameters<typeof evaluateAttemptArtifact>[0]['state']['budget'],
     tier: Tier,
   ) => Promise<RecheckArtifactResult>;
+  /** What the leaf said about memory, carried onto the report it emits. */
+  testimony?: LeafTestimony | undefined;
   persist: (goal: Goal, artifact: Artifact) => Promise<void>;
 }): Promise<AttemptArtifactEvaluationResult> {
   let state = params.state;
@@ -184,6 +187,7 @@ export async function evaluateAttemptArtifact(params: {
       artifact: evalParams.artifact,
       store: evalParams.store,
       now: evalParams.now,
+      testimony: evalParams.testimony,
       persist: evalParams.persist,
     }),
   };
@@ -249,6 +253,7 @@ async function handleFailingVerdict(
         artifact: successArtifact,
         store: params.store,
         now: params.now,
+        testimony: params.testimony,
         persist: params.persist,
       }),
   });

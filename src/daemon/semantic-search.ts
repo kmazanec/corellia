@@ -23,11 +23,15 @@ import { PgVectorLog } from '../substrate/pg-vector-log.js';
  *
  * @param repo - names the repo in a shared database: its GitHub slug, or null to
  *   fall back to its path, which only one machine can recognise.
+ * @param env - the embedding settings and the keys they may name.
+ * @param databaseUrl - where vectors are shared, for a caller whose `env` holds
+ *   one job's keys and not the factory's own secrets.
  */
 export function semanticSearchFromEnv(
   repoRoot: string,
   repo: string | null,
   env: NodeJS.ProcessEnv = process.env,
+  databaseUrl: string | undefined = env['DATABASE_URL'],
 ): Pick<SandboxConfig, 'semanticIndex'> {
   try {
     const config = embeddingsConfig(env);
@@ -35,8 +39,8 @@ export function semanticSearchFromEnv(
     refuseLeakableKey(env);
 
     const embedder = httpEmbedder(config);
-    const log: VectorLog = env['DATABASE_URL']
-      ? new PgVectorLog(env['DATABASE_URL'], { repo: repo ?? repoRoot, space: embedder.space })
+    const log: VectorLog = databaseUrl
+      ? new PgVectorLog(databaseUrl, { repo: repo ?? repoRoot, space: embedder.space })
       : new FileVectorLog(join(repoRoot, '.corellia', 'semantic-index'), embedder.space);
     console.log(`[semantic-search] on: text from the target repo is sent to ${new URL(config.baseUrl).host}`);
     return { semanticIndex: new SemanticIndex(embedder, new ScanningVectorStore(log)) };

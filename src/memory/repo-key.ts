@@ -1,0 +1,61 @@
+/**
+ * The name project memory is filed under: which repo a fact is about. Several
+ * repos can share one log, and what is true of one is not evidence about
+ * another.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { basename, dirname, resolve } from 'node:path';
+
+const known = new Map<string, string>();
+
+/**
+ * `owner/name` from the origin remote, or the repo directory's name when there is
+ * no remote. Undefined when the path is not a git repo. Every checkout of one
+ * repo gets the same key, worktrees included.
+ */
+export function repoKey(repoRoot: string | undefined): string | undefined {
+  if (repoRoot === undefined || repoRoot.length === 0) return undefined;
+  const key = known.get(repoRoot) ?? deriveRepoKey(repoRoot);
+  if (key !== undefined) known.set(repoRoot, key);
+  return key;
+}
+
+function deriveRepoKey(repoRoot: string): string | undefined {
+  const commonDir = git(repoRoot, 'rev-parse', '--git-common-dir');
+  if (commonDir === undefined) return undefined;
+  const remote = git(repoRoot, 'remote', 'get-url', 'origin');
+  return (remote !== undefined ? remoteName(remote) : undefined) ?? basename(dirname(resolve(repoRoot, commonDir)));
+}
+
+/**
+ * The last two path segments of a hosted remote. Only the path is read, so
+ * credentials written into a remote URL never become part of a key. A remote that
+ * is a local directory names no host and gives no key.
+ */
+export function remoteName(remote: string): string | undefined {
+  const path = hostedPath(remote);
+  if (path === undefined) return undefined;
+  const segments = path.replace(/\/+$/, '').replace(/\.git$/i, '').split('/').filter((segment) => segment.length > 0);
+  return segments.length === 0 ? undefined : segments.slice(-2).join('/').toLowerCase();
+}
+
+function hostedPath(remote: string): string | undefined {
+  if (/^(?:https?|ssh|git):\/\//i.test(remote)) {
+    try {
+      return new URL(remote).pathname;
+    } catch {
+      return undefined;
+    }
+  }
+  return /^[^/\s]+@[^/\s:]+:(.+)$/.exec(remote)?.[1];
+}
+
+function git(repoRoot: string, ...args: string[]): string | undefined {
+  try {
+    const out = execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return out.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}

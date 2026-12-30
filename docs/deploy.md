@@ -160,6 +160,22 @@ Losing this is data loss — it is the factory's memory.
 The embedding cache is not: `corellia_region_vectors` in Postgres, or
 `.corellia/semantic-index/` in the target repo without it. Either can be dropped
 at any time and is rebuilt, at the provider's price, by the searches that need it.
+With `DATABASE_URL` set, every memory layer lives in Postgres, so all workers
+share one memory. Without it, type and global memory sit in a second JSONL log
+(`CORELLIA_SHARED_LOG`, default `out/_shared/memory.jsonl`) that needs the same
+care. Setting `CORELLIA_SHARED_LOG` beside `DATABASE_URL` keeps those two layers
+in that file (ADR-049, ADR-060).
+
+Memory needs an operator now and then:
+
+- `corellia memory` lists what is remembered; `--retired` lists what is gone and
+  why.
+- `corellia memory conflicts` lists contradictions waiting on a person, and
+  `corellia memory resolve <id> --keep candidate|existing --by <name>` settles one.
+- `corellia consolidate --list` says which namespaces have gathered enough to
+  merge, and `corellia consolidate` merges them. It calls the model, so it needs
+  `OPENROUTER_API_KEY`, and runs each namespace under a $1 ceiling. Nothing
+  schedules it.
 
 **Backup (Postgres volume):**
 
@@ -273,7 +289,8 @@ its worktrees and history are durable.
 - **Get pushed the moments that matter** — set `CORELLIA_NOTIFY_WEBHOOK` (via
   `.env`) to a webhook URL and the daemon POSTs a compact JSON payload when a tree
   blocks on a decision brief, parks, resumes, opens a PR, or reaches a terminal
-  outcome (done/failed/partial) — so an operator is not polling `GET /status`.
+  outcome (done/failed/partial), or when two memories contradict each other and
+  a person has to decide — so an operator is not polling `GET /status`.
   Optional `CORELLIA_NOTIFY_HEADERS` (a JSON object) carries webhook auth. Payload
   schema and the curated event set are in docs/observability.md.
 

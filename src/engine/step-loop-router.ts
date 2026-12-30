@@ -9,6 +9,7 @@ import {
   readWithoutWriteNudge,
 } from './make-progress-nudge.js';
 import type { ScopeGrounding } from './leaf-grounding.js';
+import { REPORT_MEMORY_TOOL_DEF, type LeafTestimony } from './leaf-testimony.js';
 import { addNote, type Scratchpad } from './scratchpad.js';
 import {
   READ_ONLY_TOOL_NAMES,
@@ -45,6 +46,8 @@ export interface StepToolRoutingParams {
   budget: Budget;
   transcript: StepTranscript;
   scratchpad: Scratchpad;
+  /** Collects what the leaf says about memory; absent, `report_memory` is not offered. */
+  testimony?: LeafTestimony | undefined;
   broker: ToolBroker;
   store: EventStore;
   now: () => number;
@@ -71,6 +74,11 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
   for (const call of params.calls) {
     if (call.name === 'note') {
       await routeNoteToolCall(params, call);
+      continue;
+    }
+
+    if (params.testimony !== undefined && call.name === REPORT_MEMORY_TOOL_DEF.name) {
+      await routeTestimonyCall(params, call, params.testimony);
       continue;
     }
 
@@ -162,6 +170,28 @@ async function routeNoteToolCall(params: StepToolRoutingParams, call: ToolCall):
     callId: call.id,
     content: landed ? 'Noted.' : 'note: empty text ignored',
   });
+}
+
+/**
+ * Record what the leaf says about memory. The lessons themselves reach the log
+ * only on the report, after their checks, so the event carries no text of theirs.
+ */
+async function routeTestimonyCall(
+  params: StepToolRoutingParams,
+  call: ToolCall,
+  testimony: LeafTestimony,
+): Promise<void> {
+  const { ok, reply } = testimony.record(call.args);
+  await params.store.append({
+    type: 'tool-call',
+    at: params.now(),
+    goalId: params.goal.id,
+    tool: call.name,
+    callId: call.id,
+    outcome: ok ? 'ran' : 'refused',
+    ...(ok ? {} : { reason: reply }),
+  });
+  params.transcript.push({ role: 'tool', callId: call.id, content: reply });
 }
 
 async function refuseDuplicateRead(params: StepToolRoutingParams, call: ToolCall): Promise<boolean> {

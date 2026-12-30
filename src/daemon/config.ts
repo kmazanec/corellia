@@ -247,16 +247,24 @@ function sanitizeRepoSegment(repoRoot: string): string {
  *   CORELLIA_SHARED_LOG set → JsonlEventStore at that path.
  *   else                    → JsonlEventStore at defaultSharedLogPath().
  *
- * v1 is JSONL-only: even under DATABASE_URL (the per-project Pg path), the shared
- * store falls back to the JSONL default so the compounding still works. A shared
- * Pg table is a clean follow-on behind this same seam. Sinks are NOT fanned out
- * here — the shared store carries only memory writes, and the per-project store
- * already owns the observability fan-out for a run.
+ * Sinks are NOT fanned out here — the shared store carries only memory writes,
+ * and the per-project store already owns the observability fan-out for a run.
  */
-export function buildSharedStore(): StoreHandle {
-  const path = process.env['CORELLIA_SHARED_LOG'] ?? defaultSharedLogPath();
+export function buildSharedStore(env: NodeJS.ProcessEnv = process.env): StoreHandle {
+  const path = env['CORELLIA_SHARED_LOG'] ?? defaultSharedLogPath();
   const jsonl = new JsonlEventStore(path);
   return { store: jsonl, close: () => Promise.resolve() };
+}
+
+/**
+ * The store the type and global layers live in beside `project`. On Postgres it is
+ * the same database (ADR-060): every worker already shares it, and a file on one
+ * worker's disk would hide its lessons from the rest. CORELLIA_SHARED_LOG, when
+ * set, still names a separate log.
+ */
+export function sharedStoreBeside(project: EventStore, env: NodeJS.ProcessEnv = process.env): EventStore {
+  const onPostgres = Boolean(env['DATABASE_URL']) && !env['CORELLIA_SHARED_LOG'];
+  return onPostgres ? project : buildSharedStore(env).store;
 }
 
 /**

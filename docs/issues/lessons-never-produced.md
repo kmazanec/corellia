@@ -4,7 +4,7 @@ title: Produce lessons, and find them again
 description: Every report the engine builds carries an empty lesson list, so memory is never written; and a stored lesson matches only a goal whose whole title it contains.
 tags: [engine, memory, lessons, retrieval]
 timestamp: 2026-12-30
-status: open
+status: fixed-pending-live-proof
 kind: bug
 severity: high
 ---
@@ -33,3 +33,18 @@ and the query is the child's title.
 
 A lesson from one tree is injected into a related goal of the next, is named in
 that goal's report, and decays when the goal it advised fails.
+
+## Resolution
+
+2026-12-30 (ADR-060). A leaf states up to three lessons, and names the memories
+it used, with the `report_memory` tool of the step loop. Each lesson is a claim
+with evidence, passes the secret and process-clean checks, and starts
+provisional. Retrieval matches on shared subject terms through one function used
+for every store. Only named memories are credited, and a blocked goal counts
+against the ones it used.
+
+`tests/memory/lesson-lifecycle.test.ts` proves the acceptance hint with a scripted
+brain on the in-memory, JSONL, and Postgres stores.
+
+**Remaining proof:** two live trees on one repo, where a lesson from the first is
+injected into the second and named in its report.

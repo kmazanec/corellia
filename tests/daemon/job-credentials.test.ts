@@ -16,10 +16,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CredentialProvider, JobCredentials } from '../../src/contract/credentials.js';
+import type { JobRecord } from '../../src/contract/jobs.js';
 import { CredentialedLink } from '../../src/credentials/credentialed-link.js';
 import { withholdSecrets } from '../../src/daemon/host-secrets.js';
 import { buildJobEngine } from '../../src/daemon/job-engine.js';
 import { WorkerLoop } from '../../src/daemon/worker-loop.js';
+import type { SandboxConfig } from '../../src/engine/assembly.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { Listener } from '../../src/listener/listener.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
@@ -234,6 +236,39 @@ describe('what a job runs on', () => {
   it('must be something: with no key at all the job is blocked, saying which to set', async () => {
     const { run } = await startWorker({ credentialsOf: () => onHost, modelFetch: scriptedModel([]), host: {} });
     expect(await run('job-1')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('OPENROUTER_API_KEY') as string });
+  });
+});
+
+describe("the tools bound with a job", () => {
+  const SETTINGS = { CORELLIA_ASSET_HOSTS: 'cdn.example.com', CORELLIA_EMBEDDINGS_MODEL: 'embed-1' };
+
+  /** The sandbox a job with these credentials runs in, on a worker with these settings. */
+  function boundSandbox(credentials: JobCredentials, settings: Record<string, string>): SandboxConfig {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    Object.assign(process.env, HOST, settings);
+    const jobs = buildJobEngine({
+      store: new InMemoryEventStore(),
+      patterns: new InMemoryPatternStore(),
+      host: withholdSecrets(),
+      workspace: { repoRoot: checkout },
+      gitFor: async () => null,
+    });
+    const bindJob = vi.spyOn(jobs.engine, 'bindJob');
+    jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout });
+    return bindJob.mock.calls[0]![0]!.sandbox!;
+  }
+
+  it("follow the operator's settings, with the retrieval tools always there", () => {
+    const sandbox = boundSandbox(onOrgKey, SETTINGS);
+    expect(sandbox.knowledge).toBe(true);
+    expect(sandbox.external?.operatorHosts).toEqual(['cdn.example.com']);
+    expect(sandbox.semanticIndex).toBeDefined();
+  });
+
+  it("never spend the operator's embedding key on an org's job", () => {
+    const settings = { ...SETTINGS, CORELLIA_EMBEDDINGS_API_KEY_ENV: 'EMBED_API_KEY', EMBED_API_KEY: 'house-embedding-key' };
+    expect(boundSandbox(onOrgKey, settings).semanticIndex).toBeUndefined();
+    expect(boundSandbox(onHouseKey, settings).semanticIndex).toBeDefined();
   });
 });
 

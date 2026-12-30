@@ -13,6 +13,8 @@ interface BriefParams {
   store: EventStore;
   now: () => number;
   onBrief: ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
+  /** Memories the goal used, when the block is the goal's own failure rather than the tree's. */
+  memoriesUsed?: string[];
 }
 
 /**
@@ -35,7 +37,7 @@ export async function raiseBrief(params: BriefParams): Promise<void> {
 
 export async function runBlock(params: BriefParams): Promise<Report> {
   await raiseBrief(params);
-  const report = blockedReport(params.brief.question);
+  const report = blockedReport(params.brief.question, [], null, params.memoriesUsed);
   await params.store.append({
     type: 'emitted',
     at: params.now(),

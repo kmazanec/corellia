@@ -65,6 +65,9 @@ every tool's arguments are.
 `Embedder` is a port; the real one (`src/brains/embeddings.ts`) is a fetch client
 for an OpenAI-compatible `/embeddings` endpoint. The OpenRouter key goes only to
 OpenRouter: a different base URL has to name its own key variable.
+A queue job searches on the key that pays for its model calls (ADR-053): a job on
+an org's key never uses the operator's embedding key, and has no search by meaning
+when that is the only key the endpoint takes.
 
 ### Storage and the size limit
 

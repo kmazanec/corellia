@@ -211,6 +211,7 @@ export async function openSandboxAssembly(
   store: EventStore,
   now: () => number = () => Date.now(),
   deadlineMs?: number,
+  engineTools: readonly ToolImpl[] = [],
 ): Promise<SandboxAssembly> {
   // Reap stale tree worktrees before opening this run's. The default pass removes
   // only worktrees whose branch is fully merged into the current branch (their
@@ -366,6 +367,7 @@ export async function openSandboxAssembly(
       ...prTools,
       ...issueTools,
       ...external.tools,
+      ...engineTools,
     ],
   });
 

@@ -50,7 +50,15 @@ export interface NotificationSinkOptions {
  */
 export interface NotificationPayload {
   /** Which curated moment this is. */
-  kind: 'blocked' | 'parked' | 'resumed' | 'pr-opened' | 'tree-done' | 'tree-failed' | 'tree-partial';
+  kind:
+    | 'blocked'
+    | 'parked'
+    | 'resumed'
+    | 'pr-opened'
+    | 'tree-done'
+    | 'tree-failed'
+    | 'tree-partial'
+    | 'memory-conflict';
   /** The tree/goal the event concerns. */
   goalId: string;
   /** Wall-clock ms of the underlying event. */
@@ -89,6 +97,7 @@ const NOTIFIED_TYPES: ReadonlySet<FactoryEvent['type']> = new Set([
   'pr-opened',
   'emitted',
   'partial-delivered',
+  'memory-conflict',
 ]);
 
 export class NotificationSink implements EventSink {
@@ -185,6 +194,16 @@ export class NotificationSink implements EventSink {
           at: event.at,
           text: `Tree ${event.goalId} delivered partially — ${event.blockedModules.length} module(s) blocked`,
           blockedModules: event.blockedModules,
+        };
+      case 'memory-conflict':
+        // Only a conflict waiting on a person is worth a push; policy settled the rest.
+        // The claims stay in the log, where the operator reads them.
+        if (event.resolution !== 'escalated') return undefined;
+        return {
+          kind: 'memory-conflict',
+          goalId: event.goalId,
+          at: event.at,
+          text: `Memory conflict needs a decision: ${event.reason}. Run \`corellia memory conflicts\`.`,
         };
       default:
         return undefined;

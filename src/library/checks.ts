@@ -344,7 +344,7 @@ export { criteriaWellFormed } from './acceptance-criteria.js';
  * Patterns that identify factory-process references in code comments.
  * These are skeleton-level approximations; exact comment parsing is not required.
  */
-const PROCESS_REFERENCE_PATTERNS: RegExp[] = [
+export const PROCESS_REFERENCE_PATTERNS: readonly RegExp[] = [
   /F-[0-9]/,
   /build plan/i,
   /per the (?:plan|spec)/i,

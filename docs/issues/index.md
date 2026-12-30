@@ -55,7 +55,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [greenfield-criteria-grounding](greenfield-criteria-grounding.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, greenfield, anchors, explore-economy, deliver-intent |
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
-| [lessons-never-produced](lessons-never-produced.md) | bug | open | engine, memory, lessons, retrieval |
+| [lessons-never-produced](lessons-never-produced.md) | bug | fixed-pending-live-proof | engine, memory, lessons, retrieval |
 | [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | partially-fixed | milestone-loop, engine, live-proof |
 | [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |
 | [operator-console-ui](operator-console-ui.md) | future-work | partially-fixed | ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door |
@@ -117,7 +117,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [duplicate-read-return-cached-value](duplicate-read-return-cached-value.md) | bug | fixed-pending-live-proof | in-run-stall, engine, broker |
 | [factory-okf-discipline](factory-okf-discipline.md) | idea | fixed-pending-live-proof | factory, docs, okf, constitution, self-hosting |
 | [improvement-envelope-dollar-accounting](improvement-envelope-dollar-accounting.md) | bug | fixed-pending-live-proof | listener, budget, improvement-loop, cost |
-| [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | open | engine, memory, governance, consolidation |
+| [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | fixed-pending-live-proof | engine, memory, governance, consolidation |
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | open | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
 | [ride-along-items](ride-along-items.md) | future-work | partially-fixed | ride-along, future-work, roadmap |

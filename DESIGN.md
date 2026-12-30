@@ -545,7 +545,8 @@ spawn and integrate edges, which keeps the recursive operation pure:
   problem rather than a prompt-injection problem.
 - **Contradiction-check on write**: a new memory is checked for conflict with
   existing ones; conflicts escalate to resolution rather than silently
-  coexisting.
+  coexisting. A trusted memory is never displaced by a new claim; two unproven
+  ones resolve to the newer; a person decides the rest (ADR-060).
 - **Eviction**: failure-correlated memories decay out; staleness decays; the
   store must be able to forget. **Consolidation** — episodic → semantic
   distillation, "dreaming" — is itself a scheduled goal-type: the factory runs

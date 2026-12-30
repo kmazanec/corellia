@@ -22,6 +22,7 @@ import {
 } from './milestone/round-assessment.js';
 import { reDecideMilestoneRound } from './milestone/redecide-round.js';
 import { runSplitRound } from './split-round.js';
+import { createContradictionJudge } from '../memory/contradiction-judge.js';
 import { debitTreeState, type TreeState } from './tree-spend.js';
 import { commitRound, outOfScopeChanges, type TreeWorktree } from './worktree.js';
 
@@ -85,6 +86,10 @@ export function createSplitRunner(deps: {
       goldenCapture: deps.goldenCapture,
       store: deps.store,
       ...(deps.sharedStore !== undefined ? { sharedStore: deps.sharedStore } : {}),
+      contradictionJudge: createContradictionJudge({
+        ...deps,
+        debitUsage: (usage) => debitTreeState(treeState, usage),
+      }),
       now: deps.now,
       activeRepoRoot: deps.activeWorktree()?.repoRoot,
       worktree: deps.activeWorktree(),

@@ -43,3 +43,4 @@ the slices fan out.
 - [06 — Greenfield scaffold and deploy kit](06-greenfield-and-deploy-kit.md)
 - [07 — The factory runs its own backlog](07-factory-runs-its-own-backlog.md)
 - [08 — Semantic retrieval](08-semantic-retrieval.md)
+- [10 — Memory governance](10-memory-governance.md)

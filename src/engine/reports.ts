@@ -8,6 +8,7 @@ export function blockedReport(
   reason: string,
   findings: string[] = [],
   salvagedArtifact: Artifact | null = null,
+  memoriesUsed: string[] = [],
 ): Report {
   return {
     // A blocked make leaf may still have written partial work to the worktree;
@@ -16,19 +17,24 @@ export function blockedReport(
     artifact: salvagedArtifact,
     proof: [],
     lessons: [],
-    memoriesUsed: [],
+    // A blocked goal teaches nothing it can vouch for, but what it leaned on is
+    // named so the failure counts against it.
+    memoriesUsed,
     blockers: [reason],
     findings,
     learned: '',
   };
 }
 
-export function buildReport(goal: Goal, artifact: Artifact): Report {
+export function buildReport(
+  artifact: Artifact,
+  said: Pick<Report, 'lessons' | 'memoriesUsed'> = { lessons: [], memoriesUsed: [] },
+): Report {
   return {
     artifact,
     proof: [],
-    lessons: [],
-    memoriesUsed: goal.memories.map((memory) => memory.id),
+    lessons: said.lessons,
+    memoriesUsed: said.memoriesUsed,
     blockers: [],
     findings: [],
     learned: '',

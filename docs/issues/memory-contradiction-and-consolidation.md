@@ -4,7 +4,7 @@ title: Memory governance gaps — no contradiction-check on write, no consolidat
 description: The memory contract's contradiction-check-on-write is unimplemented and consolidate-memory is a type definition with no runtime path, so conflicting memories coexist silently and the store never distills or dreams.
 tags: [engine, memory, governance, consolidation]
 timestamp: 2026-07-07
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: low
 ---
@@ -40,3 +40,21 @@ Writing a lesson that directly contradicts an existing trusted memory produces a
 conflict event/resolution path, not two coexisting opposites; and a
 `consolidate-memory` goal can actually be spawned and produce distillations
 against a real namespace.
+
+## Resolution
+
+2026-12-30 (ADR-060). Every memory write goes through one admission step. A
+deterministic screen looks for an opposed claim in the same namespace,
+`judge-contradiction` settles what it suspects, and policy decides who stands. A
+trusted memory is never displaced by a new claim, and a repeated dissent goes to
+a person through `corellia memory conflicts` and `resolve`.
+
+`corellia consolidate` runs `consolidate-memory` over the namespaces that are due.
+The curate family holds two brokered tools, `write_memory` and `retire_memory`.
+Each eviction is an event, and the original text stays in the log.
+
+`tests/memory/admission.test.ts` and `tests/memory/consolidation.test.ts` prove both
+halves of the acceptance hint on the in-memory, JSONL, and Postgres stores.
+
+**Remaining proof:** `corellia consolidate` with a live model over a namespace that
+real runs have filled. A schedule for it is separate work.

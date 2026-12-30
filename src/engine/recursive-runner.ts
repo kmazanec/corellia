@@ -27,6 +27,7 @@ import {
 import { enterGoal } from './goal-entry.js';
 import type { ExternalWorld } from './external/world.js';
 import type { EngineKnowledge } from './options.js';
+import { memoryRoutingFor, routeReportMemory } from './report-memory.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
 import { fsRegionScanner } from './region-scanner.js';
@@ -176,13 +177,13 @@ function dispatchDecision(
   }
 }
 
-function runSatisfyDecision(
+async function runSatisfyDecision(
   deps: RecursiveRunnerDeps,
   goal: Goal,
   treeState: TreeState,
   decision: ReadySatisfyDecision,
 ): Promise<Report> {
-  return createAttemptRunner({
+  const report = await createAttemptRunner({
     registry: deps.registry,
     brain: deps.brain,
     store: deps.store,
@@ -196,7 +197,7 @@ function runSatisfyDecision(
     enforceToolCallBudget: deps.enforceToolCallBudget,
     goldenCapture: deps.goldenCapture,
     persistLeafKnowledge: deps.persistLeafKnowledge,
-    runBlock: (blockGoal, brief) => runBlockFor(deps, blockGoal, brief),
+    runBlock: (blockGoal, brief, memoriesUsed) => runBlockFor(deps, blockGoal, brief, memoriesUsed),
     ceilingReport: (ceilingGoal, ceilingTreeState) =>
       runCeilingReport(deps, ceilingGoal, ceilingTreeState),
   }).runAttemptLoop({
@@ -207,6 +208,12 @@ function runSatisfyDecision(
     entryRisk: decision.entry.entryRisk,
     treeState,
   });
+  // A leaf's memory streams are routed at its parent's integrate edge. A root has
+  // no parent, so what it used and learned is routed here.
+  if (goal.parentId === null) {
+    await routeReportMemory(goal, report, memoryRoutingFor(deps, treeState, deps.activeWorktree()?.repoRoot));
+  }
+  return report;
 }
 
 function runSplitDecision(
@@ -328,6 +335,7 @@ function runBlockFor(
   deps: RecursiveRunnerDeps,
   goal: Goal,
   brief: DecisionBrief,
+  memoriesUsed: string[] = [],
 ): Promise<Report> {
   return runBlock({
     goal,
@@ -335,6 +343,7 @@ function runBlockFor(
     store: deps.store,
     now: deps.now,
     onBrief: deps.onBrief(),
+    memoriesUsed,
   });
 }
 

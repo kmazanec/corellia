@@ -158,6 +158,24 @@ describe('NotificationSink — event selection', () => {
     expect(p.branch).toBe('feat/x');
   });
 
+  it('POSTs a memory conflict only when it waits on a person, and sends none of its text', async () => {
+    const { sink, calls, drain } = harness();
+    const conflict = (resolution: 'escalated' | 'superseded' | 'kept-existing'): FactoryEvent => ({
+      type: 'memory-conflict',
+      at: 6_000,
+      goalId: 'root/a',
+      candidate: { id: 'mem:new', layer: 'project', content: 'the claim itself', provenance: 'provisional' },
+      existingId: 'mem:old',
+      resolution,
+      reason: 'a second goal disagrees',
+    });
+    for (const resolution of ['superseded', 'kept-existing', 'escalated'] as const) sink.emit(conflict(resolution));
+    await drain();
+    expect(calls.map((call) => call.payload.kind)).toEqual(['memory-conflict']);
+    expect(calls[0]!.payload.text).toContain('corellia memory conflicts');
+    expect(JSON.stringify(calls)).not.toContain('the claim itself');
+  });
+
   it('ignores irrelevant events — no webhook call', async () => {
     const { sink, calls, drain } = harness();
     sink.emit({ type: 'step', at: 1, goalId: 'root', index: 0, outputKind: 'artifact' });

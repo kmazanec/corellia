@@ -42,6 +42,7 @@ const WRITE_ATTRIBUTABLE: ReadonlySet<FactoryEvent['type']> = new Set([
 const CORE_JUDGE_TYPE_NAMES: ReadonlySet<string> = new Set([
   'judge-split',
   'judge-integration',
+  'judge-contradiction',
   'judge-acceptance',
   'critique-code',
   'critique-doc',

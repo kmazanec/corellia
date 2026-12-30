@@ -39,14 +39,17 @@ describe('engine report factories', () => {
     });
   });
 
-  it('builds an emitted report that carries memory ids', () => {
+  it('builds an emitted report that carries only what the goal said about memory', () => {
     const artifact = { kind: 'text' as const, text: 'done' };
-    expect(buildReport(goal, artifact)).toMatchObject({
-      artifact,
+    expect(buildReport(artifact)).toMatchObject({ artifact, lessons: [], memoriesUsed: [], blockers: [], findings: [] });
+    expect(buildReport(artifact, { lessons: ['a claim'], memoriesUsed: ['m1'] })).toMatchObject({
+      lessons: ['a claim'],
       memoriesUsed: ['m1'],
-      blockers: [],
-      findings: [],
     });
+  });
+
+  it('names the memories a blocked goal used', () => {
+    expect(blockedReport('stuck', [], null, ['m1'])).toMatchObject({ lessons: [], memoriesUsed: ['m1'] });
   });
 });
 
