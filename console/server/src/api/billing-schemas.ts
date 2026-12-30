@@ -28,7 +28,9 @@ export const OrgSpend = z
     period: z.object({ start: z.number().int(), end: z.number().int() }).openapi({ description: 'The month these figures are for; ms since epoch' }),
     org: SpendLine.openapi({ description: "Everything the org's jobs spend, with the markup when it is billed" }),
     houseKey: SpendLine.openapi({ description: "What they spend on the operator's model key, at the provider's price. A factory admin sets this limit" }),
-    users: z.array(SpendLine.extend({ login: z.string() })).openapi({ description: 'By who commissioned the job: everyone for an admin, otherwise only the caller' }),
+    users: z.array(SpendLine.extend({ login: z.string(), userId: z.string().openapi({ description: "GitHub's id for the account, which a new login does not change" }) })).openapi({
+      description: 'By who commissioned the job: everyone for an admin, otherwise only the caller',
+    }),
   })
   .openapi('OrgSpend');
 

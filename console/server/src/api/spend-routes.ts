@@ -8,7 +8,7 @@ import type { Context } from 'hono';
 
 import { createRoute, z } from '@hono/zod-openapi';
 
-import { spendPeriod, toUsd, type OrgBudget, type SpendLine as Line } from '../factory.js';
+import { spendPeriod, toUsd, type SpendLine as Line } from '../factory.js';
 import { isPaying } from '../billing/billing.js';
 import type { Identity } from '../identity/identity.js';
 import type { CapChange, SpendCaps } from '../settings/spend-caps.js';
@@ -16,16 +16,15 @@ import { actorOf } from './actor.js';
 import type { ApiEnv } from './auth.js';
 import { refuse, requireFactoryAdmin, requireOrgAdmin, requireOrgMember } from './authorization.js';
 import { OrgSpend, SpendCapRequest, type SpendLine } from './billing-schemas.js';
-import { ErrorBody, refusals } from './schemas.js';
+import { ErrorBody, OrgId, refusals } from './schemas.js';
 import { apiRouter } from './wire.js';
 
 const json = <S extends z.ZodType>(schema: S, description: string) => ({ content: { 'application/json': { schema } }, description });
 
-const orgId = z.string().min(1).openapi({ param: { name: 'orgId', in: 'path' }, description: 'The GitHub account id' });
 const login = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}(?:\[bot\])?$/, 'not a GitHub login')
-  .openapi({ param: { name: 'login', in: 'path' }, description: 'A GitHub login, in any case' });
+  .openapi({ param: { name: 'login', in: 'path' }, description: 'The GitHub login, in any case, of somebody who has signed in here. The cap is on their account and stays on it when the login changes' });
 const body = { content: { 'application/json': { schema: SpendCapRequest } }, required: true };
 
 const readSpend = createRoute({
@@ -33,7 +32,7 @@ const readSpend = createRoute({
   path: '/orgs/{orgId}/spend',
   tags: ['spend'],
   summary: "An org's caps and spend this month",
-  request: { params: z.object({ orgId }) },
+  request: { params: z.object({ orgId: OrgId }) },
   responses: { 200: json(OrgSpend, 'Spend'), ...refusals },
 });
 
@@ -42,7 +41,7 @@ const capOrg = createRoute({
   path: '/orgs/{orgId}/spend-cap',
   tags: ['spend'],
   summary: "Cap what all of an org's jobs spend a month. Jobs already running keep the ceiling they were given",
-  request: { params: z.object({ orgId }), body },
+  request: { params: z.object({ orgId: OrgId }), body },
   responses: { 200: json(SpendCapRequest, 'Set'), ...refusals, 409: json(ErrorBody, 'The org is billed, so it needs a cap') },
 });
 
@@ -51,8 +50,8 @@ const capUser = createRoute({
   path: '/orgs/{orgId}/user-spend-caps/{login}',
   tags: ['spend'],
   summary: 'Cap what the jobs one user commissions for an org spend a month',
-  request: { params: z.object({ orgId, login }), body },
-  responses: { 200: json(SpendCapRequest, 'Set'), ...refusals },
+  request: { params: z.object({ orgId: OrgId, login }), body },
+  responses: { 200: json(SpendCapRequest, 'Set'), ...refusals, 422: json(ErrorBody, 'Nobody with this login has signed in, so there is no account to cap') },
 });
 
 const capHouseKey = createRoute({
@@ -60,7 +59,7 @@ const capHouseKey = createRoute({
   path: '/orgs/{orgId}/house-key-spend-cap',
   tags: ['spend'],
   summary: "Limit what an org spends a month on the operator's model key, at the provider's price",
-  request: { params: z.object({ orgId }), body },
+  request: { params: z.object({ orgId: OrgId }), body },
   responses: { 200: json(SpendCapRequest, 'Set'), ...refusals },
 });
 
@@ -80,7 +79,13 @@ export function spendRoutes(identity: Identity | undefined, now: () => number) {
       const budget = (await caps().budget(orgId)) ?? refuse(404, `no org ${orgId}`);
       const { factoryAdmin, user } = c.get('caller');
       const seesEveryone = factoryAdmin || membership?.role === 'admin';
-      return c.json(shown(budget, spendPeriod(now()), seesEveryone ? null : (user?.login ?? '')), 200);
+      const logins = await caps().loginsOf(budget);
+      const { org, house } = budget;
+      const users = [...budget.users]
+        .filter(([userId]) => seesEveryone || userId === user?.id)
+        .map(([userId, line]) => ({ login: logins.get(userId) ?? userId, userId, ...inDollars(line) }))
+        .sort((a, b) => a.login.localeCompare(b.login));
+      return c.json({ period: spendPeriod(now()), org: inDollars(org), houseKey: inDollars(house), users }, 200);
     })
     .openapi(capOrg, async (c) => {
       const { orgId } = c.req.valid('param');
@@ -94,7 +99,10 @@ export function spendRoutes(identity: Identity | undefined, now: () => number) {
     .openapi(capUser, async (c) => {
       const { orgId, login } = c.req.valid('param');
       await requireOrgAdmin(c, orgId);
-      return change(c, orgId, c.req.valid('json').capUsd, (caps, to) => caps.capUser(orgId, login, to));
+      const userId =
+        (await caps().userCalled(login)) ??
+        refuse(422, `nobody called ${login} has signed in to this console, so there is no account to cap; a cap can be set once they have`);
+      return change(c, orgId, c.req.valid('json').capUsd, (caps, to) => caps.capUser(orgId, userId, to));
     })
     .openapi(capHouseKey, async (c) => {
       const { orgId } = c.req.valid('param');
@@ -103,12 +111,6 @@ export function spendRoutes(identity: Identity | undefined, now: () => number) {
       await requireFactoryAdmin(c);
       return change(c, orgId, c.req.valid('json').capUsd, (caps, to) => caps.capHouse(orgId, to));
     });
-}
-
-/** `onlyUser` leaves out every other user's spend. */
-function shown({ org, house, users }: OrgBudget, period: { start: number; end: number }, onlyUser: string | null): z.infer<typeof OrgSpend> {
-  const visible = [...users].filter(([user]) => onlyUser === null || user === onlyUser.toLowerCase());
-  return { period, org: inDollars(org), houseKey: inDollars(house), users: visible.map(([login, line]) => ({ login, ...inDollars(line) })) };
 }
 
 const inDollars = ({ capMicros, spentMicros, reservedMicros }: Line): z.infer<typeof SpendLine> => ({

@@ -112,16 +112,16 @@ describe.skipIf(!DB_URL)('the commission gate', () => {
 
   describe('the spend caps', () => {
     it("refuses what they could never fund, counting the repo's own ceiling", async () => {
-      const { identity } = console_;
+      const { identity, github } = console_;
       await identity.spendCaps.capOrg(acme, { capUsd: 5, by: 'ada' });
       expect(await refusal({ spendCeilingUsd: 6 })).toMatch(/^acme's spend cap cannot fund this job: \$0\.00 of \$5\.00 spent this month, and the job may cost up to \$6\.00\. An admin of acme can raise it\.$/);
       await identity.repos.configure('acme/widgets', { ceilingUsd: 8 }, 'ada');
       expect(await refusal()).toMatch(/may cost up to \$8\.00/);
       await queued({ spendCeilingUsd: 5 });
 
-      await identity.spendCaps.capUser(acme, 'ADA', { capUsd: 1, by: 'ada' });
+      await identity.spendCaps.capUser(acme, String(github.user('ada').id), { capUsd: 1, by: 'ada' });
       expect(await refusal({ spendCeilingUsd: 2 })).toMatch(/ada's spend cap in acme cannot fund this job/);
-      await identity.spendCaps.capUser(acme, 'ada', { capUsd: null, by: 'ada' });
+      await identity.spendCaps.capUser(acme, String(github.user('ada').id), { capUsd: null, by: 'ada' });
       await identity.spendCaps.capHouse(acme, { capUsd: 0, by: 'operator token' });
       expect(await refusal({ spendCeilingUsd: 2 })).toMatch(/what acme spends on the factory's model key.*A factory admin can raise it/);
     });

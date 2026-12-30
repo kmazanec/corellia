@@ -52,7 +52,7 @@ export type { DeclaredScripts } from '../../../src/library/script-runner.js';
 export { declaredScriptsProblem } from '../../../src/library/declared-scripts.js';
 export { validateDeclaredCaptures } from '../../../src/library/capture-runner.js';
 export type { KnowledgeArtifact, KnowledgeCategory } from '../../../src/contract/knowledge.js';
-export type { Candidate, RepoRef } from '../../../src/triage/candidate.js';
+export { repoFields, type Candidate, type RepoRef } from '../../../src/triage/candidate.js';
 export {
   approvalEvent,
   approvedCommission,
@@ -62,11 +62,12 @@ export {
 } from '../../../src/triage/decisions.js';
 export { findingProposal, proposableFindings } from '../../../src/triage/finding-proposals.js';
 export { driftedCategories, type ChangedPath } from '../../../src/triage/knowledge-drift.js';
-export { PROPOSAL_EVENTS, projectProposals, type ProposalRecord, type Subject } from '../../../src/triage/proposal-records.js';
+export type { Place, ProposalRecord, Subject } from '../../../src/triage/proposal-records.js';
 export { refreshProposal } from '../../../src/triage/refresh-proposal.js';
 export { CI_KEY, failingCiProposal, issueKey, issueProposal } from '../../../src/triage/signal-proposals.js';
 export {
   HOLD_EVERYTHING,
+  HOUR_MS,
   mayStart,
   resolutionEvents,
   triage,
@@ -77,8 +78,12 @@ export {
 } from '../../../src/triage/triage.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
-export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
+export { ensureJobSchema } from '../../../src/substrate/job-schema.js';
+export { insertJob } from '../../../src/substrate/pg-enqueue.js';
 export { openPool } from '../../../src/substrate/pg-pool.js';
+export { proposalChanges, readProposals, type ProposalFilter } from '../../../src/substrate/pg-proposal-log.js';
+export { pgText } from '../../../src/substrate/pg-text.js';
+export { PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
 export { readRepoSettings, type RepoSettings } from '../../../src/substrate/pg-repo-settings.js';
 export { MODEL_PROVIDERS } from '../../../src/brains/model-env.js';

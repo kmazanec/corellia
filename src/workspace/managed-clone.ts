@@ -25,6 +25,8 @@ import { WorkspaceOutage, WorkspaceRefusal } from './failures.js';
 export interface CloneSource {
   /** `owner/name` on GitHub. */
   repo: string;
+  /** GitHub's id for it, when the job has one. */
+  repoId: string | null;
   defaultBranch: string;
   /** Good for reading the repo; null reads it as anyone can. */
   token: string | null;

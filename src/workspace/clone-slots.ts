@@ -1,8 +1,11 @@
 /**
  * Where managed clones live, and who may use which (ADR-064).
  *
- *   <root>/repos/<owner>/<name>/<n>        an ordinary git checkout
- *   <root>/repos/<owner>/<name>/<n>.lock   held by the worker using it
+ *   <root>/repos/<owner>/<name>@<id>/<n>        an ordinary git checkout
+ *   <root>/repos/<owner>/<name>@<id>/<n>.lock   held by the worker using it
+ *
+ * `<id>` is GitHub's id for the repo, so a repo that takes over another's name
+ * gets none of its clones. A repo without one is kept under its name alone.
  *
  * A job has its clone to itself for as long as it runs. Two jobs on one repo get
  * a clone each, so neither moves the other's HEAD or reinstalls dependencies
@@ -32,17 +35,18 @@ export interface HeldSlot extends CloneSlot {
 // What GitHub allows in an owner and in a repo name.
 const OWNER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
+const ID = /^\d{1,20}$/;
 
 /**
  * The directory for a repo's clones. Refuses anything but a plain `owner/name`,
  * so no slug can name a path outside the root. GitHub ignores case in names, so
  * the directory is lower case and two spellings share it.
  */
-export function repoDir(root: string, slug: string): string {
+export function repoDir(root: string, slug: string, repoId: string | null): string {
   const [owner = '', name = '', ...rest] = slug.split('/');
-  const wellFormed = rest.length === 0 && OWNER.test(owner) && NAME.test(name) && !/^\.+$/.test(name);
+  const wellFormed = rest.length === 0 && OWNER.test(owner) && NAME.test(name) && !/^\.+$/.test(name) && (repoId === null || ID.test(repoId));
   const repos = resolve(root, 'repos');
-  const dir = resolve(repos, owner.toLowerCase(), name.toLowerCase());
+  const dir = resolve(repos, owner.toLowerCase(), name.toLowerCase() + (repoId === null ? '' : `@${repoId}`));
   if (!wellFormed || !dir.startsWith(repos + sep)) {
     throw new WorkspaceRefusal(`${JSON.stringify(slug)} is not a GitHub owner/name, so it cannot be cloned`);
   }

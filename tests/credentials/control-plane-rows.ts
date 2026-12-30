@@ -61,6 +61,7 @@ export function jobFor(orgId: string | null, repo = 'acme/widgets'): JobRecord {
   return {
     id: 'job-1',
     repo,
+    repoId: null,
     title: 'Job',
     input: { id: 'job-1', title: 'Job', spec: {}, scope: ['src/'], budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 } },
     state: 'running',
@@ -77,13 +78,19 @@ export function jobFor(orgId: string | null, repo = 'acme/widgets'): JobRecord {
     kind: 'product',
     orgId,
     commissionedBy: null,
+    commissionedById: null,
     keySource: null,
   };
 }
 
+interface MintRequest {
+  repositories?: string[];
+  repository_ids?: number[];
+}
+
 /** GitHub's token endpoint: hands out numbered tokens good for an hour, or answers `status`. */
 export function fakeGitHub(now: () => number) {
-  const calls: Array<{ url: string; body: { repositories?: string[] }; issuer: string }> = [];
+  const calls: Array<{ url: string; body: MintRequest; issuer: string }> = [];
   const github = {
     calls,
     status: 201,
@@ -91,7 +98,7 @@ export function fakeGitHub(now: () => number) {
     fetchImpl: (async (url: string, init: RequestInit) => {
       const jwt = (init.headers as Record<string, string>)['authorization']!.replace('Bearer ', '');
       const claims = JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString()) as { iss: string };
-      calls.push({ url, body: JSON.parse(String(init.body)) as { repositories?: string[] }, issuer: claims.iss });
+      calls.push({ url, body: JSON.parse(String(init.body)) as MintRequest, issuer: claims.iss });
       const body =
         github.status === 201
           ? { token: `ghs_minted${calls.length}`, expires_at: new Date(now() + 3_600_000).toISOString() }

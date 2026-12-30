@@ -46,8 +46,8 @@ export class MergeChannel {
   }
 
   /** What jobs of this org have learned about the repo. */
-  async #builtKnowledge({ repo, orgId }: ReadyRepo): Promise<KnowledgeArtifact[]> {
-    const jobs = this.#db.select({ id: corelliaJobs.id }).from(corelliaJobs).where(and(eq(corelliaJobs.repo, repo), eq(corelliaJobs.orgId, orgId)));
+  async #builtKnowledge({ repoId, orgId }: ReadyRepo): Promise<KnowledgeArtifact[]> {
+    const jobs = this.#db.select({ id: corelliaJobs.id }).from(corelliaJobs).where(and(eq(corelliaJobs.repoId, repoId), eq(corelliaJobs.orgId, orgId)));
     const rows = await this.#db
       .select({ payload: corelliaEvents.payload })
       .from(corelliaEvents)

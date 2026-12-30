@@ -73,7 +73,7 @@ function spelledOut(repos: readonly string[], registered: readonly RegisteredRep
 }
 
 function repoRow(repo: string, workers: readonly { alive: boolean; currentJobId: string | null }[], registered: RegisteredRepo | undefined, view: View): RepoRow {
-  const permission = view.grantOn(repo)?.permission;
+  const permission = (registered === undefined ? view.grantOn(repo) : view.grantFor({ repoId: registered.githubId, orgId: registered.orgId }))?.permission;
   return {
     repo,
     workers: workers.length,

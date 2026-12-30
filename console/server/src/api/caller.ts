@@ -13,8 +13,12 @@
 import type { AccessDirectory, OrgMembership, RepoGrant, UserAccess } from '../identity/access-directory.js';
 import { repoKey } from '../identity/repo-slug.js';
 import { SessionEnded, type Session, type Sessions } from '../identity/sessions.js';
+import type { JobRecord } from '../factory.js';
 import type { JobView } from '../read-model/job-view.js';
 import type { RegisteredRepo } from '../settings/repo-registry.js';
+
+/** What belongs to a repo and an org: a job, a proposal, a registration. */
+type Owned = Pick<JobRecord, 'repoId' | 'orgId'>;
 
 export interface View {
   /** The factory's operator: sees every job and every org. */
@@ -23,12 +27,14 @@ export interface View {
   readonly orgs: readonly OrgMembership[];
   /** Every repo the caller can reach on GitHub that an active installation covers. Empty for the machine. */
   readonly grants: readonly RepoGrant[];
-  /** The caller's own GitHub permission on `repo`, when an active installation covers it. */
+  /** The caller's own GitHub permission on the repo now called `repo`, when an active installation covers it. */
   grantOn(repo: string): RepoGrant | null;
+  /** The same on the repo something belongs to, whatever that repo is called now. Null too when another org covers it. */
+  grantFor(owned: Owned): RepoGrant | null;
   /** Whether the caller may see anything about `repo`. */
   seesRepo(repo: string): boolean;
   /** Whether the caller may see how `repo` is registered, including that it is. */
-  seesRegistration(repo: Pick<RegisteredRepo, 'slug' | 'orgId'>): boolean;
+  seesRegistration(repo: Pick<RegisteredRepo, 'githubId' | 'orgId'>): boolean;
   /** Whether the caller may see anything about `job`, including that it exists. */
   seesJob(job: JobView): boolean;
   /** Equal for two views that show the same repos. */
@@ -50,6 +56,7 @@ const EVERYTHING: View = {
   orgs: [],
   grants: [],
   grantOn: () => null,
+  grantFor: () => null,
   seesRepo: () => true,
   seesRegistration: () => true,
   seesJob: () => true,
@@ -99,26 +106,27 @@ export class SignedInUser implements Caller {
 }
 
 function viewOf(access: UserAccess, factoryAdmin: boolean): View {
+  const grants = [...access.repos.values()];
+  const byId = new Map(grants.map((g) => [g.repoId, g]));
   const grantOn = (repo: string): RepoGrant | null => access.repos.get(repoKey(repo)) ?? null;
+  /**
+   * The repo is GitHub's id, because a name can pass to another repo, and the org
+   * must be the one the thing was made for, because a repo can pass to another
+   * org. What names no org, or no repo by id, is the operator's alone.
+   */
+  const grantFor = ({ repoId, orgId }: Owned): RepoGrant | null => {
+    const grant = repoId === null ? undefined : byId.get(repoId);
+    return grant !== undefined && grant.orgId === orgId ? grant : null;
+  };
   return {
     factoryAdmin,
     orgs: access.orgs,
-    grants: [...access.repos.values()],
+    grants,
     grantOn,
+    grantFor,
     seesRepo: (repo) => factoryAdmin || grantOn(repo) !== null,
-    seesRegistration: ({ slug, orgId }) => factoryAdmin || grantOn(slug)?.orgId === orgId,
-    seesJob: (job) => factoryAdmin || ownsJob(job, grantOn),
-    signature: factoryAdmin ? '*' : [...access.repos.values()].map((r) => `${r.orgId}:${repoKey(r.repo)}`).sort().join('\n'),
+    seesRegistration: ({ githubId, orgId }) => factoryAdmin || grantFor({ repoId: githubId, orgId }) !== null,
+    seesJob: ({ queue }) => factoryAdmin || (queue !== null && grantFor(queue) !== null),
+    signature: factoryAdmin ? '*' : grants.map((g) => `${g.orgId}:${g.repoId}:${repoKey(g.repo)}`).sort().join('\n'),
   };
-}
-
-/**
- * A job is a user's to see when they can read its repo and the org that covers
- * the repo is the org the job was run for. The second half matters because a
- * repo's name can pass to another account; the org id is GitHub's own and cannot.
- * A job that belongs to no org is the operator's alone.
- */
-function ownsJob(job: JobView, grantOn: (repo: string) => RepoGrant | null): boolean {
-  if (job.queue === null || job.queue.orgId === null) return false;
-  return grantOn(job.queue.repo)?.orgId === job.queue.orgId;
 }

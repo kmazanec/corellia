@@ -102,9 +102,9 @@ export function repoRoutes(model: ReadModel, identity: Identity | undefined) {
     .openapi(available, async (c) => {
       const { grants } = await viewFor(c);
       const registered = await settings().repos.list();
-      const inUse = new Set(registered.filter((r) => r.status !== 'disabled' && r.status !== 'revoked').map((r) => `${r.orgId}:${r.slug.toLowerCase()}`));
+      const inUse = new Set(registered.filter((r) => r.status !== 'disabled' && r.status !== 'revoked').map((r) => `${r.orgId}:${r.githubId}`));
       const repos = grants
-        .filter((g) => !inUse.has(`${g.orgId}:${g.repo.toLowerCase()}`))
+        .filter((g) => !inUse.has(`${g.orgId}:${g.repoId}`))
         .map(({ repo, orgId, permission }) => ({ repo, orgId, permission }))
         .sort((a, b) => a.repo.localeCompare(b.repo));
       return c.json({ repos }, 200);

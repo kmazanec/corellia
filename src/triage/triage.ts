@@ -5,15 +5,20 @@
  *
  * Four outcomes. `merge`: the work is already proposed or already on its way, so
  * this is one more sighting of it. `reject`: a person has decided the same
- * evidence, or too much is waiting already. `accept`: upkeep the operator allowed
- * in advance. `hold`: everything else waits for a person.
+ * evidence, too much is waiting already, or the same thing keeps changing.
+ * `accept`: upkeep the operator allowed in advance. `hold`: everything else waits
+ * for a person.
+ *
+ * Anybody who can edit an issue can make sightings, so what one subject may put
+ * on the log is bounded: by {@link MAX_CHANGES_PER_HOUR} while it is admitted, and
+ * by one refusal when it is not.
  */
 
 import type { FactoryEvent } from '../contract/events.js';
 import { TERMINAL_JOB_STATES, type JobState } from '../contract/jobs.js';
 import { TRIAGE_ACTOR } from '../contract/proposal.js';
 import type { Candidate } from './candidate.js';
-import { RESOLVED, signalId, type ProposalRecord, type Subject } from './proposal-records.js';
+import { placeKey, RESOLVED, signalId, type ProposalRecord, type Subject } from './proposal-records.js';
 import { isRefresh, joinRefreshes, refreshCovers } from './refresh-proposal.js';
 
 /** How long a decision answers for the same evidence. Unchanged evidence may ask again after this. */
@@ -22,6 +27,9 @@ export const REMEMBER_MS = 30 * 86_400_000;
 export const SETTLE_MS = 60 * 60_000;
 /** Open proposals one repo may have waiting. A person's attention is the scarce thing here. */
 export const MAX_OPEN_PER_REPO = 20;
+/** Times an hour that proposals about one subject may be filed or updated. Later evidence waits for the next look at its source. */
+export const MAX_CHANGES_PER_HOUR = 10;
+export const HOUR_MS = 60 * 60_000;
 
 /** What the operator allows to start without a person. Nothing, by default. */
 export interface TriagePolicy {
@@ -35,21 +43,33 @@ export interface TriageContext {
   records: readonly ProposalRecord[];
   /** The state of each approved proposal's job, by job id. */
   jobs: ReadonlyMap<string, JobState>;
+  /** How often each proposal was filed or updated in the last {@link HOUR_MS}, by its id. */
+  changes: ReadonlyMap<string, number>;
   policy: TriagePolicy;
   now: number;
 }
 
 export type Triage =
   | { outcome: 'hold'; reason: string }
-  /** `final` is false when only the length of the queue stood in the way, so a later sighting may do better. */
-  | { outcome: 'reject'; reason: string; final: boolean }
+  /**
+   * `final` is false when a later sighting of the same evidence may do better.
+   * `silent` when the log already says why, so that nothing is added to it.
+   */
+  | { outcome: 'reject'; reason: string; final: boolean; silent: boolean }
   /** `update` is the open proposal's new content, or null when this sighting adds nothing to it. */
   | { outcome: 'merge'; reason: string; into: string; update: Candidate | null };
 
 /** Decide what to do with a new sighting. Whether held work may then start is {@link mayStart}'s to say. */
 export function triage(candidate: Candidate, ctx: TriageContext): Triage {
-  const sameWork = ctx.records.filter((r) => isSameWork(r, candidate));
-  return joinOpen(candidate, sameWork) ?? joinRunning(candidate, sameWork, ctx) ?? refuseRepeat(candidate, sameWork, ctx) ?? refuseFlood(candidate, ctx) ?? hold(candidate, ctx.policy);
+  const sameWork = ctx.records.filter((r) => isAbout(r, candidate));
+  return (
+    joinOpen(candidate, sameWork, ctx) ??
+    joinRunning(candidate, sameWork, ctx) ??
+    refuseRepeat(candidate, sameWork, ctx) ??
+    refuseChurn(candidate, sameWork, ctx) ??
+    refuseFlood(candidate, sameWork, ctx) ??
+    hold(candidate, ctx.policy)
+  );
 }
 
 /** Why an open proposal may become a job without a person, or null when it may not. */
@@ -60,14 +80,13 @@ export function mayStart(record: ProposalRecord, policy: TriagePolicy, now: numb
 }
 
 /** The events that put `verdict` on the log. A sighting that changes nothing leaves no trace. */
-export function triageEvents(candidate: Candidate, verdict: Triage, ctx: TriageContext): FactoryEvent[] {
-  const at = ctx.now;
+export function triageEvents(candidate: Candidate, verdict: Triage, at: number): FactoryEvent[] {
   const { id } = candidate;
   if (verdict.outcome === 'merge') {
     if (verdict.update === null) return [];
     return [...sighting(candidate, at), { type: 'proposal-updated', at, goalId: verdict.into, proposal: verdict.update, reason: verdict.reason }];
   }
-  if (verdict.outcome === 'reject' && isRecorded(candidate, verdict.reason, ctx.records)) return [];
+  if (verdict.outcome === 'reject' && verdict.silent) return [];
   const filed: FactoryEvent = { type: 'proposal-filed', at, goalId: id, proposal: candidate, reason: verdict.reason };
   if (verdict.outcome === 'hold') return [...sighting(candidate, at), filed];
   return [...sighting(candidate, at), filed, { type: 'proposal-decided', at, goalId: id, proposalId: id, decision: 'rejected', by: TRIAGE_ACTOR, reason: verdict.reason }];
@@ -95,11 +114,14 @@ export function resolutionEvents(subject: Subject, reason: string, records: read
 
 // ── The rules, in the order they are asked ──────────────────────────────────
 
-function joinOpen(candidate: Candidate, sameWork: ProposalRecord[]): Triage | null {
+function joinOpen(candidate: Candidate, sameWork: ProposalRecord[], ctx: TriageContext): Triage | null {
   const open = sameWork.find((r) => r.state === 'open');
   if (open === undefined) return null;
   const { id, commission, evidenceDigest } = open.proposal;
   if (evidenceDigest === candidate.evidenceDigest) return { outcome: 'merge', into: id, update: null, reason: `already proposed as ${id}` };
+  // A merge is looked at once, so a category it adds is taken at any rate; there are only so many.
+  const addsCategory = isRefresh(candidate) && !refreshCovers(open.proposal, candidate);
+  if (isChurning(sameWork, ctx) && !addsCategory) return { outcome: 'merge', into: id, update: null, reason: `${id} has changed ${MAX_CHANGES_PER_HOUR} times in an hour; it takes newer evidence later` };
   const next = isRefresh(candidate) ? joinRefreshes(open.proposal, candidate) : candidate;
   // The open proposal keeps its ids: a link to it, or a decision on it, stays good.
   const update = { ...next, id, commission: { ...next.commission, id: commission.id } };
@@ -122,16 +144,27 @@ function refuseRepeat(candidate: Candidate, sameWork: ProposalRecord[], ctx: Tri
   for (const { proposal, decision, state, resolved } of sameWork) {
     if (decision === null || resolved || (state === 'rejected' && decision.by === TRIAGE_ACTOR)) continue;
     if (proposal.evidenceDigest !== candidate.evidenceDigest || ctx.now - decision.at > REMEMBER_MS) continue;
-    return { outcome: 'reject', final: true, reason: `${proposal.id} was ${state} on the same evidence` };
+    return { outcome: 'reject', final: true, silent: true, reason: `${proposal.id} was ${state} on the same evidence` };
   }
   return null;
 }
 
+/** Something that ends and begins again all the time, such as a label put on and taken off, is not filed anew each time. */
+function refuseChurn(candidate: Candidate, sameWork: ProposalRecord[], ctx: TriageContext): Triage | null {
+  if (isRefresh(candidate) || !isChurning(sameWork, ctx)) return null;
+  return { outcome: 'reject', final: false, silent: true, reason: `this was proposed or changed ${MAX_CHANGES_PER_HOUR} times in an hour` };
+}
+
+const FLOODED = `${MAX_OPEN_PER_REPO} proposals already wait for a decision on this repo`;
+
 /** A refresh is let through: there is one per repo, and its merges are not sighted twice. */
-function refuseFlood(candidate: Candidate, { records }: TriageContext): Triage | null {
+function refuseFlood(candidate: Candidate, sameWork: ProposalRecord[], { records }: TriageContext): Triage | null {
   if (isRefresh(candidate)) return null;
-  const waiting = records.filter((r) => r.state === 'open' && isSameRepo(r, candidate)).length;
-  return waiting < MAX_OPEN_PER_REPO ? null : { outcome: 'reject', final: false, reason: `${MAX_OPEN_PER_REPO} proposals already wait for a decision on this repo` };
+  const waiting = records.filter((r) => r.state === 'open' && placeKey(r.proposal) === placeKey(candidate)).length;
+  if (waiting < MAX_OPEN_PER_REPO) return null;
+  // Said once of a subject, however its evidence changes.
+  const silent = sameWork.some((r) => r.decision?.by === TRIAGE_ACTOR && r.decision.reason === FLOODED);
+  return { outcome: 'reject', final: false, silent, reason: FLOODED };
 }
 
 function hold(candidate: Candidate, policy: TriagePolicy): Triage {
@@ -144,27 +177,12 @@ function hold(candidate: Candidate, policy: TriagePolicy): Triage {
 
 // ── What counts as the same ─────────────────────────────────────────────────
 
-function isSameRepo({ proposal }: ProposalRecord, candidate: Candidate): boolean {
-  return proposal.repo === candidate.repo && proposal.orgId === candidate.orgId;
-}
-
-function isSameWork(record: ProposalRecord, candidate: Candidate): boolean {
-  return isSameRepo(record, candidate) && isAbout(record, candidate);
-}
-
 function isAbout({ proposal }: ProposalRecord, subject: Subject): boolean {
-  return proposal.repo === subject.repo && proposal.dedupeKey === subject.dedupeKey;
+  return placeKey(proposal) === placeKey(subject) && proposal.dedupeKey === subject.dedupeKey;
 }
 
-/** Whether the log already shows this evidence refused for `reason`, or the person's own decision that `reason` cites. */
-function isRecorded(candidate: Candidate, reason: string, records: readonly ProposalRecord[]): boolean {
-  return records.some(
-    (r) =>
-      isSameWork(r, candidate) &&
-      r.proposal.evidenceDigest === candidate.evidenceDigest &&
-      r.decision !== null &&
-      (r.decision.by !== TRIAGE_ACTOR || r.decision.reason === reason),
-  );
+function isChurning(sameWork: ProposalRecord[], { changes }: TriageContext): boolean {
+  return sameWork.reduce((n, { proposal }) => n + (changes.get(proposal.id) ?? 0), 0) >= MAX_CHANGES_PER_HOUR;
 }
 
 /** An outside signal is an event in its own right, whatever triage made of it. */

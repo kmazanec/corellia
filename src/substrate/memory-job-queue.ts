@@ -33,6 +33,7 @@ import {
   explainHolds,
   mintRefusal,
   nextJobFor,
+  outOfMoney,
   resumeOf,
   serves,
   type ClaimFacts,
@@ -40,6 +41,7 @@ import {
 } from './claim-rules.js';
 import { nextTryAt, outOfTries } from './deferral.js';
 import { MemorySpend, type CapHolder } from './memory-spend.js';
+import { toMicros } from './micro-dollars.js';
 import { charge, newEnvelope, openWindow, withTerms, type Envelope } from './standing-envelope.js';
 
 export interface MemoryJobQueueOptions {
@@ -56,6 +58,8 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   readonly #spend = new MemorySpend();
   /** What each improvement job has been charged to its envelope so far. */
   readonly #chargedUsd = new Map<string, number>();
+  /** What each job's runs have spent so far, up to the last time it stopped. */
+  readonly #spentMicros = new Map<string, number>();
   /** The answer each running job was claimed with, kept until it parks or finishes. */
   readonly #resumes = new Map<string, JobResume>();
   /** How many times in a row an outage has put each job off, and when it may be tried again. */
@@ -99,6 +103,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     const job: JobRecord = {
       id: input.id,
       repo,
+      repoId: opts.repoId ?? this.#registeredId(repo, opts.orgId),
       title: input.title,
       input: structuredClone(input),
       state: 'queued',
@@ -115,10 +120,18 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       kind: opts.kind ?? 'product',
       orgId: opts.orgId ?? null,
       commissionedBy: opts.commissionedBy ?? null,
+      commissionedById: opts.commissionedById ?? null,
       keySource: null,
     };
     this.#jobs.set(job.id, job);
     return job;
+  }
+
+  /** The registry's id for `repo`, unless a job of `orgId` would not be on the repo registered there. */
+  #registeredId(repo: string, orgId: string | undefined): string | null {
+    const registered = this.#registry.get(repo);
+    if (registered === undefined || registered.status === 'revoked') return null;
+    return orgId === undefined || registered.orgId === orgId ? (registered.githubId ?? null) : null;
   }
 
   async answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult> {
@@ -175,13 +188,16 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       await this.#releaseLapsed(repos);
       const now = this.#now();
       const facts = this.#facts();
+      for (const [jobId, detail] of outOfMoney(facts)) {
+        this.#update(this.#jobs.get(jobId)!, { state: 'blocked', detail, brief: null, answer: null, answeredBy: null, affinityWorkerId: null });
+      }
       const pick = nextJobFor({ id: workerId, repos }, facts);
       const job = pick && this.#jobs.get(pick.id);
       if (!job) return null;
 
       const resume = resumeOf(job);
       if (resume) this.#resumes.set(job.id, resume);
-      const { input } = boundByBudgets(job, facts);
+      const { input } = boundByBudgets(pick, facts);
       this.#update(job, {
         state: 'running',
         workerId,
@@ -283,6 +299,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       budgets: this.#spend.budgets(active.filter((j) => j.state === 'running'), now),
       workers: [...this.#workers.values()],
       deferredUntil: new Map([...this.#deferrals].map(([id, { until }]) => [id, until])),
+      spentMicros: this.#spentMicros,
     };
   }
 
@@ -333,6 +350,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   /** Charge a job that stopped running for what it has spent since it was last charged. */
   async #settle(job: JobRecord): Promise<void> {
     const total = await this.#spentUsd(job.id);
+    this.#spentMicros.set(job.id, toMicros(total));
     this.#spend.settle(job, total, this.#now());
     if (job.kind !== 'improvement') return;
     const owed = total - (this.#chargedUsd.get(job.id) ?? 0);

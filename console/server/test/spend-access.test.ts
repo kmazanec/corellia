@@ -37,6 +37,7 @@ describe.skipIf(!DB_URL)('spend and billing access', () => {
   });
 
   const path = (rest: string) => `/api/orgs/${acme}/${rest}`;
+  const idOf = (login: string) => String(console_.github.user(login).id);
   const memberRoutes = (): Request[] => [
     ['GET', path('spend')],
     ['GET', path('billing')],
@@ -85,15 +86,55 @@ describe.skipIf(!DB_URL)('spend and billing access', () => {
     expect((await console_.pool.query('SELECT * FROM corellia_spend_caps')).rows).toEqual([]);
   });
 
+  it('refuses a collaborator from outside the org everything but the repo they were given', async () => {
+    console_.github.allow(console_.github.user('contractor'), 'acme/widgets', 'push');
+    const contractor = await console_.signIn('contractor');
+    expect(await contractor.json('/api/me')).toMatchObject({ viewer: { orgs: [{ id: acme, login: 'acme', role: 'collaborator' }] } });
+    const keys: Request[] = [
+      ['GET', path('model-keys')],
+      ['PUT', path('model-keys/openrouter'), { key: 'sk-or-v1-0123456789abcdef0123' }],
+      ['DELETE', path('model-keys/openrouter')],
+      ['PUT', path('house-key'), { allowed: true }],
+    ];
+    const routes = [...memberRoutes(), ...orgAdminRoutes(), orgRouteForFactoryAdmins(), ...keys];
+    expect(await answers(contractor, routes)).toEqual(all(routes, 403));
+    expect(await (await send(contractor, memberRoutes()[0]!)).json()).toEqual({ error: expect.stringMatching(/only members of acme.*outside collaborator/) as string });
+
+    await console_.identity.spendCaps.capOrg(acme, { capUsd: 5, by: 'ada' });
+    const commission = (spendCeilingUsd: number) => contractor.request('/api/jobs', { method: 'POST', body: { title: 'A task', repo: 'acme/widgets', description: 'd', spendCeilingUsd } });
+    const refused = await commission(6);
+    expect(refused.status).toBe(422);
+    expect(JSON.stringify(await refused.json())).not.toMatch(/\$/);
+    expect((await commission(5)).status).toBe(201);
+  });
+
+  it('keeps a cap on an account through a change of login, and refuses one on nobody it knows', async () => {
+    expect((await send(people.ada, ['PUT', path('user-spend-caps/WES'), { capUsd: 5 }])).status).toBe(200);
+    const commission = (browser: Browser) => browser.request('/api/jobs', { method: 'POST', body: { title: 'A task', repo: 'acme/widgets', description: 'd', spendCeilingUsd: 6 } });
+    expect((await commission(people.wes)).status).toBe(422);
+    console_.github.user('wes').login = 'wes-2';
+    const renamed = console_.browser();
+    const leave = await renamed.request('/api/auth/login');
+    await renamed.request(console_.github.approve(leave.headers.get('location')!, console_.github.user('wes')));
+    const refused = await commission(renamed);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: expect.stringMatching(/wes-2's spend cap in acme/) as string });
+    expect((await people.ada.json<{ users: unknown[] }>(path('spend'))).users).toEqual([expect.objectContaining({ login: 'wes-2', userId: idOf('wes'), capUsd: 5 })]);
+
+    const unknown = await send(people.ada, ['PUT', path('user-spend-caps/nobody'), { capUsd: 5 }]);
+    expect(unknown.status).toBe(422);
+    expect(await unknown.json()).toEqual({ error: expect.stringMatching(/nobody called nobody has signed in/) as string });
+  });
+
   it("leaves the operator's limits and markup to factory admins, whoever runs the org", async () => {
     const routes = [orgRouteForFactoryAdmins(), ...factoryRoutes];
     expect(await answers(people.ada, routes)).toEqual(all(routes, 403));
     for (const [method, to, body] of routes) expect((await console_.operator(to, { method, ...(body === undefined ? {} : { body }) })).status).toBe(200);
     expect(await answers(people.ada, orgAdminRoutes())).toEqual([200, 200, 409, 200, 200]);
-    expect((await console_.pool.query('SELECT scope, login, cap_micros::int AS cap, set_by FROM corellia_spend_caps ORDER BY scope')).rows).toEqual([
-      { scope: 'house', login: '', cap: 100_000_000, set_by: 'operator token' },
-      { scope: 'org', login: '', cap: 50_000_000, set_by: 'ada' },
-      { scope: 'user', login: 'wes', cap: 5_000_000, set_by: 'ada' },
+    expect((await console_.pool.query('SELECT scope, user_id, cap_micros::int AS cap, set_by FROM corellia_spend_caps ORDER BY scope')).rows).toEqual([
+      { scope: 'house', user_id: '', cap: 100_000_000, set_by: 'operator token' },
+      { scope: 'org', user_id: '', cap: 50_000_000, set_by: 'ada' },
+      { scope: 'user', user_id: idOf('wes'), cap: 5_000_000, set_by: 'ada' },
     ]);
   });
 
@@ -105,9 +146,9 @@ describe.skipIf(!DB_URL)('spend and billing access', () => {
 
   it("shows a member the org's total and their own spend, and an admin everyone's", async () => {
     await console_.pool.query(
-      `INSERT INTO corellia_spend (job_id, run, org_id, login, cost_micros, counted_micros, at)
-       VALUES ('a', 1, $1, 'Ada', 2000000, 2000000, $2), ('w', 1, $1, 'Wes', 1000000, 1000000, $2), ('g', 1, 'another', 'wes', 9000000, 9000000, $2)`,
-      [acme, console_.now()],
+      `INSERT INTO corellia_spend (job_id, run, org_id, user_id, cost_micros, counted_micros, at)
+       VALUES ('a', 1, $1, $3, 2000000, 2000000, $2), ('w', 1, $1, $4, 1000000, 1000000, $2), ('g', 1, 'another', $4, 9000000, 9000000, $2)`,
+      [acme, console_.now(), idOf('ada'), idOf('wes')],
     );
     const spend = async (browser: Browser) => browser.json<{ org: { spentUsd: number }; users: Array<{ login: string; spentUsd: number }> }>(path('spend'));
     expect(await spend(people.wes)).toMatchObject({ org: { spentUsd: 3 }, users: [{ login: 'wes', spentUsd: 1 }] });

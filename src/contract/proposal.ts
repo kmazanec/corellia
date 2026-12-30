@@ -29,8 +29,10 @@ export interface Proposal {
   id: string;
   source: ProposalSource;
   title: string;
-  /** The repo the work would land in (`owner/name`), or null for the default repo. */
+  /** The repo the work would land in (`owner/name`), as it was called at the time, or null for the default repo. */
   repo: string | null;
+  /** GitHub's id for that repo, which a rename does not change. Absent when the factory was not told it. */
+  repoId?: string;
   /** The commission that runs if a human approves. Its id is the resulting root goal id. */
   commission: CommissionInput;
   /** One or two sentences a human can decide on without opening anything else. */

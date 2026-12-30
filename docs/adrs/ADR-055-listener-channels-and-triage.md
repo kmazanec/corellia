@@ -33,8 +33,8 @@ name is written by strangers, on its way to a model that can edit code.
 A proposal is a `proposal-filed` event, changed by `proposal-updated` and closed
 by the first `proposal-decided`. There is no table.
 `PgProposalQueue` (`console/server/src/proposals/`) makes every change in one
-transaction: it takes the proposals advisory lock, reads the queue from the log,
-applies the rules, and appends. **An approval inserts its job in that
+transaction: it takes the proposals advisory lock, reads the proposals of the repo
+concerned from the log, applies the rules, and appends. **An approval inserts its job in that
 transaction**, through the code that commissions use, with the proposal's kind and
 org. The job's id is the commission's, chosen when the proposal was filed, so the
 primary key would refuse a second job even without the lock.
@@ -49,6 +49,9 @@ operator's standing permission to refresh is held to the same terms.
 A decision names the `revision` the person read. If the proposal has changed
 since, the answer is 409: text that was swapped in after reading is not approved.
 
+A proposal belongs to a repo by GitHub's id (ADR-054). It follows the repo through a
+rename, and is never shown to, or approved on, another repo that takes the name.
+
 ### Triage
 
 `src/triage/` holds pure rules. A sighting carries a dedupe key (one issue, one
@@ -58,12 +61,21 @@ branch's CI, one repo's knowledge) and a digest of its evidence. In order:
 |---|---|
 | merge into the open proposal | One with the same key, repo, and org is open. New evidence replaces the old. |
 | merge into the job | The approved job for that key has not finished. A refresh only joins one still queued, which will read the merge. |
-| reject | A person decided the same digest in the last 30 days, or 20 proposals already wait on the repo. |
+| reject | A person decided the same digest in the last 30 days, the same key was proposed or changed 10 times in the last hour, or 20 proposals already wait on the repo. |
 | hold for a person | Everything else. |
 | accept | Only a knowledge refresh, and only on repos the operator names in `CORELLIA_AUTO_REFRESH_REPOS`, one hour after it was filed. |
 
-The reason is on the event each time. A sighting that changes nothing is not
-recorded. Triage withdraws a proposal whose cause is gone: CI passes, or the issue
+The reason is on the event each time.
+
+**What a stranger can put on the log is bounded**, since anyone who can edit an issue
+can make sightings. One that changes nothing is not recorded. Neither is a refusal the
+log already explains: one for evidence a person has decided, or for changing too often.
+That a repo has too many waiting is said once of each key. An open proposal takes new
+evidence at most 10 times an hour; after that the latest is taken by the first poll that
+finds room, which reads the issue or the checks as they then are. A merge that adds a
+category to an open refresh is always taken, because no later poll would bring it back.
+
+Triage withdraws a proposal whose cause is gone: CI passes, or the issue
 is closed or unlabelled.
 
 **The default starts nothing.** The one setting covers refreshes alone because
@@ -144,8 +156,9 @@ line.
 ## Options considered
 
 - **A `corellia_proposals` table.** Row locks would replace the advisory lock, but
-  the log would stop being the record of what was proposed and decided. The queue
-  is bounded per repo, so projecting it is cheap.
+  the log would stop being the record of what was proposed and decided. Two partial
+  indexes on the log give most of what a table would: a change reads only its repo's
+  proposals, and each costs the same to read however often it was updated.
 - **Trust signed webhooks.** Fewer calls. A replayed old delivery would then
   reopen settled work, and hosts GitHub cannot reach would need a second path.
 - **Let a model triage.** It would read hostile text to decide what it may do.
@@ -164,7 +177,9 @@ line.
   clones a managed worker keeps of one repo (ADR-064). Whoever turns the coverage
   gate on in deployment has to file them by repo name first
   ([knowledge-gate-off-in-deployment](../issues/knowledge-gate-off-in-deployment.md)).
-- A repo renamed on GitHub leaves its open proposals under the old name. CI and
-  issues are proposed again under the new one.
+- Decided proposals stay on the log and are read with their repo's open ones, so a
+  change takes longer on a repo with thousands of them. The console lists the newest 200.
+- An org's proposal filed without a repo id can be seen by factory admins and approved
+  by nobody. What prompted it is proposed again.
 - CI that reports commit statuses rather than checks is not seen.
 - The single-process daemon has no queue and no control plane, so no proposals.

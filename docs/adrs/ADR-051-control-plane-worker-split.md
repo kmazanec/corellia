@@ -111,7 +111,7 @@ worker can resume is a later option; nothing in v1 prevents it.
 Where the build settled points the Decision left open, or departed from it:
 
 - **The factory owns all DDL.** `corellia_jobs` and `corellia_workers` are
-  created by `ensureJobSchema` (`src/substrate/pg-worker-link.ts`), like the
+  created by `ensureJobSchema` (`src/substrate/job-schema.ts`), like the
   event table. Workers and the control plane both call it at start; the
   control plane mirrors the tables in Drizzle and never writes DDL.
 - **Two implementations of each side, one contract.** `src/contract/jobs.ts`

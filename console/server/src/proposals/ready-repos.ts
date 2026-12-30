@@ -1,6 +1,6 @@
 /**
- * The repos the factory may act on by itself: registered, `ready`, and still
- * under the account that installed the App.
+ * The repos the factory may act on by itself: registered by GitHub's id, `ready`,
+ * and still under the account that installed the App.
  *
  * The owner in the slug must be that account's current name. A name GitHub has
  * passed to somebody else would otherwise let a stranger's repo speak for this one.
@@ -14,6 +14,7 @@ import type { RepoRef, RepoSettings } from '../factory.js';
 import { parseRepoSlug } from '../identity/repo-slug.js';
 
 export interface ReadyRepo extends RepoRef, Pick<RepoSettings, 'defaultBranch' | 'ceilingUsd' | 'declaredScripts' | 'declaredCaptures'> {
+  repoId: string;
   orgId: string;
   installationId: number;
 }
@@ -30,10 +31,17 @@ export async function readyRepo(db: Db, slug: string): Promise<ReadyRepo | null>
   return found ?? null;
 }
 
+/** The ready repo GitHub knows as `repoId`, by the name it has now; null when it is not ready. */
+export async function readyRepoById(db: Db, repoId: string): Promise<ReadyRepo | null> {
+  const [found] = await select(db, eq(corelliaRepos.githubId, repoId));
+  return found ?? null;
+}
+
 async function select(db: Db, where?: SQL): Promise<ReadyRepo[]> {
   const rows = await db
     .select({
       repo: corelliaRepos.slug,
+      repoId: corelliaRepos.githubId,
       orgId: corelliaRepos.orgId,
       installationId: corelliaOrgs.installationId,
       defaultBranch: corelliaRepos.defaultBranch,
@@ -53,5 +61,5 @@ async function select(db: Db, where?: SQL): Promise<ReadyRepo[]> {
     )
     .orderBy(corelliaRepos.slug);
   // The slug goes into GitHub API paths.
-  return rows.filter((r) => parseRepoSlug(r.repo) !== null);
+  return rows.flatMap(({ repoId, ...r }) => (repoId === null || parseRepoSlug(r.repo) === null ? [] : [{ ...r, repoId }]));
 }

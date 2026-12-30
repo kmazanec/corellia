@@ -31,14 +31,14 @@ export async function readOrgBudgets(c: Client, orgIds: readonly string[], now: 
 const NO_CAPS: Caps = { org: null, house: null, users: new Map() };
 
 async function readCaps(c: Client, orgIds: readonly string[]): Promise<Map<string, Caps>> {
-  const { rows } = await c.query<{ org_id: string; scope: string; login: string; cap_micros: string }>(
-    'SELECT org_id, scope, login, cap_micros FROM corellia_spend_caps WHERE org_id = ANY($1)',
+  const { rows } = await c.query<{ org_id: string; scope: string; user_id: string; cap_micros: string }>(
+    'SELECT org_id, scope, user_id, cap_micros FROM corellia_spend_caps WHERE org_id = ANY($1)',
     [orgIds],
   );
   return mapGroups(rows, (caps): Caps => {
     const only = (scope: string) => caps.filter((r) => r.scope === scope);
     const one = (scope: string) => only(scope).map((r) => Number(r.cap_micros))[0] ?? null;
-    return { org: one('org'), house: one('house'), users: new Map(only('user').map((r) => [r.login, Number(r.cap_micros)])) };
+    return { org: one('org'), house: one('house'), users: new Map(only('user').map((r) => [r.user_id, Number(r.cap_micros)])) };
   });
 }
 
@@ -46,13 +46,13 @@ async function readCaps(c: Client, orgIds: readonly string[]): Promise<Map<strin
 const ON_HOUSE_KEY = `key_source IS DISTINCT FROM 'org'`;
 
 async function readSpent(c: Client, orgIds: readonly string[], since: number): Promise<Map<string, SpendEntry[]>> {
-  const { rows } = await c.query<{ org_id: string; login: string | null; on_house_key: boolean; cost: string; counted: string }>(
-    `SELECT org_id, lower(login) AS login, ${ON_HOUSE_KEY} AS on_house_key, sum(cost_micros) AS cost, sum(counted_micros) AS counted
+  const { rows } = await c.query<{ org_id: string; user_id: string | null; on_house_key: boolean; cost: string; counted: string }>(
+    `SELECT org_id, user_id, ${ON_HOUSE_KEY} AS on_house_key, sum(cost_micros) AS cost, sum(counted_micros) AS counted
      FROM corellia_spend WHERE org_id = ANY($1) AND at >= $2 GROUP BY 1, 2, 3`,
     [orgIds, since],
   );
   return mapGroups(rows, (runs) =>
-    runs.map((r) => ({ login: r.login, onHouseKey: r.on_house_key, costMicros: Number(r.cost), countedMicros: Number(r.counted) })),
+    runs.map((r) => ({ userId: r.user_id, onHouseKey: r.on_house_key, costMicros: Number(r.cost), countedMicros: Number(r.counted) })),
   );
 }
 
@@ -63,13 +63,13 @@ async function readSpent(c: Client, orgIds: readonly string[], since: number): P
 async function readReserved(c: Client, orgIds: readonly string[]): Promise<Map<string, SpendEntry[]>> {
   const { rows } = await c.query<{
     org_id: string;
-    commissioned_by: string | null;
+    commissioned_by_id: string | null;
     on_house_key: boolean;
     granted_micros: string | null;
     ceiling_usd: number | null;
     markup_bps: number;
   }>(
-    `SELECT org_id, commissioned_by, ${ON_HOUSE_KEY} AS on_house_key, granted_micros,
+    `SELECT org_id, commissioned_by_id, ${ON_HOUSE_KEY} AS on_house_key, granted_micros,
             (input->>'spendCeilingUsd')::double precision AS ceiling_usd, markup_bps
      FROM corellia_jobs WHERE state = 'running' AND org_id = ANY($1)`,
     [orgIds],
@@ -77,7 +77,7 @@ async function readReserved(c: Client, orgIds: readonly string[]): Promise<Map<s
   return mapGroups(rows, (jobs) =>
     jobs.map((r) =>
       reservation({
-        commissionedBy: r.commissioned_by,
+        commissionedById: r.commissioned_by_id,
         onHouseKey: r.on_house_key,
         // A job claimed by a worker that records no grant holds the ceiling it was commissioned with.
         grantedMicros: r.granted_micros === null ? grantedMicros(r.ceiling_usd === null ? {} : { spendCeilingUsd: r.ceiling_usd }) : Number(r.granted_micros),

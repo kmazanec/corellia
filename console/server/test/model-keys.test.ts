@@ -56,7 +56,7 @@ describe.skipIf(!DB_URL)('model keys', () => {
       now: console_.now,
       sleep: async () => {},
     });
-    const { model } = await provider.forJob({ id: 'j', repo: 'acme/widgets', orgId: acme } as JobRecord);
+    const { model } = await provider.forJob({ id: 'j', repo: 'acme/widgets', repoId: String(console_.github.repo('acme/widgets').id), orgId: acme } as JobRecord);
     return model;
   }
 

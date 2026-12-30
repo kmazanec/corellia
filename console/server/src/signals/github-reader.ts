@@ -91,7 +91,7 @@ export class GitHubReader {
 
   /** The checks on one commit, taken together. One failure decides it; passing needs all of them finished. */
   async ciState(repo: ReadyRepo, sha: string): Promise<CiState> {
-    const token = await this.#code.tokenFor(repo.installationId, repo.repo);
+    const token = await this.#code.tokenFor(repo.installationId, repo);
     if (token === null) return { state: 'undecided' };
     const runs = await readPages<{ name: string; status: string; conclusion: string | null }>(
       `/repos/${repo.repo}/commits/${sha}/check-runs`,
@@ -114,14 +114,14 @@ export class GitHubReader {
 
   /** One issue: `gone` when it is closed, deleted, moved to another repo, or a pull request. */
   async issue(repo: ReadyRepo, number: number): Promise<OpenIssue | 'gone' | null> {
-    if ((await this.#issues.tokenFor(repo.installationId, repo.repo)) === null) return null;
+    if ((await this.#issues.tokenFor(repo.installationId, repo)) === null) return null;
     const raw = await this.#read<RawIssue>(this.#issues, repo, `/issues/${number}`, 'read issue');
     const found = raw === null ? null : openIssue(raw, repo);
     return found?.number === number ? found : 'gone';
   }
 
   async #read<T>(tokens: RepoTokens, repo: ReadyRepo, path: string, operation: string): Promise<T | null> {
-    const token = await tokens.tokenFor(repo.installationId, repo.repo);
+    const token = await tokens.tokenFor(repo.installationId, repo);
     if (token === null) return null;
     try {
       return await githubRequest<T>({ path: `/repos/${repo.repo}${path}`, token: token.token, operation }, this.#fetch);

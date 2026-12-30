@@ -36,6 +36,7 @@ export const JobWait: z.ZodType<JobWaitShape> = z
 export const JobQueueView = z
   .object({
     repo: z.string(),
+    repoId: z.string().nullable().openapi({ description: "GitHub's id for the repo, which it keeps when it is renamed; null when the factory was not told it" }),
     orgId: z.string().nullable().openapi({ description: "The org the job belongs to; null for the operator's own jobs" }),
     commissionedBy: z.string().nullable().openapi({ description: 'The GitHub login that commissioned it' }),
     workerId: z.string().nullable(),
@@ -289,7 +290,11 @@ export const Org = z
   })
   .openapi('Org');
 
-export const OrgMembership = Org.extend({ role: z.enum(['member', 'admin']) }).openapi('OrgMembership');
+export const OrgMembership = Org.extend({
+  role: z.enum(['collaborator', 'member', 'admin']).openapi({
+    description: "`collaborator`: outside the org, with access to some of its repos. May use those, and is refused the org's spend, billing, caps, and keys",
+  }),
+}).openapi('OrgMembership');
 
 export const JobId = z.string().max(ID_MAX).regex(NAME).openapi({ param: { name: 'jobId', in: 'path' } });
 export const ProposalId = z.string().max(ID_MAX).regex(NAME).openapi({ param: { name: 'proposalId', in: 'path' } });

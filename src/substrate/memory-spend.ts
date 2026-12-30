@@ -9,7 +9,7 @@ import { toMicros } from './micro-dollars.js';
 import { grantedMicros, orgBudget, reservation, spendPeriod, type Caps, type OrgBudget, type SpendEntry } from './spend-caps.js';
 
 /** Whom a cap is on: a whole org, one of its users, or the org's use of the operator's key. */
-export type CapHolder = 'org' | 'house' | { login: string };
+export type CapHolder = 'org' | 'house' | { userId: string };
 
 interface SettledRun extends SpendEntry {
   jobId: string;
@@ -30,8 +30,8 @@ export class MemorySpend {
       return;
     }
     const users = new Map(caps.users);
-    if (cap === null) users.delete(holder.login.toLowerCase());
-    else users.set(holder.login.toLowerCase(), cap);
+    if (cap === null) users.delete(holder.userId);
+    else users.set(holder.userId, cap);
     this.#caps.set(orgId, { ...caps, users });
   }
 
@@ -46,8 +46,8 @@ export class MemorySpend {
     const earlier = this.#settled.reduce((sum, run) => sum + (run.jobId === job.id ? run.costMicros : 0), 0);
     const costMicros = toMicros(totalUsd) - earlier;
     if (costMicros <= 0) return;
-    const { id: jobId, orgId, commissionedBy: login } = job;
-    this.#settled.push({ jobId, orgId, login, onHouseKey: onHouseKey(job), costMicros, countedMicros: costMicros, at: now });
+    const { id: jobId, orgId, commissionedById: userId } = job;
+    this.#settled.push({ jobId, orgId, userId, onHouseKey: onHouseKey(job), costMicros, countedMicros: costMicros, at: now });
   }
 
   /** The budget of every org with a cap, given every job running now. */
@@ -69,7 +69,7 @@ export class MemorySpend {
 
   #reservedBy(job: JobRecord): SpendEntry {
     const held = this.#granted.get(job.id) ?? grantedMicros(job.input);
-    return reservation({ commissionedBy: job.commissionedBy, onHouseKey: onHouseKey(job), grantedMicros: held, markupBps: 0 });
+    return reservation({ commissionedById: job.commissionedById, onHouseKey: onHouseKey(job), grantedMicros: held, markupBps: 0 });
   }
 }
 

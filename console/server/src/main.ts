@@ -39,7 +39,7 @@ import { createApp } from './api/app.js';
 import type { EventSource } from './events/event-source.js';
 import { JsonlEventSource } from './events/jsonl-event-source.js';
 import { PgEventSource } from './events/pg-event-source.js';
-import { ensureJobSchema, loadDotEnv, openPool, PgEventStore } from './factory.js';
+import { ensureJobSchema, loadDotEnv, openPool } from './factory.js';
 import { openIdentity, type Identity } from './identity/identity.js';
 import { originResolver } from './identity/public-origin.js';
 import { PgNotifier } from './jobs/notifier.js';
@@ -135,7 +135,6 @@ async function connect(): Promise<{ source: EventSource; queue?: PgJobQueue; poo
   const dbUrl = process.env['DATABASE_URL'];
   if (dbUrl) {
     const pool = openPool(dbUrl);
-    await new PgEventStore(pool).ensureSchema();
     await ensureJobSchema(pool);
     return { source: new PgEventSource(pool), queue: new PgJobQueue(pool), pool };
   }

@@ -1,7 +1,8 @@
 /**
- * The control plane's side of the job queue on Postgres, through Drizzle.
- * Workers take the other side (`PgWorkerLink` in the factory) over the same
- * rows. Each change notifies `corellia_jobs`, like the worker side does.
+ * The control plane's side of the job queue on Postgres. Workers take the other
+ * side (`PgWorkerLink` in the factory) over the same rows, and both queue a job
+ * through the factory's `insertJob`. Each change notifies `corellia_jobs`, like
+ * the worker side does.
  */
 
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -10,6 +11,8 @@ import type pg from 'pg';
 
 import { corelliaJobs, corelliaWorkers } from '../db/schema.js';
 import {
+  insertJob,
+  pgText,
   PgWorkerLink,
   type CommissionInput,
   type EnqueueOptions,
@@ -23,27 +26,27 @@ import {
 } from '../factory.js';
 
 type Db = NodePgDatabase;
-/** What a statement needs, so it can join a transaction somebody else opened. */
-export type JobsTx = Pick<Db, 'insert' | 'execute'>;
 
 export class PgJobQueue implements JobQueue, HoldReporter {
+  readonly #pool: pg.Pool;
   readonly #db: Db;
   readonly #now: () => number;
   /** The claim rules live with the workers' side; asking it is what keeps the two from disagreeing. */
   readonly #claims: HoldReporter;
 
   constructor(pool: pg.Pool, opts: { now?: () => number } = {}) {
+    this.#pool = pool;
     this.#db = drizzle(pool);
     this.#now = opts.now ?? (() => Date.now());
     this.#claims = new PgWorkerLink(pool, { now: this.#now });
   }
 
-  async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
-    return this.#db.transaction((tx) => enqueueJob(tx, input, repo, opts, this.#now()));
+  enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
+    return insertJob(this.#pool, input, repo, opts, this.#now());
   }
 
   answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult> {
-    return this.#transition(jobId, 'parked', { state: 'queued', answer, answeredBy: by ?? null });
+    return this.#transition(jobId, 'parked', { state: 'queued', answer: pgText(answer), answeredBy: by ?? null });
   }
 
   cancel(jobId: string): Promise<JobCommandResult> {
@@ -85,29 +88,6 @@ export class PgJobQueue implements JobQueue, HoldReporter {
         : { ok: false, error: 'not-found', message: `no job ${jobId}` };
     });
   }
-}
-
-/** Queue a job as part of `tx`, so it exists if and only if the rest of the transaction does. */
-export async function enqueueJob(tx: JobsTx, input: CommissionInput, repo: string, opts: EnqueueOptions, now: number): Promise<JobCommandResult> {
-  const [row] = await tx
-    .insert(corelliaJobs)
-    .values({
-      id: input.id,
-      repo,
-      title: input.title,
-      input,
-      state: 'queued',
-      createdAt: now,
-      updatedAt: now,
-      kind: opts.kind ?? 'product',
-      orgId: opts.orgId ?? null,
-      commissionedBy: opts.commissionedBy ?? null,
-    })
-    .onConflictDoNothing()
-    .returning();
-  if (!row) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
-  await notify(tx, row.id);
-  return { ok: true, job: row };
 }
 
 function notify(tx: Pick<Db, 'execute'>, jobId: string): Promise<unknown> {

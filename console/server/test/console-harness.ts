@@ -161,7 +161,7 @@ export async function openConsole(
       }),
     job: async (id, repo, orgId, { withEvents = false } = {}) => {
       const input = { id, title: `Job ${id}`, spec: { description: 'x' }, scope: [`src/${id}`], budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 }, intent: 'production' as const };
-      await queue.enqueue(input, repo, orgId === null ? {} : { orgId });
+      await queue.enqueue(input, repo, orgId === null ? {} : { orgId, repoId: String(github.repo(repo).id) });
       if (withEvents) for (const e of sampleRun({ jobId: id, title: `Job ${id}`, startAt: 1, outcome: 'running' })) await store.append(e);
       await model.sync();
     },

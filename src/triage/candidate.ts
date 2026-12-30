@@ -9,14 +9,15 @@ import type { Proposal } from '../contract/proposal.js';
 
 export type Candidate = Proposal & Required<Pick<Proposal, 'dedupeKey' | 'evidenceDigest'>>;
 
-/** The repo a channel is reading: its registered spelling, and the org it is registered to. */
+/** The repo a channel is reading: its registered spelling, GitHub's id for it, and the org it is registered to. */
 export interface RepoRef {
   repo: string;
+  repoId: string | null;
   orgId: string | null;
 }
 
-export function repoFields({ repo, orgId }: RepoRef): Pick<Proposal, 'repo' | 'orgId'> {
-  return { repo, ...(orgId === null ? {} : { orgId }) };
+export function repoFields({ repo, repoId, orgId }: RepoRef): Pick<Proposal, 'repo' | 'repoId' | 'orgId'> {
+  return { repo, ...(repoId === null ? {} : { repoId }), ...(orgId === null ? {} : { orgId }) };
 }
 
 /** An id nobody else holds. Ids are shared by every org, so none is built from a repo's name. */

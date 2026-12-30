@@ -97,7 +97,7 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
     { type: 'memory-conflict', candidate, existingId: 'm1', resolution: 'escalated', reason: 'opposite claims' },
     { type: 'memory-evicted', memoryId: 'm1', reason: 'contradicted', supersededBy: 'm2' },
     { type: 'proposal-filed', proposal },
-    { type: 'proposal-filed', proposal: { ...proposal, orgId: '7', jobKind: 'maintenance', dedupeKey: 'k', evidenceDigest: 'd' }, reason: 'waits' },
+    { type: 'proposal-filed', proposal: { ...proposal, repoId: '70', orgId: '7', jobKind: 'maintenance', dedupeKey: 'k', evidenceDigest: 'd' }, reason: 'waits' },
     { type: 'proposal-updated', proposal, reason: 'newer evidence' },
     { type: 'proposal-decided', proposalId: 'p1', decision: 'approved', by: 'keith', jobId: 'p1' },
     { type: 'signal-received', channel: 'alerts', signalId: 's1', summary: 'error rate up' },

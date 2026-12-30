@@ -45,9 +45,29 @@ syncing take an admin of the repo. Reading its settings takes read access.
 
 **A repo is known by GitHub's id, not its name.** Every sync asks GitHub, as the App,
 for each registered repo by id, with a token that can read that one repo's metadata.
-A rename moves the registration, that org's jobs, and the repo's envelope in one
+A rename moves the registration, the repo's jobs, and its envelope in one
 transaction, and two repos that trade names do not collide. A different repo that takes
-over a name inherits nothing: neither the old one's scripts nor its envelope.
+over a name inherits nothing: neither the old one's scripts, nor its envelope, nor its jobs.
+
+The id goes wherever a decision is made about a repo, and the name is for people to read:
+
+| Carries the id | So that |
+|---|---|
+| a job, from the registry when it is queued | a worker takes it only for the repo it was queued for, and only that repo's readers see it |
+| a proposal, from the registry or the job it came from | the same, and its job is queued under the repo's name of the day |
+| a person's access, from GitHub's listing | access to a repo is never access to the history of another that had its name |
+| a job's GitHub token | it reaches that repo or none |
+| a managed clone's directory (ADR-064) | two repos never share one |
+
+**When a name passes to another repo**, the old one's queued and parked jobs end as
+`blocked`, saying so, in the transaction that gives the name away. The claim rules and the
+worker compare ids as well, so a job is held back even before the registry has caught up.
+
+**A job without an id** is one of two things. With no org, it is the operator's, on a repo
+that was not registered when it was queued: it goes by name, and only factory admins see
+it. With an org, it is a row from before jobs carried ids whose repo was revoked or gone
+from the registry when they were added: no worker takes it and only factory admins see it.
+Every other old row got its id from the registry then, once.
 
 **Losing access is final until an admin enables the repo again.** Uninstalling,
 suspending, or deselecting makes it `revoked`. Getting access back does not undo that,
@@ -106,6 +126,14 @@ How a worker with no checkout of its own prepares one for a registered repo is
 [ADR-064](ADR-064-repo-agnostic-workers.md). It reads the repo's row through
 `readRepoSettings` (`src/substrate/pg-repo-settings.ts`) and starts from the registered
 default branch.
+
+### Collaborators from outside the org
+
+GitHub shows an installation to anyone who can use one of its repos, so people who are not
+in an org appear under it. `/api/me` gives them the role `collaborator`, as it does anyone
+whose membership GitHub does not confirm. They may do with a repo what its own permission
+lets them, which includes commissioning. The org's spend, caps, billing, and keys are
+refused, and a commission its caps cannot fund is refused without the figures.
 
 ## Consequences
 

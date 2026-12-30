@@ -28,7 +28,7 @@ export interface OrgBudget {
   org: SpendLine;
   /** Spend on the operator's key, at cost. */
   house: SpendLine;
-  /** By lowercased GitHub login. */
+  /** By GitHub user id. */
   users: ReadonlyMap<string, SpendLine>;
   payer: Payer;
 }
@@ -43,14 +43,14 @@ export interface Payer {
 export interface Caps {
   org: number | null;
   house: number | null;
-  /** By lowercased GitHub login. */
+  /** By GitHub user id. */
   users: ReadonlyMap<string, number>;
 }
 
 /** Money spent by a job that stopped, or held for one still running. */
 export interface SpendEntry {
-  /** Who commissioned the job. */
-  login: string | null;
+  /** GitHub's id for whoever commissioned the job; null when no user did. */
+  userId: string | null;
   onHouseKey: boolean;
   /** At the provider's price. */
   costMicros: number;
@@ -60,7 +60,9 @@ export interface SpendEntry {
 
 /** The parts of a job a cap looks at. */
 export interface CappedJob {
+  /** For people to read; caps go by the id. */
   commissionedBy: string | null;
+  commissionedById: string | null;
   attempts: number;
   input: Pick<CommissionInput, 'spendCeilingUsd'>;
 }
@@ -76,17 +78,17 @@ export function spendPeriod(now: number): { start: number; end: number } {
 export const grantedMicros = (input: CappedJob['input']): number => toMicros(input.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD);
 
 /** What a running job holds of the caps: the ceiling it was given, as if spent. */
-export function reservation(job: { commissionedBy: string | null; onHouseKey: boolean; grantedMicros: number; markupBps: number }): SpendEntry {
-  const { commissionedBy: login, onHouseKey, grantedMicros: costMicros, markupBps } = job;
-  return { login, onHouseKey, costMicros, countedMicros: withMarkup(costMicros, markupBps) };
+export function reservation(job: { commissionedById: string | null; onHouseKey: boolean; grantedMicros: number; markupBps: number }): SpendEntry {
+  const { commissionedById: userId, onHouseKey, grantedMicros: costMicros, markupBps } = job;
+  return { userId, onHouseKey, costMicros, countedMicros: withMarkup(costMicros, markupBps) };
 }
 
 export function orgBudget(org: { login: string; payer: Payer; caps: Caps; spent: readonly SpendEntry[]; reserved: readonly SpendEntry[] }): OrgBudget {
   const { login, payer, caps, spent, reserved } = org;
   const counted = (entries: readonly SpendEntry[]) => entries.reduce((sum, e) => sum + e.countedMicros, 0);
   const atCost = (entries: readonly SpendEntry[]) => entries.reduce((sum, e) => sum + (e.onHouseKey ? e.costMicros : 0), 0);
-  const by = (entries: readonly SpendEntry[], user: string) => entries.filter((e) => e.login?.toLowerCase() === user);
-  const users = new Set([...caps.users.keys(), ...[...spent, ...reserved].flatMap((e) => e.login?.toLowerCase() ?? [])]);
+  const by = (entries: readonly SpendEntry[], user: string) => entries.filter((e) => e.userId === user);
+  const users = new Set([...caps.users.keys(), ...[...spent, ...reserved].flatMap((e) => e.userId ?? [])]);
   return {
     login,
     payer,
@@ -151,7 +153,7 @@ interface Limit extends SpendLine {
 function limitsOn(job: CappedJob, { login, org, house, users, payer }: OrgBudget): Limit[] {
   const admin = `An admin of ${login}`;
   const { markupBps } = payer;
-  const user = job.commissionedBy === null ? undefined : users.get(job.commissionedBy.toLowerCase());
+  const user = job.commissionedById === null ? undefined : users.get(job.commissionedById);
   const lines = [
     { ...org, name: `${login}'s spend cap`, owner: admin, markupBps },
     ...(user ? [{ ...user, name: `${job.commissionedBy}'s spend cap in ${login}`, owner: admin, markupBps }] : []),

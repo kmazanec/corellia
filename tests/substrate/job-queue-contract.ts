@@ -12,6 +12,7 @@ import {
   ANY_REPO,
   JOB_LEASE_MS,
   MAX_JOB_ATTEMPTS,
+  type EnqueueOptions,
   type HoldReporter,
   type ImprovementQueue,
   type JobHoldReason,
@@ -19,7 +20,9 @@ import {
   type JobQueue,
   type WorkerLink,
 } from '../../src/contract/jobs.js';
+import type { RepoRegistration } from '../../src/substrate/claim-rules.js';
 import { DEFERRAL_DELAYS_MS } from '../../src/substrate/deferral.js';
+import { DEFAULT_SPEND_CEILING_USD } from '../../src/engine/tree-spend.js';
 import type { CapHolder } from '../../src/substrate/memory-spend.js';
 import type { Envelope } from '../../src/substrate/standing-envelope.js';
 
@@ -29,7 +32,7 @@ export interface QueueHarness {
   /** Set the wall clock both sides read. */
   setNow(ms: number): void;
   /** Put a repo in the registry, or change its entry. */
-  registerRepo(repo: string, registration: { orgId: string; status: string }): Promise<void>;
+  registerRepo(repo: string, registration: RepoRegistration): Promise<void>;
   /** The repo's standing envelope as stored. */
   envelope(repo: string): Promise<Envelope | null>;
   /** Cap what an org, one of its users, or its use of the operator's key may spend a month; null lifts the cap. */
@@ -86,18 +89,22 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       const plain = commission(['src/a']);
       const owned = commission(['src/b']);
       await h.queue.enqueue(plain, R);
-      await h.queue.enqueue(owned, R, { kind: 'improvement', orgId: 'org-1', commissionedBy: 'octocat' });
+      await h.queue.enqueue(owned, R, { kind: 'improvement', orgId: 'org-1', repoId: '42', commissionedBy: 'octocat', commissionedById: '7' });
 
       expect(await h.queue.get(plain.id)).toMatchObject({
         kind: 'product',
         orgId: null,
         commissionedBy: null,
+        commissionedById: null,
+        repoId: null,
         keySource: null,
       });
       expect(await h.queue.get(owned.id)).toMatchObject({
         kind: 'improvement',
         orgId: 'org-1',
         commissionedBy: 'octocat',
+        commissionedById: '7',
+        repoId: '42',
       });
     });
 
@@ -319,6 +326,74 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       expect((await h.link.claim(w2(), [R]))?.job.title).toBe('unowned');
       await h.link.finish((await h.queue.list()).find((j) => j.title === 'ours')!.id, w1(), 'done');
       expect(await h.link.claim(w1(), [R])).toBeNull();
+    });
+
+    it('runs a job on the repo it was queued for, and on no other that takes its name', async () => {
+      const enqueue = async (title: string, opts: EnqueueOptions = {}) => {
+        const input = commission([`src/${title}`], title);
+        await h.queue.enqueue(input, R, opts);
+        return h.queue.get(input.id);
+      };
+      await enqueue('before the repo was registered', { orgId: 'org-1' });
+      await h.registerRepo(R, { orgId: 'org-1', status: 'ready', githubId: '1' });
+      expect(await enqueue('first', { orgId: 'org-1' })).toMatchObject({ repoId: '1' });
+      expect(await enqueue('operator')).toMatchObject({ repoId: '1' });
+      expect(await enqueue('theirs', { orgId: 'org-2' })).toMatchObject({ repoId: null });
+
+      await h.registerRepo(R, { orgId: 'org-1', status: 'ready', githubId: '2' });
+      await enqueue('second', { orgId: 'org-1' });
+      expect(await holds()).toEqual({
+        'before the repo was registered': 'repo-not-ready',
+        first: 'repo-not-ready',
+        operator: 'repo-not-ready',
+        theirs: 'repo-not-ready',
+      });
+      expect((await h.link.claim(w1(), [R]))?.job.title).toBe('second');
+      expect(await h.link.claim(w2(), [R])).toBeNull();
+    });
+
+    describe.each([['no org', {}], ['an org', { orgId: 'org-1' }]])('the ceiling of a job of %s', (_whose, owner) => {
+      const enqueue = async (spendCeilingUsd?: number) => {
+        const input = { ...commission(['src/a']), ...(spendCeilingUsd === undefined ? {} : { spendCeilingUsd }) };
+        await h.queue.enqueue(input, R, owner);
+        return input.id;
+      };
+      const claimedCeiling = async () => (await h.link.claim(w1(), [R]))?.job.input.spendCeilingUsd;
+      const parkAndAnswer = async (jobId: string) => {
+        await h.link.park(jobId, w1(), { question: 'q?', options: [], deadline: t + 10_000 });
+        await h.queue.answer(jobId, 'a');
+      };
+      beforeEach(() => h.registerRepo(R, { orgId: 'org-1', status: 'ready', githubId: '1' }));
+
+      it('holds over all its runs, and ends it blocked once nothing is left', async () => {
+        const job = await enqueue(5);
+        expect(await claimedCeiling()).toBe(5);
+        await h.spend(job, 3);
+        await parkAndAnswer(job);
+        expect(await claimedCeiling()).toBe(2);
+        await h.spend(job, 1);
+        expect(await h.link.defer(job, w1(), 'GitHub was down')).toBe('deferred');
+        at(t + DEFERRAL_DELAYS_MS[0]! + 1);
+        expect(await claimedCeiling()).toBe(1);
+        await h.spend(job, 0.999);
+        await parkAndAnswer(job);
+
+        const next = await enqueue();
+        expect((await h.link.claim(w1(), [R]))?.job.id).toBe(next);
+        expect(await h.queue.get(job)).toMatchObject({
+          state: 'blocked',
+          answer: null,
+          detail: expect.stringMatching(/spent \$5\.00 of its \$5\.00 ceiling.*commission/i) as string,
+        });
+      });
+
+      it('is the factory\'s default when the job names none', async () => {
+        const job = await enqueue();
+        await h.link.claim(w1(), [R]);
+        await h.spend(job, 6);
+        at(t + JOB_LEASE_MS + 1);
+        expect(await claimedCeiling()).toBe(DEFAULT_SPEND_CEILING_USD - 6);
+      });
     });
 
     it('lets a worker for any repo take registered, ready repos and nothing else', async () => {

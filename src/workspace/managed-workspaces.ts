@@ -53,7 +53,7 @@ export class ManagedWorkspaces {
   async open(jobId: string, source: CloneSource): Promise<ManagedWorkspace> {
     const { root, limits, log, signal } = this.#o;
     const treeId = sanitizeTreeId(jobId);
-    const slot = await takeSlot(repoDir(root, source.repo), (path) => latestAttemptPath(path, treeId) !== null);
+    const slot = await takeSlot(repoDir(root, source.repo, source.repoId), (path) => latestAttemptPath(path, treeId) !== null);
     try {
       if (!existsSync(slot.path)) await makeRoom(root, limits, log);
       const opts = { log, ...(signal !== undefined ? { signal } : {}) };

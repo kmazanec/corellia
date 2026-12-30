@@ -381,7 +381,8 @@ job's own GitHub token. Set in `.env`:
   longest until both hold.
 
 The clones are in the `corellia-workspaces` volume, one directory per repo and
-one clone per job running on it at once. Each job starts from the default branch
+one clone per job running on it at once: `repos/<owner>/<name>@<id>/<n>`, where
+`<id>` is GitHub's id for the repo (`gh api repos/<owner>/<name> --jq .id`). Each job starts from the default branch
 as it is on GitHub, with dependencies installed by `npm ci` (or `npm install`
 where there is no lockfile). Other package managers are not in the image: such a
 repo's job runs without its dependencies, and the worker's log says so.
@@ -538,7 +539,9 @@ permission. Until it does, its labelled issues are not seen; everything else wor
 **Grant access** in the console leads to the App's install page. Whoever controls
 an account picks its repos there. From then on GitHub decides who sees what:
 people who can read a repo see its jobs, and people who can push to it may
-commission, answer, and cancel, once two more things are settled.
+commission, answer, and cancel, once two more things are settled. Someone who was
+given a repo without belonging to its org can do that too, and sees nothing of what the
+org spends.
 
 **A model key.** An admin of the org saves its OpenRouter key, or a factory admin
 lets the org use the host's, or the org pays to use it (§11). The organization or account that owns the App may use the
@@ -562,7 +565,8 @@ api -X POST $URL/api/repos -d '{"repo":"acme/widgets"}'                       # 
 api -X PATCH $URL/api/repos/acme/widgets -d '{"declaredScripts":{"test":"npm-script:test"}}'
 ```
 
-A repo that is renamed on GitHub keeps its jobs and settings. One the App loses access to,
+A repo that is renamed on GitHub keeps its jobs and settings. When another repo takes over
+a name, the waiting jobs of the one that had it end, and say why. A repo the App loses access to,
 even for a while, stops taking jobs until an admin enables it again.
 
 When someone loses access on GitHub, they lose it here: at once when GitHub's

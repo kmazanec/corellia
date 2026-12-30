@@ -1,8 +1,8 @@
 /**
  * The worker's side of the job queue on Postgres (ADR-051).
  *
- * The factory owns the queue's tables ({@link ensureJobSchema}); the control
- * plane writes the same rows through its own client. Every mutation notifies
+ * The factory owns the queue's tables (`job-schema.ts`); the control plane
+ * writes the same rows through its own client. Every mutation notifies
  * `corellia_jobs` with the job id, so control planes can refresh without
  * polling.
  *
@@ -36,67 +36,17 @@ import {
   type WorkerLink,
 } from '../contract/jobs.js';
 import type { BilledTerms, ModelKeySource } from '../contract/credentials.js';
-import { boundByBudgets, explainHolds, markupOn, mintRefusal, nextJobFor, resumeOf } from './claim-rules.js';
-import { ensureControlPlaneSchema } from './control-plane-schema.js';
+import { boundByBudgets, explainHolds, markupOn, mintRefusal, nextJobFor, outOfMoney, resumeOf } from './claim-rules.js';
 import { nextTryAt, outOfTries } from './deferral.js';
+import { ensureJobSchema } from './job-schema.js';
 import { coveredRepos, readClaimFacts, readRegistry } from './pg-claim-facts.js';
+import { insertJob } from './pg-enqueue.js';
 import { openEnvelopes, setEnvelopeTerms, settleEnvelopes } from './pg-envelope.js';
 import { jobFromRow, notifyJob, type JobRow } from './pg-job-rows.js';
 import { openPool } from './pg-pool.js';
 import { lastEventId, settleSpend } from './pg-spend-ledger.js';
 import { pgJson, pgText } from './pg-text.js';
 import { grantedMicros } from './spend-caps.js';
-
-/**
- * The queue's own tables. Idempotent. `envelope_usd` is what a job has been
- * charged to its repo's standing envelope so far; `resume` the answer a running
- * job was claimed with; `deferrals` and `not_before` how an outage put it off.
- * The rest of the money columns are about the last claim (ADR-063):
- * `granted_micros` is the ceiling it was given, `markup_bps` the markup its org
- * pays on what it spends, and `billed_to` the billing provider's customer who
- * pays for the calls logged after event `billed_from`, or null when nobody does.
- */
-export const JOBS_DDL = [
-  `CREATE TABLE IF NOT EXISTS corellia_jobs (
-     id                 text    PRIMARY KEY,
-     repo               text    NOT NULL,
-     title              text    NOT NULL,
-     input              jsonb   NOT NULL,
-     state              text    NOT NULL,
-     created_at         bigint  NOT NULL,
-     updated_at         bigint  NOT NULL,
-     worker_id          text,
-     affinity_worker_id text,
-     lease_until        bigint,
-     attempts           integer NOT NULL DEFAULT 0,
-     brief              jsonb,
-     answer             text,
-     detail             text
-   )`,
-  `ALTER TABLE corellia_jobs
-     ADD COLUMN IF NOT EXISTS kind            text NOT NULL DEFAULT 'product',
-     ADD COLUMN IF NOT EXISTS org_id          text,
-     ADD COLUMN IF NOT EXISTS commissioned_by text,
-     ADD COLUMN IF NOT EXISTS answered_by     text,
-     ADD COLUMN IF NOT EXISTS key_source      text,
-     ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0,
-     ADD COLUMN IF NOT EXISTS resume          jsonb,
-     ADD COLUMN IF NOT EXISTS deferrals       integer NOT NULL DEFAULT 0,
-     ADD COLUMN IF NOT EXISTS not_before      bigint,
-     ADD COLUMN IF NOT EXISTS granted_micros  bigint,
-     ADD COLUMN IF NOT EXISTS markup_bps      integer NOT NULL DEFAULT 0,
-     ADD COLUMN IF NOT EXISTS billed_to       text,
-     ADD COLUMN IF NOT EXISTS billed_from     bigint`,
-  `CREATE INDEX IF NOT EXISTS corellia_jobs_claim ON corellia_jobs (repo, state, created_at)`,
-  `CREATE TABLE IF NOT EXISTS corellia_workers (
-     id             text    PRIMARY KEY,
-     repos          text[]  NOT NULL,
-     host           text    NOT NULL,
-     started_at     bigint  NOT NULL,
-     last_seen_at   bigint  NOT NULL,
-     current_job_id text
-   )`,
-];
 
 /** Give a job that goes back to the queue the answer it was claimed with, and its preference for the worker it parked on. */
 const ANSWER_RESTORED = `
@@ -109,12 +59,6 @@ const CUT_SHORT: ReadonlySet<JobRecord['state']> = new Set(['interrupted', 'queu
 
 /** The advisory-lock key that serialises changes to the running set (arbitrary, fixed). */
 const CLAIM_LOCK = 0x636f7231;
-
-/** Create the tables the queue uses, including the control plane's registry and envelopes that a claim reads. Safe for every process to run at start. */
-export async function ensureJobSchema(pool: pg.Pool): Promise<void> {
-  for (const ddl of JOBS_DDL) await pool.query(ddl);
-  await ensureControlPlaneSchema(pool);
-}
 
 export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter {
   readonly #pool: pg.Pool;
@@ -172,6 +116,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       await this.#releaseLapsed(c, covered, now);
 
       const facts = await readClaimFacts(c, now, covered);
+      for (const [jobId, detail] of outOfMoney(facts)) await this.#endWaiting(c, jobId, detail, now);
       const pick = nextJobFor({ id: workerId, repos }, facts);
       if (!pick) return null;
 
@@ -282,14 +227,8 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       const refusal = mintRefusal(origin, { orgId, hasEnvelope });
       if (refusal) return refusal;
 
-      const added = await c.query(
-        `INSERT INTO corellia_jobs (id, repo, title, input, state, created_at, updated_at, kind, org_id)
-         VALUES ($1, $2, $3, $4, 'queued', $5, $5, 'improvement', $6) ON CONFLICT (id) DO NOTHING`,
-        [commission.id, factoryRepo, pgText(commission.title), pgJson(commission), now, orgId],
-      );
-      if (!added.rowCount) return 'already-queued';
-      await notifyJob(c, commission.id);
-      return 'queued';
+      const added = await insertJob(c, commission, factoryRepo, { kind: 'improvement', ...(orgId === null ? {} : { orgId }) }, now);
+      return added.ok ? 'queued' : 'already-queued';
     });
   }
 
@@ -331,6 +270,17 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
     await settleEnvelopes(c, released, now);
     await settleSpend(c, released, now, { cutShort: true });
     for (const r of released) await notifyJob(c, r.id);
+  }
+
+  /** End a job no worker holds, for a person to act on. */
+  async #endWaiting(c: pg.PoolClient, jobId: string, detail: string, now: number): Promise<void> {
+    await c.query(
+      `UPDATE corellia_jobs SET state = 'blocked', detail = $2, brief = NULL, answer = NULL, answered_by = NULL,
+         affinity_worker_id = NULL, not_before = NULL, updated_at = $3
+       WHERE id = $1`,
+      [jobId, detail, now],
+    );
+    await notifyJob(c, jobId);
   }
 
   /** Apply `stop` to a job its worker still holds: charge what it spent and free the worker. */

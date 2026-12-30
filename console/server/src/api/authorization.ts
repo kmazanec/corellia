@@ -69,12 +69,23 @@ export async function requireOrgAdmin(c: Context<ApiEnv>, orgId: string): Promis
   return refuse(403, `only an admin of ${membership.login} may do this`);
 }
 
-/** Anyone GitHub lets into the org's installation. Null as for {@link requireOrgAdmin}. */
+/**
+ * Somebody GitHub says belongs to the org, not one who was only given access to
+ * some of its repos. Null as for {@link requireOrgAdmin}.
+ */
 export async function requireOrgMember(c: Context<ApiEnv>, orgId: string): Promise<OrgMembership | null> {
   const view = await viewFor(c);
   const membership = view.orgs.find((o) => o.id === orgId) ?? null;
-  if (membership === null && !view.factoryAdmin) refuse(404, `no org ${orgId}`);
+  if (view.factoryAdmin) return membership;
+  if (membership === null) return refuse(404, `no org ${orgId}`);
+  if (membership.role === 'collaborator') refuse(403, `only members of ${membership.login} may do this, and you are an outside collaborator`);
   return membership;
+}
+
+/** Whether the caller may be told what an org spends: its members and factory admins, not a collaborator on one of its repos. */
+export async function seesSpend(c: Context<ApiEnv>, orgId: string): Promise<boolean> {
+  const view = await viewFor(c);
+  return view.factoryAdmin || view.orgs.some((o) => o.id === orgId && o.role !== 'collaborator');
 }
 
 /**
@@ -102,14 +113,14 @@ export async function requireRepoOwner(c: Context<ApiEnv>, repo: string): Promis
 }
 
 /**
- * At least `need` on a repo in the registry. A name can pass from one org to
- * another, so a repo registered to an org other than the one the caller reaches
- * it through is not theirs to see.
+ * At least `need` on a repo in the registry. A name can pass from one repo to
+ * another, so a registration of any other than the one the caller reaches by that
+ * name is not theirs to see.
  */
 export async function requireRegisteredRepo(c: Context<ApiEnv>, registry: RepoRegistry, slug: string, need: RepoPermission): Promise<RegisteredRepo> {
   const grant = await requireRepoPermission(c, slug, need);
   const repo = await registry.find(slug);
-  const theirs = c.get('caller').factoryAdmin || grant?.orgId === repo?.orgId;
+  const theirs = c.get('caller').factoryAdmin || (grant?.orgId === repo?.orgId && grant?.repoId === repo?.githubId);
   return repo !== null && theirs ? repo : refuse(404, `${slug} is not enabled`);
 }
 
@@ -126,9 +137,12 @@ export async function requireSteerableJob(c: Context<ApiEnv>, model: ReadModel, 
   const known = model.job(jobId);
   if (known === undefined || !view.seesJob(known)) await model.sync();
   const job = visibleJob(view, model, jobId);
-  const grant = job.queue === null ? null : view.grantOn(job.queue.repo);
-  if (!view.factoryAdmin && RANK[grant?.permission ?? 'read'] < RANK.write) refuse(403, 'you need write access to this repo on GitHub');
+  requireWrite(view, job.queue === null ? null : view.grantFor(job.queue));
   return job;
+}
+
+function requireWrite(view: View, grant: RepoGrant | null): void {
+  if (!view.factoryAdmin && RANK[grant?.permission ?? 'read'] < RANK.write) refuse(403, 'you need write access to this repo on GitHub');
 }
 
 function visibleJob(view: View, model: ReadModel, jobId: string): JobView {
@@ -136,22 +150,22 @@ function visibleJob(view: View, model: ReadModel, jobId: string): JobView {
   return job !== undefined && view.seesJob(job) ? job : refuse(404, `no job ${jobId}`);
 }
 
-/** A proposal belongs to an org as a job does, and one that belongs to none is the operator's. */
-export function seesProposal(view: View, { proposal: { repo, orgId } }: ProposalRecord): boolean {
-  if (view.factoryAdmin) return true;
-  return repo !== null && orgId !== undefined && view.grantOn(repo)?.orgId === orgId;
+/** A proposal belongs to a repo and an org as a job does, and one that belongs to none is the operator's. */
+function proposalGrant(view: View, { proposal: { repoId, orgId } }: ProposalRecord): RepoGrant | null {
+  return view.grantFor({ repoId: repoId ?? null, orgId: orgId ?? null });
 }
 
 /** A proposal the caller may see. */
 export async function requireVisibleProposal(c: Context<ApiEnv>, proposals: PgProposalQueue, id: string): Promise<ProposalRecord> {
   const view = await viewFor(c);
   const record = await proposals.get(id);
-  return record !== null && seesProposal(view, record) ? record : refuse(404, `no proposal ${id}`);
+  return record !== null && (view.factoryAdmin || proposalGrant(view, record) !== null) ? record : refuse(404, `no proposal ${id}`);
 }
 
 /** A proposal the caller may see and, by writing to its repo, accept or reject. */
 export async function requireDecidableProposal(c: Context<ApiEnv>, proposals: PgProposalQueue, id: string): Promise<ProposalRecord> {
   const record = await requireVisibleProposal(c, proposals, id);
-  if (record.proposal.repo !== null) await requireRepoPermission(c, record.proposal.repo, 'write');
+  const view = await viewFor(c);
+  requireWrite(view, proposalGrant(view, record));
   return record;
 }

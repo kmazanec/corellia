@@ -27,9 +27,9 @@ export class FindingChannel {
   }
 
   async collect(): Promise<void> {
-    const { id, title, repo, orgId } = corelliaJobs;
+    const { id, title, repo, repoId, orgId } = corelliaJobs;
     const finished = await this.#db
-      .select({ id, title, repo, orgId })
+      .select({ id, title, repo, repoId, orgId })
       .from(corelliaJobs)
       .where(and(eq(corelliaJobs.state, 'done'), ne(corelliaJobs.kind, 'maintenance'), gte(corelliaJobs.updatedAt, this.#now() - LOOK_BACK_MS)))
       .orderBy(asc(corelliaJobs.updatedAt));

@@ -10,7 +10,13 @@
 
 import type pg from 'pg';
 
-export const CONTROL_PLANE_DDL = [
+import { applySchema, columnExists } from './apply-schema.js';
+
+/** SQL for the id of the user last seen with the login in `column`, or null. A login given up on GitHub can be on record for two. */
+export const userWithLogin = (column: string): string =>
+  `(SELECT u.id FROM corellia_users u WHERE lower(u.login) = lower(${column}) ORDER BY u.last_seen_at DESC LIMIT 1)`;
+
+const CONTROL_PLANE_DDL = [
   // The one GitHub App this deployment acts as. Seal contexts:
   // `github-app:client-secret`, `github-app:webhook-secret`, `github-app:private-key`.
   `CREATE TABLE IF NOT EXISTS corellia_github_app (
@@ -63,6 +69,15 @@ export const CONTROL_PLANE_DDL = [
      verified_at bigint NOT NULL,
      PRIMARY KEY (user_id, repo)
    )`,
+  // GitHub's id for the repo: the repo itself, where `repo` is the name it had. A
+  // copy made without ids is dropped, and its users' access is read from GitHub again.
+  `DO $$ BEGIN
+     IF NOT ${columnExists('corellia_repo_access', 'repo_id')} THEN
+       DELETE FROM corellia_repo_access;
+       ALTER TABLE corellia_repo_access ADD COLUMN repo_id text NOT NULL;
+       UPDATE corellia_memberships SET verified_at = 0;
+     END IF;
+   END $$`,
   // `id` is the sha256 of the cookie value. Seal contexts:
   // `session:<id>:access`, `session:<id>:refresh`.
   `CREATE TABLE IF NOT EXISTS corellia_sessions (
@@ -127,26 +142,27 @@ export const CONTROL_PLANE_DDL = [
      period_start bigint NOT NULL
    )`,
   // Spend caps per calendar month (ADR-063), in micro-dollars, as is every other
-  // `*_micros` column. `scope` is `org`, `user` (then `login` is the lowercased
-  // GitHub login, else empty), or `house`: what the org may spend on the
-  // operator's key, which only a factory admin sets.
+  // `*_micros` column. `scope` is `org`, `user` (then `user_id` is whose, else
+  // empty), or `house`: what the org may spend on the operator's key, which only a
+  // factory admin sets.
   `CREATE TABLE IF NOT EXISTS corellia_spend_caps (
      org_id     text   NOT NULL,
      scope      text   NOT NULL,
-     login      text   NOT NULL DEFAULT '',
+     user_id    text   NOT NULL DEFAULT '',
      cap_micros bigint NOT NULL CHECK (cap_micros >= 0),
      set_by     text   NOT NULL,
      set_at     bigint NOT NULL,
-     PRIMARY KEY (org_id, scope, login)
+     PRIMARY KEY (org_id, scope, user_id)
    )`,
-  // What each run of an org's job spent, written when the run stops. `run` is the
-  // job's claim count. `cost_micros` is the provider's price, `counted_micros`
-  // what counts against the org's caps, `charged_micros` what the org is billed.
+  // What each run of an org's job spent, written when the run stops. `run` counts
+  // the job's settled runs, and `user_id` is who commissioned it. `cost_micros` is
+  // the provider's price, `counted_micros` what counts against the org's caps,
+  // `charged_micros` what the org is billed.
   `CREATE TABLE IF NOT EXISTS corellia_spend (
      job_id         text    NOT NULL,
      run            integer NOT NULL,
      org_id         text    NOT NULL,
-     login          text,
+     user_id        text,
      key_source     text,
      cost_micros    bigint  NOT NULL,
      counted_micros bigint  NOT NULL,
@@ -156,6 +172,19 @@ export const CONTROL_PLANE_DDL = [
      PRIMARY KEY (job_id, run)
    )`,
   `CREATE INDEX IF NOT EXISTS corellia_spend_org ON corellia_spend (org_id, at)`,
+  // Caps and spend recorded by login go to the user who has that login. A cap on a
+  // login no user on record has is dropped, since it could bind nobody.
+  `DO $$ BEGIN
+     IF ${columnExists('corellia_spend_caps', 'login')} THEN
+       ALTER TABLE corellia_spend ADD COLUMN user_id text;
+       UPDATE corellia_spend s SET user_id = ${userWithLogin('s.login')};
+       ALTER TABLE corellia_spend DROP COLUMN login;
+       ALTER TABLE corellia_spend_caps ADD COLUMN user_id text;
+       UPDATE corellia_spend_caps c SET user_id = CASE WHEN scope = 'user' THEN ${userWithLogin('c.login')} ELSE '' END;
+       DELETE FROM corellia_spend_caps WHERE user_id IS NULL;
+       ALTER TABLE corellia_spend_caps DROP COLUMN login, ALTER COLUMN user_id SET DEFAULT '', ADD PRIMARY KEY (org_id, scope, user_id);
+     END IF;
+   END $$`,
   // Whether this deployment bills orgs, which only the control plane's host can
   // say, and the markup a factory admin offers them.
   `CREATE TABLE IF NOT EXISTS corellia_billing (
@@ -208,21 +237,7 @@ export const CONTROL_PLANE_DDL = [
      WHERE reported_at IS NULL AND unconfirmed_at IS NULL`,
 ];
 
-/** The advisory-lock key that serialises schema creation (arbitrary, fixed). */
-const SCHEMA_LOCK = 0x636f7232;
-
 /** Create the tables. Idempotent; every process may run it at start, at the same time. */
-export async function ensureControlPlaneSchema(pool: pg.Pool): Promise<void> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock($1)', [SCHEMA_LOCK]);
-    for (const ddl of CONTROL_PLANE_DDL) await client.query(ddl);
-    await client.query('COMMIT');
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+export function ensureControlPlaneSchema(pool: pg.Pool): Promise<void> {
+  return applySchema(pool, CONTROL_PLANE_DDL);
 }

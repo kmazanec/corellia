@@ -36,16 +36,25 @@ a provider reports a cost. A charge is rounded down, once per run.
 | Cap | Set by | Counts |
 |---|---|---|
 | the org's | an org admin | what all its jobs spend, markup included |
-| one user's, in that org | an org admin | what the jobs they commissioned spend, markup included |
+| one user's, in that org | an org admin | what the jobs they commissioned or approved spend, markup included |
 | the org's use of the operator's key | a factory admin | what its jobs spend on that key, at cost |
 
+- **A user is their GitHub account id.** The login is for display, so renaming an account
+  leaves its cap and its spend where they were. A cap is set by login, which must be that of
+  someone who has signed in; any other is refused, since it would bind nobody. The operator
+  token's jobs have no user.
 - **Spend counts in the month its run stops.** Nothing is added up while a job runs.
 - **A running job holds its whole ceiling**, on every repo, until it is settled, even if its
   lease has lapsed. Otherwise N workers could each spend the same remainder.
+- **A job's ceiling is for the job, not for each run.** A job runs again after an answer, a
+  lost worker, or an outage, and each run gets what the earlier ones left, in an org or not
+  (`src/substrate/job-ceiling.ts`). With under a cent left it ends as `blocked`, saying what
+  was spent and to commission the rest as a new job. An improvement job that names no
+  ceiling is bounded by its repo's envelope instead.
 - **At claim**, a new job that names a ceiling needs all of it. One that names none takes the
   default or whatever is left, and so does one that has run before. Too little left is
   the hold `spend-cap`, a rule beside the envelope's (`src/substrate/claim-rules.ts`).
-- **While running**, the job's ceiling is the lesser of its own and what the caps leave, so it
+- **While running**, the job's ceiling is the lesser of what is left of its own and what the caps leave, so it
   can pass a cap by at most the calls in flight when it reaches the ceiling (ADR-033).
   Lowering a cap does not stop a job that is running.
 - **At commission**, and when a proposal is accepted (ADR-055), a job the caps could not fund
@@ -114,7 +123,8 @@ ones that never arrive.
 
 ### Who may do what
 
-Members see the org's caps, totals, their own spend, and billing status. Org admins set caps,
+Members see the org's caps, totals, their own spend, and billing status. A collaborator from
+outside the org (ADR-054) sees none of it, only what each job they can see has cost. Org admins set caps,
 sign up, and accept a markup; they alone see everyone's spend. Factory admins set the markup and
 the limit on the operator's key. An org keeps the markup it accepted until it accepts another.
 

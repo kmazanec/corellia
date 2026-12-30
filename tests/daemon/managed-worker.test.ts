@@ -60,7 +60,7 @@ afterEach(async () => {
 type Stores = { store: EventStore; log: ManagedRunDeps['log'] };
 
 /** A managed worker's parts over the given stores; its jobs come with a token of their own and the worker's model key. */
-function managedWorker({ store, log }: Stores, defaultBranches: Record<string, string>) {
+function managedWorker({ store, log }: Stores, defaultBranches: Record<string, string>, githubIds: Record<string, string> = {}) {
   process.env['OPENROUTER_API_KEY'] = MODEL_KEY;
   const calls: ModelCall[] = [];
   const pulls: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
@@ -82,7 +82,7 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
     store,
     log,
     workspaces: new ManagedWorkspaces({ root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
-    defaultBranchOf: async (repo) => defaultBranches[repo] ?? null,
+    registered: async (repo) => (repo in defaultBranches ? { githubId: githubIds[repo] ?? null, defaultBranch: defaultBranches[repo]! } : null),
   };
   const credentials = async (): Promise<JobCredentials> => ({ git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null });
   const loopOn = (link: WorkerLink, stamp?: PgEventStore) =>
@@ -149,6 +149,21 @@ it('blocks a job on a repo that has left the registry, and one with no access to
   await loop.tick();
   expect(await queue.get('acme-gone')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('is not registered') as string });
   expect(await queue.get('acme-closed')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('its token was turned down') as string });
+});
+
+it('does not run a job on another repo that took the name after it was claimed', async () => {
+  const repo = 'acme/widgets';
+  host.commit(repo, { 'README.md': 'another repo\n' });
+  const store = new InMemoryEventStore();
+  const { calls, loopOn } = managedWorker({ store, log: { scopeReads: () => {} } }, { [repo]: 'main' }, { [repo]: '2' });
+  const queue = new MemoryJobQueue();
+  queue.registerRepo(repo, { orgId: 'org-1', status: 'ready', githubId: '1' });
+  await queue.register({ id: 'w1', repos: ['*'], host: 'test' });
+  await queue.enqueue(commission('job-1', 'Add it.'), repo);
+  await loopOn(queue).tick();
+  expect(await queue.get('job-1')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('is now another repo') as string });
+  expect(calls).toEqual([]);
+  expect(existsSync(root)).toBe(false);
 });
 
 describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behind', () => {
@@ -264,7 +279,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
     }
     await store.append(event('a daemon run'));
 
-    store.scopeReads({ repo: 'acme/a', unstamped: false });
+    store.scopeReads({ repo: 'acme/a', repoId: null, orgId: null, unstamped: false });
     expect((await store.list()).map((e) => ('pointer' in e ? e.pointer.id : 'memoryId' in e ? `-${e.memoryId}` : e.type))).toEqual(['a', 't', '-a']);
   });
 

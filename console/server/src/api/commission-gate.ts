@@ -2,15 +2,19 @@
  * Whether a commission can run at all, settled before it is queued (ADR-054).
  *
  * An org's job needs a repo its admins have enabled, a model key its jobs may
- * spend, and room under its spend caps (ADR-063). Refusing here, with who can fix it, beats queueing a job no worker will
- * take. The operator's own jobs, on a repo no installation covers, need what they
- * always have: a worker pinned to that repo, which brings its own credentials.
+ * spend, and room under its spend caps (ADR-063). Refusing here, with who can fix
+ * it, beats queueing a job no worker will take. The operator's own jobs, on a repo
+ * no installation covers, need what they always have: a worker pinned to that
+ * repo, which brings its own credentials.
  */
+
+import type { Context } from 'hono';
 
 import type { CommissionInput, JobQueue, RepoSettings } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import { underRepoTerms } from '../settings/job-terms.js';
-import { refuse } from './authorization.js';
+import type { ApiEnv } from './auth.js';
+import { refuse, seesSpend } from './authorization.js';
 import type { Commissioner } from './commissioner.js';
 
 /** The key workers claim the repo by, and what its admins settled for its jobs. */
@@ -19,10 +23,12 @@ export interface CommissionTerms {
   settings: RepoSettings | null;
 }
 
-export async function commissionTerms(repo: string, orgId: string | undefined, identity: Identity | undefined, queue: JobQueue): Promise<CommissionTerms> {
+export async function commissionTerms(repo: string, { orgId, repoId }: Commissioner, identity: Identity | undefined, queue: JobQueue): Promise<CommissionTerms> {
   const settings = (await identity?.repos.settings(repo)) ?? null;
   if (identity === undefined || orgId === undefined) return pinnedTerms(repo, settings, queue);
-  if (settings === null || settings.orgId !== orgId) return refuse(422, `${repo} is not enabled: an admin of the repo and its org can enable it in the console`);
+  // The registry may hold another repo by this name than the one the caller reaches.
+  const isTheirs = settings?.orgId === orgId && settings.githubId !== null && settings.githubId === (repoId ?? settings.githubId);
+  if (settings === null || !isTheirs) return refuse(422, `${repo} is not enabled: an admin of the repo and its org can enable it in the console`);
   if (settings.status !== 'ready') refuse(422, `${settings.slug} ${standing(settings)}`);
   await requireModelKey(orgId, identity);
   return { repo: settings.slug, settings };
@@ -35,9 +41,10 @@ export async function requireModelKey(orgId: string, identity: Identity): Promis
 }
 
 /** Refuse a commission its org's spend caps could not fund even with nothing else running. */
-export async function requireRoomUnderCaps(commissioner: Commissioner, input: CommissionInput, identity: Identity | undefined): Promise<void> {
-  if (identity === undefined || commissioner.orgId === undefined) return;
-  const problem = await identity.spendCaps.commissionProblem(commissioner.orgId, commissioner.commissionedBy ?? null, input);
+export async function requireRoomUnderCaps(c: Context<ApiEnv>, commissioner: Commissioner, input: CommissionInput, identity: Identity | undefined): Promise<void> {
+  const { orgId, commissionedBy = null, commissionedById = null } = commissioner;
+  if (identity === undefined || orgId === undefined) return;
+  const problem = await identity.spendCaps.commissionProblem({ orgId, commissionedBy, commissionedById, input, seesSpend: await seesSpend(c, orgId) });
   if (problem !== null) refuse(422, problem);
 }
 

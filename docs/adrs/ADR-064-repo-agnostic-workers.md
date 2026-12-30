@@ -33,7 +33,10 @@ error, and so is a pinned worker told to serve `*`, which would build every
 repo's jobs in one checkout.
 
 **A clone per job, not per repo.** Clones are at
-`<root>/repos/<owner>/<name>/<n>`. A job takes the first free one and holds it to
+`<root>/repos/<owner>/<name>@<id>/<n>`, where `<id>` is GitHub's for the repo, so
+another repo that takes over the name gets clones of its own. A renamed repo gets new
+ones too, so a job parked before the rename starts again from the default branch, and the
+clone with its worktree is kept. A job takes the first free one and holds it to
 the end; two jobs on one repo get one each. Sharing one would let a job move
 HEAD or reinstall dependencies under another. The lock is `flock`, held by a
 helper process that dies with the worker, so a killed worker leaves nothing to
@@ -65,8 +68,13 @@ that leaves no room, the job waits.
 
 | Store | Narrowed to |
 |---|---|
-| Event log, and the knowledge and facts read from it | the repo's jobs |
-| Project memory | the repo it is about, whoever wrote or settled it |
+| Event log, and the knowledge and facts read from it | the org's jobs on the repo |
+| Project memory | what those jobs wrote, and what an operator settled about the repo by name |
+
+The repo is GitHub's id (ADR-054), so neither row reaches another org's work on a repo
+that changed owner, or another repo's that had the name. A memory an operator settled is
+known only by name. Once two repos' jobs have written under one name, such a memory could
+hold either's words, and neither reads it.
 
 `type` and `global` memory is read by every job. Only the factory's own
 improvement jobs, and a process that serves one operator, write it (ADR-060), so no
