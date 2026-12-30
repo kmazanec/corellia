@@ -47,7 +47,7 @@ summary.
 | `src/brains/` | `ScriptedBrain` (deterministic, for tests and demos) and `LlmBrain` (any OpenAI-compatible endpoint). |
 | `src/substrate/` | Durable store implementations: `PgEventStore`, `PgPatternStore`, and `InMemoryPatternStore`. |
 | `console/server/` | The control plane (ADR-050/051): a read-model over the event log served as a typed REST + SSE API. Its own npm workspace; the factory never imports it. |
-| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, and inspector. |
+| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, and goal-type stats. |
 
 ---
 
@@ -231,8 +231,11 @@ marked `partially-fixed` when some of the work blocked, and a record in
 ## Operator console
 
 A browser view of every job in the event log, live: the job ledger, each job's
-goal tree as it fans out, its trace, and a per-goal inspector. It reads the log
-and never writes it. Stack and boundaries:
+goal tree as it fans out, its trace, and a per-goal inspector. A job's artifacts
+page shows what it produced (files, acceptance results, pull requests, knowledge,
+and lookups), and the goal types page shows how often each kind of goal works the
+first time and what it costs. The console reads the log and never writes it.
+Stack and boundaries:
 [ADR-050](docs/adrs/ADR-050-operator-console-stack.md); control plane / worker
 split: [ADR-051](docs/adrs/ADR-051-control-plane-worker-split.md); who may see and
 do what: [ADR-052](docs/adrs/ADR-052-github-app-identity.md).
@@ -252,7 +255,8 @@ control plane then serves at `/`. The API document is at `/api/openapi.json`.
 
 **Commissioning and the fleet** (ADR-051 Phase 2) need the shared Postgres.
 Workers each run one whole job at a time from the queue; run as many as the
-machine or the fleet has room for, and commission and answer from the console.
+machine or the fleet has room for, and commission and answer from the console. A
+queued job says why it is waiting and who can do something about it.
 A job that belongs to an org runs on that org's model key and a GitHub token for
 its one repo ([ADR-053](docs/adrs/ADR-053-per-job-credentials.md)); any other job
 runs on the worker's own environment.

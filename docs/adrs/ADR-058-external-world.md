@@ -169,7 +169,7 @@ already has, so the check covers what the push adds and nothing older.
   evidence deterministic checks read. The event union gains `fact-checked`.
 - A malformed declaration is refused at the front door, before any spend. A bad
   `CORELLIA_ASSET_HOSTS` stops the process at boot.
-- The console's commission form does not offer `external` yet; the daemon's API and
-  a commission file do.
+- The console's form and API, the daemon's API, and a commission file all take
+  `external`, and all hold it to `externalNeedsProblem`.
 - Not proven live: no real page has been fetched, and no real model has been held
   to the citation gate.
