@@ -6,7 +6,7 @@
  * Everything between the queue and the two networks is real: the worker loop,
  * the listener, the engine, its tools and child processes. The model provider
  * and GitHub's REST API are scripted; `https://github.com/` is rewritten to a
- * local bare repo in the checkout's git config.
+ * local bare repo in the user's git config.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -70,7 +70,8 @@ beforeEach(() => {
   git(checkout, 'commit', '-qm', 'init');
   git(dir, 'clone', '-q', '--bare', checkout, bare);
   git(checkout, 'remote', 'add', 'origin', `https://github.com/${REPO}.git`);
-  git(checkout, 'config', `url.${bare}.pushInsteadOf`, `https://github.com/${REPO}.git`);
+  process.env['GIT_CONFIG_GLOBAL'] = join(dir, 'gitconfig');
+  git(dir, 'config', '--global', `url.${bare}.pushInsteadOf`, `https://github.com/${REPO}.git`);
 });
 
 afterEach(() => {

@@ -27,7 +27,7 @@ const API = `https://api.github.com/repos/${REPO}`;
 
 const ITEMS: ReviewItem[] = [
   { id: 'comment-7', kind: 'comment', githubId: 7, on: 'line', by: 'ada', path: 'src/a.ts', line: 3, text: 'Quoted.' },
-  { id: 'comment-8', kind: 'comment', githubId: 8, on: 'line', by: 'ada', path: 'src/`a`.ts', line: 9, text: 'Quoted.' },
+  { id: 'comment-8', kind: 'comment', githubId: 8, threadOf: 6, on: 'line', by: 'ada', path: 'src/`a`.ts', line: 9, text: 'Quoted.' },
   { id: 'review-3', kind: 'comment', githubId: 3, on: 'review', by: 'ada', text: 'Quoted.' },
   { id: 'check-1', kind: 'check', name: 'test @ada', text: 'Quoted.' },
 ];
@@ -57,13 +57,17 @@ beforeEach(async () => {
   git(work, 'commit', '-qm', 'feature');
   start = git(work, 'rev-parse', 'HEAD');
   git(dir, 'clone', '-q', '--bare', work, bare);
-  git(work, 'config', `url.${bare}.insteadOf`, `https://github.com/${REPO}.git`);
+  process.env['GIT_CONFIG_GLOBAL'] = join(dir, 'gitconfig');
+  git(dir, 'config', '--global', `url.${bare}.insteadOf`, `https://github.com/${REPO}.git`);
   git(work, 'update-ref', `refs/remotes/origin/${BRANCH}`, start);
   git(work, 'checkout', '-qb', 'tree/again');
   store = new InMemoryEventStore();
 });
 
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  delete process.env['GIT_CONFIG_GLOBAL'];
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const opened: FactoryEvent = { type: 'pr-opened', at: 1, goalId: 'first/ship', treeId: 'first', branch: BRANCH, url: URL };
 
@@ -188,7 +192,8 @@ describe('answer_review', () => {
       saying('check-1', 'answered', 'It fails without this change too.'),
     );
     expect(result).toMatchObject({ ok: true });
-    expect(posts.map((p) => p.url)).toEqual([`${API}/pulls/12/comments/7/replies`, `${API}/pulls/12/comments/8/replies`, `${API}/issues/12/comments`]);
+    // The second is a reply itself, and GitHub takes replies to the comment that began its thread.
+    expect(posts.map((p) => p.url)).toEqual([`${API}/pulls/12/comments/7/replies`, `${API}/pulls/12/comments/6/replies`, `${API}/issues/12/comments`]);
     for (const { body } of posts) {
       expect(body.startsWith(`${FACTORY_COMMENT_MARKER}\n`)).toBe(true);
       expect(body.split('<!--')).toHaveLength(2);
@@ -207,7 +212,7 @@ describe('answer_review', () => {
   });
 
   it('answers in the conversation when the thread is gone', async () => {
-    const { answer, posts } = await revising({ github: ({ url }) => (url.includes('/8/') ? 404 : 201) });
+    const { answer, posts } = await revising({ github: ({ url }) => (url.includes('/6/') ? 404 : 201) });
     expect((await answer(...everything())).ok).toBe(true);
     expect(posts.map((p) => p.url)).toEqual([`${API}/pulls/12/comments/7/replies`, `${API}/issues/12/comments`]);
     expect(posts[1]!.body).toContain("The comment by `ada` on `src/'a'.ts`");
@@ -257,7 +262,7 @@ describe('answer_review', () => {
   it('says nothing twice when GitHub fails between two posts, and shows no token', async () => {
     let down = true;
     const github = ({ url }: Post): number => {
-      if (down && url.includes('/8/')) throw new Error(`connect failed for ${TOKEN}`);
+      if (down && url.includes('/6/')) throw new Error(`connect failed for ${TOKEN}`);
       return 201;
     };
     const { answer, posts } = await revising({ github });

@@ -8,10 +8,11 @@ import { execFile } from 'node:child_process';
 import { NO_REPO_PROGRAMS, runGit } from '../library/repo-git.js';
 import { githubRemote, TOKEN_ONLY_ARGS, withGitToken } from './git-askpass.js';
 import type { GitTokenSource } from './git-token.js';
+import { withObjectsOf } from './objects-only-repo.js';
 
 /** Where a push goes, and the git settings it runs under. */
 export interface PushTarget {
-  /** A remote name or a URL, as `git push` takes it. */
+  /** A remote name or a URL, as `git push` takes it. For a URL, the checkout's own git settings do not count. */
   to: string;
   /** The target as it is reported and recorded; carries no credential. */
   url: string;
@@ -80,13 +81,19 @@ export function knownRemoteHead(repoRoot: string, branch: string, remote: string
   }
 }
 
-function gitWithToken(repoRoot: string, { gitArgs }: PushTarget, args: string[], token: string): Promise<string> {
+function gitWithToken(repoRoot: string, target: PushTarget, args: string[], token: string): Promise<string> {
+  const run = (gitDir?: string): Promise<string> => runWithToken(repoRoot, target.gitArgs, args, token, gitDir);
+  return target.to === target.url ? withObjectsOf(repoRoot, run) : run();
+}
+
+function runWithToken(repoRoot: string, gitArgs: readonly string[], args: string[], token: string, gitDir: string | undefined): Promise<string> {
   return withGitToken(
     token,
     (env) =>
       new Promise((resolve, reject) => {
         // Git's reasons are read back, so they are asked for in one language.
-        execFile('git', [...gitArgs, '-C', repoRoot, ...args], { env: { ...env, LC_ALL: 'C' } }, (err, stdout) => {
+        const childEnv = { ...env, LC_ALL: 'C', ...(gitDir === undefined ? {} : { GIT_DIR: gitDir }) };
+        execFile('git', [...gitArgs, '-C', repoRoot, ...args], { env: childEnv }, (err, stdout) => {
           // Git's own stderr rides on the message; nothing in it may carry the token out.
           if (err) reject(new Error(`git ${args[0]} failed: ${err.message.replaceAll(token, '***')}`));
           else resolve(stdout);

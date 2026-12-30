@@ -8,6 +8,7 @@ import type { ItemOutcome, PullRequestRef, ReviewItem } from '../../contract/pul
 import { FACTORY_COMMENT_MARKER } from '../../pull-requests/comment-marker.js';
 import { oneLine } from '../../triage/quoted-evidence.js';
 import type { GitTokenSource } from '../git-token.js';
+import { plainWords } from '../posted-words.js';
 import type { FetchResponse, FetchTransport } from '../pr-tools.js';
 
 export interface Answer {
@@ -23,7 +24,7 @@ export interface Posted {
 
 export interface AnswerPoster {
   /** Reply where the comment is. Null when it is no longer there to reply to. */
-  inThread(answer: Answer, comment: { githubId: number }): Promise<Posted | null>;
+  inThread(answer: Answer, comment: { githubId: number; threadOf?: number }): Promise<Posted | null>;
   /** Answer several items at once, in the conversation. */
   inConversation(answers: readonly Answer[]): Promise<Posted>;
 }
@@ -66,22 +67,22 @@ export function answerPoster(to: {
   };
 
   return {
-    async inThread(answer, { githubId }) {
-      const response = await post(`pulls/${pullRequest.number}/comments/${githubId}/replies`, wordsOf(answer, headSha, MAX_ANSWER_CHARS));
+    async inThread(answer, { githubId, threadOf = githubId }) {
+      const response = await post(`pulls/${pullRequest.number}/comments/${threadOf}/replies`, wordsOf(answer, { headSha, repoSlug, max: MAX_ANSWER_CHARS }));
       return response.status === 404 ? null : postedBy(response);
     },
     async inConversation(answers) {
       const each = Math.min(MAX_ANSWER_CHARS, Math.floor(MAX_COMMENT_CHARS / answers.length));
-      const body = answers.map((answer) => `**${subjectOf(answer.item, pullRequest.url)}**\n\n${wordsOf(answer, headSha, each)}`).join('\n\n');
+      const body = answers.map((answer) => `**${subjectOf(answer.item, pullRequest.url)}**\n\n${wordsOf(answer, { headSha, repoSlug, max: each })}`).join('\n\n');
       return postedBy(await post(`issues/${pullRequest.number}/comments`, body));
     },
   };
 }
 
 /** What the comment says of one item. What became of it comes first, in the engine's words, because the engine knows it. */
-function wordsOf({ outcome, text }: Answer, headSha: string, max: number): string {
+function wordsOf({ outcome, text }: Answer, { headSha, repoSlug, max }: { headSha: string; repoSlug: string; max: number }): string {
   const lead = { done: `Done in ${headSha.slice(0, 12)}. `, answered: '', declined: 'Not changed. ', 'out-of-scope': 'Outside what this pull request is for. ' }[outcome];
-  return clipped(`${lead}${harmless(text)}`, max);
+  return clipped(`${lead}${plainWords(text, repoSlug)}`, max);
 }
 
 export const clipped = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
@@ -102,12 +103,7 @@ function subjectOf(item: ReviewItem, url: string): string {
 }
 
 /** A name somebody else chose, as code, where it can neither format the comment nor mention anyone. */
-const named = (name: string): string => `\`${harmless(oneLine(name, MAX_NAME_CHARS)).replaceAll('`', "'")}\``;
-
-/** The text, able to notify nobody and to hide nothing: a mention is broken by a character that does not show. */
-function harmless(text: string): string {
-  return text.replace(/@(?=[\w-])/g, '@\u200b').replaceAll('<!--', '&lt;!--');
-}
+const named = (name: string): string => `\`${plainWords(oneLine(name, MAX_NAME_CHARS), '').replaceAll('`', "'")}\``;
 
 async function postedBy(response: FetchResponse): Promise<Posted> {
   const json = (await response.json().catch(() => null)) as { id?: unknown; message?: unknown } | null;

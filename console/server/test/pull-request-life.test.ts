@@ -55,7 +55,6 @@ describe.skipIf(!DB_URL)('the life of a pull request', () => {
     host = await startGitHost(dir);
     process.env['GIT_CONFIG_GLOBAL'] = host.configPath;
     // An address the stand-in does not cover must fail here, not reach GitHub.
-    process.env['GIT_ALLOW_PROTOCOL'] = 'http:file';
     process.env['OPENROUTER_API_KEY'] = MODEL_KEY;
     process.env['CORELLIA_KNOWLEDGE'] = 'off';
     skew = 0;

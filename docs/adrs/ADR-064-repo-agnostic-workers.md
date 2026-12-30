@@ -152,9 +152,11 @@ Every job on a worker runs its repo's code as the worker's user. That code can:
   progress on another worker sharing the volume;
 - leave a process running that outlives its job, and read the next job's token
   from the askpass helper while a git command uses it;
-- change its own clone's git config during the job, and so redirect that job's
-  push and its token, which reaches one repo and dies within the hour, or name a
-  filter for git to run, which it could as well run itself;
+- change the user's own git settings, which every later command on the worker goes
+  by, and so send a push and its token elsewhere (a clone's settings cannot: a job's
+  token is used from a repo made for the one command, `src/engine/objects-only-repo.ts`,
+  and the helper that holds it answers for GitHub alone);
+- name a filter in its clone's settings for git to run, which it could as well run itself;
 - stop the worker;
 - outside the image, where `node` is normally readable, read the worker's
   original environment, with every secret in it, through `/proc`.

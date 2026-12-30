@@ -27,6 +27,8 @@ export interface HeldCriteria {
   criteria: AcceptanceCriterion[];
   /** The ids of those the first delivery was already held to. */
   carried: ReadonlySet<string>;
+  /** Those of the carried that the pull request does not meet yet. */
+  owed: ReadonlySet<string>;
   /** The carried ones that fell away, each with the comment that overrules it. */
   overruled: { criterion: AcceptanceCriterion; item: string }[];
 }
@@ -36,7 +38,7 @@ export function criteriaHeldTo(goal: Pick<Goal, 'type' | 'spec'>, artifact: Arti
   const parsed = parseAcceptanceCriteria(artifact);
   const authored = parsed.ok ? parsed.criteria : [];
   const revision = revisionOf(goal);
-  if (revision === null) return { criteria: authored, carried: new Set(), overruled: [] };
+  if (revision === null) return { criteria: authored, carried: new Set(), owed: new Set(), overruled: [] };
 
   const claims = parsed.ok && artifact !== null ? overrulesIn(artifact).filter((claim) => overruleProblem(claim, revision) === null) : [];
   const overruled = revision.criteria.flatMap((criterion) => {
@@ -47,6 +49,7 @@ export function criteriaHeldTo(goal: Pick<Goal, 'type' | 'spec'>, artifact: Arti
   return {
     criteria: [...kept, ...withOwnIds(authored, [...revision.criteria.map(({ id }) => id), ...revisionCheckIds(revision)])],
     carried: new Set(kept.map((criterion) => criterion.id)),
+    owed: new Set(kept.map((criterion) => criterion.id).filter((id) => revision.unmet?.includes(id))),
     overruled,
   };
 }

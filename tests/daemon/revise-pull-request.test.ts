@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkConformance } from '../../src/eventlog/conformance.js';
 import type { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { buildLiveRegistry } from '../../src/daemon/live-engine.js';
+import type { AcceptanceCriterion } from '../../src/library/acceptance-criteria.js';
 import { FACTORY_COMMENT_MARKER } from '../../src/pull-requests/comment-marker.js';
 import { criteriaOf } from '../../src/pull-requests/governing-criteria.js';
 import { wasOvertaken } from '../../src/pull-requests/overtaken.js';
@@ -35,7 +36,6 @@ beforeEach(async () => {
   host.token = TOKEN;
   process.env['GIT_CONFIG_GLOBAL'] = host.configPath;
   // The stand-in speaks http. An address its config does not rewrite must fail here, not reach GitHub.
-  process.env['GIT_ALLOW_PROTOCOL'] = 'http:file';
   ({ store, head, main } = await openPullRequest(host));
 });
 
@@ -230,6 +230,16 @@ describe('what it is held to', () => {
     expect(report.standingFailures).toMatchObject([{ criterionId: 'limits', file: 'src/limiter.ts' }]);
     expect((await eventsOf(store, 'worktree-collected'))[0]!.commits).toEqual([]);
     await expectWellFormed();
+  });
+
+  it('is still what the pull request has never met, so that nothing asked for is let go', async () => {
+    const ten: AcceptanceCriterion = { id: 'ten', claim: 'the limit is ten', check: { file: 'src/limiter.ts', anchor: 'limit = 10' } };
+    const script: Script = { plan: 'answer only', ship: [answers(['conversation-3', 'answered', 'A minute.'])] };
+    const w = worker(store, dir, script);
+    const job = await runJob(store, w, revision(head, [inTalk(3, 'A minute or an hour?')], { unmet: ['ten'] }, [CARRIED, ten]));
+    expect(job.state).toBe('failed');
+    expect((await eventsOf(store, 'round-assessed'))[0]!.diffDigest).toEqual(['unmet:ten']);
+    expect(w.prompts.join()).toContain('- ten (not met yet): the limit is ten');
   });
 
   it('is an answer to every item, and it says which has none', async () => {

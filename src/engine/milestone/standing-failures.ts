@@ -9,10 +9,11 @@
  *   - a failure the base run did not have is the tree's own;
  *   - a script that was red before but whose failures cannot be compared proves
  *     nothing either way, so it is not excused and the person is told;
- *   - a script the commission declares, or asks to have pass, is part of the work.
+ *   - a script the commission declares, or asks to have pass, is part of the work;
+ *   - so is a criterion that the last job on the pull request did not meet (ADR-066).
  *
  * A check on a file is normally the work itself, so it is red before the work and
- * that excuses nothing. One a revision carries is different (ADR-066): the pull
+ * that excuses nothing. One a revision carries is different: the pull
  * request met it once, so where its branch did not when the revision began, somebody
  * changed that since, and it is a standing failure too.
  */
@@ -56,6 +57,8 @@ export async function setAsideStandingFailures(params: {
   checkResults: CheckResult[];
   /** The criteria an earlier delivery already met. */
   carried: ReadonlySet<string>;
+  /** Those of them it did not meet, which excuse nothing. */
+  owed: ReadonlySet<string>;
   scriptResults: ReadonlyMap<string, ScriptResult>;
   runScriptAtBase: CheckContext['runScriptAtBase'];
   fileAtBase: CheckContext['fileAtBase'];
@@ -64,6 +67,10 @@ export async function setAsideStandingFailures(params: {
   const standing: StandingFailure[] = [];
   for (const result of params.checkResults) {
     const check = params.criteria.find((criterion) => criterion.id === result.id)?.check;
+    if (!result.ok && params.owed.has(result.id)) {
+      counted.push(withNote(result, 'The pull request has never met this, so it counts although it was failing before this work began.'));
+      continue;
+    }
     if (!result.ok && check !== undefined && 'file' in check && params.carried.has(result.id) && wasRed(params.fileAtBase, check)) {
       standing.push({ criterionId: result.id, file: check.file, failures: [result.detail] });
       continue;

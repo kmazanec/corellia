@@ -5,9 +5,11 @@
  * wants a credential. A token in the remote URL would show in `git remote -v`,
  * in reflogs, and in `.git/config`, and one in an argument would show in `ps`.
  * The helper is written to the temp directory readable by this user only, and
- * deleted when the command ends, however it ends.
+ * deleted when the command ends, however it ends. It answers for GitHub alone: a
+ * repo's git config can send a command elsewhere, and the token does not follow.
  */
 
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,7 +43,7 @@ export async function withGitToken<T>(token: string | null, run: (env: NodeJS.Pr
   };
   if (token === null) return run(env);
 
-  const helper = writeAskpassHelper(token);
+  const helper = writeAskpassHelper(token, githubOrigin(env));
   try {
     return await run({ ...env, GIT_ASKPASS: helper });
   } finally {
@@ -53,21 +55,40 @@ export async function withGitToken<T>(token: string | null, run: (env: NodeJS.Pr
   }
 }
 
+/** Where git finds GitHub. The user's own settings can name another place, as for a mirror; those of the repo at hand do not count. */
+function githubOrigin(env: NodeJS.ProcessEnv): string {
+  const url = execFileSync('git', ['ls-remote', '--get-url', githubRemote('')], { env: { ...env, GIT_DIR: '/dev/null' }, encoding: 'utf8' });
+  return /^https?:\/\/[\w.:-]+(?=\/)/.exec(url)?.[0] ?? 'https://github.com';
+}
+
 /**
  * Git runs the helper once per prompt, with the prompt as its argument. The
  * username is `x-access-token`, which GitHub expects beside an installation
  * token and accepts beside any other; the password is the token.
+ *
+ * A password is asked for as `Password for '<scheme>://<user>@<host>[/<path>]': `, with
+ * the user as it was given. So one that could be taken for more than a user is refused.
  */
-function writeAskpassHelper(token: string): string {
+function writeAskpassHelper(token: string, origin: string): string {
   const path = join(tmpdir(), `corellia-askpass-${randomBytes(8).toString('hex')}.sh`);
   // A GitHub token is an alphanumeric opaque string; quoting it keeps the
   // script well formed if one ever is not.
   const quoted = `'${token.replace(/'/g, "'\\''")}'`;
-  writeFileSync(
-    path,
-    `#!/bin/sh\ncase "$1" in\n  Username*) printf '%s\\n' x-access-token ;;\n  *) printf '%s\\n' ${quoted} ;;\nesac\n`,
-    { mode: 0o700 },
-  );
+  const [scheme, host] = origin.split('://');
+  const script = `#!/bin/sh
+case "$1" in
+  "Username for "*) echo x-access-token; exit ;;
+  *@*@*) exit 1 ;;
+esac
+user=\${1#"Password for '${scheme}://"}
+user=\${user%%@*}
+case "$user" in *[!A-Za-z0-9_-]*) exit 1 ;; esac
+case "$1" in
+  "Password for '${scheme}://$user@${host}': " | "Password for '${scheme}://$user@${host}/"*) printf '%s\\n' ${quoted} ;;
+  *) exit 1 ;;
+esac
+`;
+  writeFileSync(path, script, { mode: 0o700 });
   chmodSync(path, 0o700);
   return path;
 }

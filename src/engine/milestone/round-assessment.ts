@@ -95,6 +95,7 @@ export async function assessMilestoneRound(params: {
       runCriterion: roundChecks.criterion,
     }),
     carried: held.carried,
+    owed: held.owed,
     scriptResults: scripts.results,
     runScriptAtBase: params.checkContext?.runScriptAtBase,
     fileAtBase: params.checkContext?.fileAtBase,

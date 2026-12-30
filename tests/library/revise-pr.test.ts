@@ -58,7 +58,7 @@ const ids = (artifact: Artifact | null) => criteriaHeldTo(revision, artifact).cr
 
 describe('what a revision is held to', () => {
   it('is what the first delivery was held to, with or without a checklist of its own', () => {
-    expect(criteriaHeldTo(revision, null)).toEqual({ criteria: SPEC.criteria, carried: new Set(['one', 'two']), overruled: [] });
+    expect(criteriaHeldTo(revision, null)).toEqual({ criteria: SPEC.criteria, carried: new Set(['one', 'two']), owed: new Set(), overruled: [] });
     expect(ids({ kind: 'text', text: 'I could not.' })).toEqual(['one', 'two']);
     expect(ids(checklist([criterion('three')]))).toEqual(['one', 'two', 'three']);
   });
