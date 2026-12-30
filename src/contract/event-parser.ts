@@ -49,6 +49,11 @@ const EVENT_TYPES = new Set([
   'golden-label',
   'branch-pushed',
   'pr-opened',
+  'pr-standing-changed',
+  'pr-revision-queued',
+  'pr-directed',
+  'pr-concluded',
+  'review-item-answered',
   'blocker-routed',
   'round-started',
   'round-assessed',
@@ -89,6 +94,10 @@ const EVICTION_REASONS = new Set(['contradicted', 'consolidated', 'decayed']);
 const PROPOSAL_DECISIONS = new Set(['approved', 'rejected']);
 const PROPOSAL_SOURCES = new Set(['finding', 'signal', 'backlog']);
 const JOB_KINDS = new Set(['product', 'improvement', 'maintenance']);
+const PR_STANDINGS = new Set(['settling', 'revising', 'ready', 'stuck', 'stopped']);
+const PR_ACTIONS = new Set(['stop', 'resume']);
+const PR_CONCLUSIONS = new Set(['merged', 'closed', 'reverted']);
+const ITEM_OUTCOMES = new Set(['done', 'answered', 'declined', 'out-of-scope']);
 const REPO_STATUSES = new Set(['enabled', 'disabled', 'revoked']);
 
 export function parseFactoryEvent(value: unknown): FactoryEvent | null {
@@ -199,6 +208,32 @@ const EVENT_VALIDATORS = {
     hasOptionalString(event, 'note'),
   'branch-pushed': (event) => hasString(event, 'treeId') && hasString(event, 'branch') && hasString(event, 'remote'),
   'pr-opened': (event) => hasString(event, 'treeId') && hasString(event, 'branch') && hasString(event, 'url'),
+  'pr-standing-changed': (event) =>
+    hasString(event, 'url') && hasSetValue(event, 'standing', PR_STANDINGS) && hasString(event, 'reason') && hasString(event, 'headSha'),
+  'pr-revision-queued': (event) =>
+    hasString(event, 'url') &&
+    hasString(event, 'jobId') &&
+    hasFiniteNumber(event, 'round') &&
+    hasStringArray(event, 'items') &&
+    hasString(event, 'headSha'),
+  'pr-directed': (event) =>
+    hasString(event, 'url') &&
+    hasSetValue(event, 'action', PR_ACTIONS) &&
+    hasString(event, 'by') &&
+    hasOptionalFiniteNumber(event, 'allowUsd'),
+  'pr-concluded': (event) =>
+    hasString(event, 'url') &&
+    hasSetValue(event, 'conclusion', PR_CONCLUSIONS) &&
+    hasOptionalString(event, 'by') &&
+    hasOptionalString(event, 'sha') &&
+    hasOptionalString(event, 'reason'),
+  'review-item-answered': (event) =>
+    hasString(event, 'url') &&
+    hasString(event, 'item') &&
+    hasSetValue(event, 'outcome', ITEM_OUTCOMES) &&
+    hasString(event, 'text') &&
+    hasOptionalString(event, 'sha') &&
+    hasOptionalFiniteNumber(event, 'replyId'),
   'blocker-routed': (event) => hasString(event, 'blocker') && hasString(event, 'commissionId'),
   'round-started': (event) =>
     hasFiniteNumber(event, 'round') &&
@@ -376,6 +411,10 @@ function hasOptionalString(value: JsonObject, key: string): boolean {
 
 function hasBoolean(value: JsonObject, key: string): boolean {
   return typeof value[key] === 'boolean';
+}
+
+function hasOptionalFiniteNumber(value: JsonObject, key: string): boolean {
+  return value[key] === undefined || hasFiniteNumber(value, key);
 }
 
 function hasFiniteNumber(value: JsonObject, key: string): boolean {

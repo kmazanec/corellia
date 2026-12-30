@@ -1,0 +1,89 @@
+/**
+ * What passes between the parts that see a pull request through review (ADR-066):
+ * the reader that asks GitHub, the record the log holds, and the rules that say
+ * where it stands and what to do about it.
+ */
+
+import type { ItemOutcome, PrConclusion, PrStanding, PullRequestRef, ReviewItem } from '../contract/pull-request.js';
+import type { JobState } from '../contract/jobs.js';
+
+/** What GitHub says of a pull request at one moment. Every word in it is from someone with write access to the repo. */
+export interface PullRequestSnapshot {
+  state: 'open' | 'merged' | 'closed';
+  base: string;
+  headSha: string;
+  /** Whether it merges cleanly; null while GitHub is working that out. */
+  mergeable: boolean | null;
+  checks: CheckSnapshot[];
+  /** The names of the checks that fail on the head of the base branch too, which this pull request did not break. */
+  failingOnBase: string[];
+  /** Everything reviewers wrote that asks for something and is not resolved, oldest first, answered or not. */
+  feedback: Feedback[];
+  /** What reviewers told the factory to do about the pull request itself, oldest first. */
+  directions: Direction[];
+  /** Repo-relative paths the pull request changes; `too-many` when GitHub does not list them all. */
+  paths: string[] | 'too-many';
+  /** How it ended. Null while it is open. */
+  ending: { by: string | null; at: number; mergeSha: string | null; lastWord: string | null } | null;
+}
+
+export interface CheckSnapshot {
+  name: string;
+  state: 'running' | 'passed' | 'failed';
+  /** When it finished, for one that has. */
+  finishedAt: number | null;
+  /** What a failed check said: its summary, annotations, and the end of its log. Unquoted. */
+  output: string;
+}
+
+export interface Feedback extends Pick<Extract<ReviewItem, { kind: 'comment' }>, 'id' | 'githubId' | 'on' | 'by' | 'path' | 'line'> {
+  at: number;
+  /** What was written, after what was already said in its thread. Unquoted. */
+  text: string;
+}
+
+export interface Direction {
+  githubId: number;
+  action: 'stop' | 'resume';
+  by: string;
+  at: number;
+}
+
+/** A pull request as the event log has it. */
+export interface PullRequestRecord {
+  pullRequest: Omit<PullRequestRef, 'base'>;
+  openedAt: number;
+  /** Null until it has been looked at. */
+  standing: { is: PrStanding; reason: string; headSha: string; since: number } | null;
+  /** Oldest first. */
+  revisions: { jobId: string; round: number; items: string[]; headSha: string; at: number }[];
+  /** By item id; the last answer to each. */
+  answers: ReadonlyMap<string, { outcome: ItemOutcome; at: number; replyId: number | null }>;
+  /** The last thing a person told the factory to do about it. */
+  directed: { action: 'stop' | 'resume'; by: string; at: number } | null;
+  /** Dollars people have added to what its commission allowed. */
+  allowedUsd: number;
+  conclusion: { is: PrConclusion; at: number; by: string | null; sha: string | null; reason: string | null } | null;
+}
+
+/** What the rules go by besides the record and the snapshot. */
+export interface RevisionTerms {
+  /** Whether the repo's admins have its pull requests followed. */
+  followed: boolean;
+  /** What is left of the pull request's ceiling after everything spent on it. */
+  leftUsd: number;
+  /** The last revision's job. Null when there has been none. */
+  lastRevision: { state: JobState; detail: string | null } | null;
+  now: number;
+}
+
+/** Where the pull request stands, and the revision to queue when it needs one. */
+export interface PrDecision {
+  standing: PrStanding;
+  /** One plain sentence for a person. */
+  reason: string;
+  /** The items a new revision should deal with; empty when none is to be queued. */
+  revise: ReviewItem[];
+  /** When looking again could change the answer with nothing new on GitHub. */
+  lookAgainAt: number | null;
+}

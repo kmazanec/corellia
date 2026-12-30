@@ -19,6 +19,7 @@ export type { CommissionInput, ParkedBrief, FrontDoorStatus, StandingEnvelope } 
 export type { MemoryView } from './memory.js';
 export type { AcquiredAsset, ExternalFact, FactSource } from './external-fact.js';
 export type { Proposal, ProposalDecision, ProposalSource } from './proposal.js';
+export type { ItemOutcome, PrConclusion, PrStanding, PullRequestRef, ReviewItem, RevisePrSpec } from './pull-request.js';
 export type { ReviewFile, ReviewManifest, SymbolDelta, TestDelta } from './review.js';
 export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from './credentials.js';
 export type { SplitMemo, SplitPattern, SplitStep, PatternStore } from './pattern.js';

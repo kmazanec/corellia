@@ -92,6 +92,16 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `branch-pushed: ${e.branch} → ${e.remote}`;
     case 'pr-opened':
       return `pr-opened: ${e.url}`;
+    case 'pr-standing-changed':
+      return `pr ${e.standing}: ${e.reason} (${e.url})`;
+    case 'pr-revision-queued':
+      return `pr-revision-queued: ${e.jobId} for ${e.items.length} item(s) on ${e.url}`;
+    case 'pr-directed':
+      return `pr-directed: ${e.action} by ${e.by} (${e.url})`;
+    case 'pr-concluded':
+      return `pr ${e.conclusion}: ${e.url}`;
+    case 'review-item-answered':
+      return `review-item-answered: ${e.item} ${e.outcome}`;
     case 'blocker-routed':
       return `blocker-routed: ${e.commissionId}`;
     case 'risk-classified':

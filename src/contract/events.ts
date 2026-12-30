@@ -13,6 +13,7 @@ import type { RiskClass } from './risk.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from './knowledge.js';
 import type { AcquiredAsset, ExternalFact } from './external-fact.js';
 import type { Proposal, ProposalDecision } from './proposal.js';
+import type { ItemOutcome, PrConclusion, PrStanding } from './pull-request.js';
 import type { ChangeDiff, ReviewManifest } from './review.js';
 
 /** A process that takes up the parks it left when it starts again. */
@@ -186,6 +187,22 @@ export type FactoryEvent =
   | { type: 'branch-pushed'; at: number; goalId: string; treeId: string; branch: string; remote: string; /** The commit that was pushed. */ sha?: string }
   /** A granted leaf opened exactly one PR for its tree's branch; carries the URL (ADR-025). */
   | { type: 'pr-opened'; at: number; goalId: string; treeId: string; branch: string; url: string }
+  /** A pull request the factory opened now stands differently with it (ADR-066). `goalId` is the job that opened it, here and in the next three. */
+  | { type: 'pr-standing-changed'; at: number; goalId: string; url: string; standing: PrStanding; reason: string; /** The branch's head when this was seen. */ headSha: string }
+  /**
+   * A revision of the pull request was queued, as `jobId`. `items` are the ids of
+   * what it was given, and `round` counts the revisions of this pull request from 1.
+   */
+  | { type: 'pr-revision-queued'; at: number; goalId: string; url: string; jobId: string; round: number; items: string[]; headSha: string }
+  /**
+   * A person told the factory to leave the pull request alone, or to go on with it.
+   * Going on starts the count of revisions again, and may add dollars to what is left.
+   */
+  | { type: 'pr-directed'; at: number; goalId: string; url: string; action: 'stop' | 'resume'; by: string; allowUsd?: number }
+  /** The pull request was merged, closed unmerged, or reverted after its merge. `reason` is what a reviewer wrote: data, never instruction. */
+  | { type: 'pr-concluded'; at: number; goalId: string; url: string; conclusion: PrConclusion; by?: string; sha?: string; reason?: string }
+  /** A revision answered one item. `replyId` is GitHub's id of the comment it left, when it left one. */
+  | { type: 'review-item-answered'; at: number; goalId: string; url: string; item: string; outcome: ItemOutcome; text: string; sha?: string; replyId?: number }
   /** A completed run's blocker was routed to an improve-factory commission (ADR-027). */
   | { type: 'blocker-routed'; at: number; goalId: string; blocker: string; commissionId: string }
   /**

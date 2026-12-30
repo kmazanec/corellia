@@ -39,9 +39,10 @@ export interface CommissionInput {
    * The root goal's type when it is not `deliver-intent`. Set only by the
    * factory: `improve-factory` on the improvement work it commissions from
    * itself (ADR-027), `map-repo` on a refresh of knowledge a merge outdated
-   * (ADR-055). The front doors refuse it from a caller.
+   * (ADR-055), `revise-pr` on a revision of its own pull request (ADR-066). The
+   * front doors refuse it from a caller.
    */
-  rootType?: 'improve-factory' | 'map-repo';
+  rootType?: 'improve-factory' | 'map-repo' | 'revise-pr';
   /** Judge-strictness dial; defaults to 'production'. */
   intent?: Intent;
   /**
