@@ -47,6 +47,8 @@ export async function resolveDecisionPhase(params: {
   repoShapeForGoal: (goal: Goal) => string | undefined;
   repoRoot?: string;
   knowledge?: KnowledgeCoverageGateway;
+  /** The target repo has no project yet, so the split must scaffold one first. */
+  emptyTarget?: boolean;
   /**
    * The decide checkpoint's verify-on-read gateway (carries `headSha`, which the
    * coverage gateway does not). Omit to skip the decide checkpoint — the decision
@@ -124,6 +126,7 @@ export async function resolveDecisionPhase(params: {
       now: params.now,
       ...(params.repoRoot !== undefined ? { repoRoot: params.repoRoot } : {}),
       ...(params.knowledge !== undefined ? { knowledge: params.knowledge } : {}),
+      ...(params.emptyTarget !== undefined ? { emptyTarget: params.emptyTarget } : {}),
       goldenCapture: params.goldenCapture,
       ...(params.brainConfig !== undefined ? { brainConfig: params.brainConfig } : {}),
       debitUsage: params.debitUsage,

@@ -112,6 +112,9 @@ function validateCommissionInput(body: Record<string, unknown>): string | null {
   if (captures !== undefined && (captures === null || typeof captures !== 'object' || Array.isArray(captures))) {
     return 'Invalid CommissionInput: "declaredCaptures" must be an object of name → capture';
   }
+  if (body['greenfield'] !== undefined && typeof body['greenfield'] !== 'boolean') {
+    return 'Invalid CommissionInput: "greenfield" must be a boolean';
+  }
   return null;
 }
 

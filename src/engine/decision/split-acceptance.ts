@@ -12,6 +12,7 @@ import {
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
 import { renormalizeShares, validateSplit } from '../split-validation.js';
+import { sequenceScaffoldFirst } from './scaffold-first.js';
 import {
   mustDecomposeCorrectionContext,
   rejectedSplitSatisfyReport,
@@ -45,6 +46,8 @@ export async function acceptSplitDecision(params: {
   now: () => number;
   repoRoot?: string;
   knowledge?: KnowledgeCoverageGateway;
+  /** The target repo has no project yet, so the split must scaffold one first. */
+  emptyTarget?: boolean;
   goldenCapture: boolean;
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
@@ -70,8 +73,9 @@ export async function acceptSplitDecision(params: {
     // fractions of the whole. Renormalize before validating, exactly as the
     // coverage gate does, instead of bouncing the split to a re-decide
     // (observed: live-tail run 2026-07-01, "budgetShares sum to 5.0000").
-    decision = { ...decision, children: renormalizeShares(decision.children) };
-    const structErr = validateSplit(
+    const sequenced = sequenceScaffoldFirst(renormalizeShares(decision.children), params);
+    decision = { ...decision, children: sequenced.children };
+    const structErr = sequenced.problem ?? validateSplit(
       decision.children,
       (type) => (params.registry.has(type) ? params.registry.get(type) : undefined),
     );

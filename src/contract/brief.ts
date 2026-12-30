@@ -61,6 +61,13 @@ export interface CommissionInput {
   declaredCaptures?: DeclaredCaptures;
   /** The repo root used for the declared-scripts capability check. */
   repoRoot?: string;
+  /**
+   * The target is an empty directory (or a repo with no commits): give it a
+   * first commit before the tree opens. Opt-in and never inferred, and refused
+   * when the target is missing, has files in it, or is inside another repo.
+   * Declared scripts need not exist at admission, because the tree creates them.
+   */
+  greenfield?: boolean;
 }
 
 // ── Front-door status ──────────────────────────────────────────────────────────

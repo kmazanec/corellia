@@ -28,6 +28,7 @@ import type { EngineKnowledge } from './options.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
 import { fsRegionScanner } from './region-scanner.js';
+import { emptyTargetShape, isEmptyTarget } from './decision/scaffold-first.js';
 import {
   debitTreeState,
   hasReachedSpendCeiling,
@@ -264,6 +265,7 @@ async function decideGoal(
   entry: Extract<Awaited<ReturnType<typeof enterGoal>>, { kind: 'ready' }>,
 ) {
   const brainConfig = (deps.brain as { config?: { modelByTier?: Record<string, string> } }).config;
+  const emptyTarget = isEmptyTarget(goal, deps.activeWorktree());
   const decision = await resolveDecisionPhase({
     goal,
     typeDef: entry.typeDef,
@@ -276,11 +278,13 @@ async function decideGoal(
     goldenCapture: deps.goldenCapture,
     ...(brainConfig !== undefined ? { brainConfig } : {}),
     skillForGoalType: deps.decideSkillBlock,
-    repoShapeForGoal: deps.repoShapeHint,
+    repoShapeForGoal: emptyTarget ? emptyTargetShape : deps.repoShapeHint,
+    emptyTarget,
     ...(deps.activeWorktree()?.repoRoot !== undefined
       ? { repoRoot: deps.activeWorktree()!.repoRoot }
       : {}),
-    ...(deps.knowledge !== undefined ? { knowledge: deps.knowledge } : {}),
+    // An empty repo has nothing to comprehend, so the coverage gate has nothing to ask for.
+    ...(deps.knowledge !== undefined && !emptyTarget ? { knowledge: deps.knowledge } : {}),
     checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),
     checkpointShaMemo: deps.checkpointShaMemo,
     debitUsage: (usage: Usage) => debitTreeState(treeState, usage),

@@ -79,6 +79,46 @@ prints the goal tree, blockers, and a cost summary, and writes events under
 `out/commission-<id>/`. The artifact's `ceilingUsd` is the live per-tree dollar
 ceiling for the run — the engine halts the tree when measured spend reaches it.
 
+## Starting from an empty directory
+
+Set `greenfield: true` on the commission and point `repoRoot` at an empty
+directory that already exists (or a git repo with no commits):
+
+```ts
+commission: {
+  id: 'shop',
+  // ...
+  greenfield: true,
+  repoRoot: '/home/me/dev/shop',
+  scope: ['package.json', 'package-lock.json', 'tsconfig.json', 'src/', 'tests/'],
+}
+```
+
+The front door gives the directory its first commit, a fixed one that holds only
+a `.gitignore`, and the tree branches from it. It refuses, and writes nothing,
+when the path is missing, has anything in it, sits inside another repo, or
+already has commits. Without the flag it never creates a repo.
+
+The tree may cite three scripts that do not exist yet, because its
+`scaffold-project` child creates them: `setup` (installs dependencies),
+`typecheck`, and `test`, each the npm script of the same name. For another stack,
+declare your own under those names, for example `test: 'make:test'`. The install
+runs package code with the factory's secrets removed from its environment.
+
+The factory never merges. When the run ends, merge the tree's branch yourself,
+install, and drop the flag from the next commission:
+
+```bash
+git -C <repo> branch --list 'tree/*'
+git -C <repo> merge --ff-only tree/<id>
+(cd <repo> && npm run setup)
+```
+
+If you want the project live, say so in the description and name the host. The
+plan then includes a `prepare-deploy` goal, which writes a config, a script that
+does nothing without `--confirm-deploy`, and a checklist. You run the script,
+after merging. The factory holds no deploy grant and never runs it.
+
 ## Conventions
 
 - `id` is kebab-case and matches the filename stem (`commissions/<id>.ts`).
@@ -97,7 +137,7 @@ ceiling for the run — the engine halts the tree when measured spend reaches it
   set for this tree only. Point them at an operator-owned check **outside** the
   commission's scope (e.g. `commissions/checks/<id>-smoke.mjs`), so the tree can
   cite the check but never author it. Entry points must exist when the
-  commission is admitted.
+  commission is admitted, except under `greenfield`.
 - Acceptance criteria live as prose in `description`/`constraints` for now;
   structured acceptance-criteria-in-spec is the milestone-loop bridge
   (ADR-031/032, `docs/iterations/2026-06-24-03-milestone-loop/spec.md`), added when

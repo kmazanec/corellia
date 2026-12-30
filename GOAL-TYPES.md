@@ -133,9 +133,9 @@ human:
   # any declared touchpoint MUST carry on_timeout: deny | park | bounce
 ```
 
-## The starter set — twenty-two types, ten families
+## The starter set — twenty-four types, ten families
 
-### make — eight types
+### make — ten types
 
 | Type (family) | Input → output | Proof | Grant (summary) | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -143,9 +143,12 @@ human:
 | **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | retrieval API | `criteriaWellFormed` (deterministic; no judge) | opus → human | yes |
 | **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | doc read/write in workspace; retrieval API | schema/completeness lints → `critique-doc` (testability, no solutioning) | sonnet → opus | yes |
 | **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | doc read/write; retrieval API | **terraced scan by default**: k candidate architectures at a cheap tier, `critique-doc` ranks, winner deepened at full tier; then coverage lints (every requirement addressed) → `critique-doc` | opus → human | yes |
+| **`scaffold-project`** (build) | stack + contract file and its exports + the declared script names to make green → the first project files in an empty repo | the project's own install, typecheck, and tests pass in the worktree; the contract file exports every named shape and a test uses one | fs read/write (worktree); scoped test runner; worktree shell (no network) | deterministic (contract exported and tested; scripts declared, able to fail, and green in order) → `critique-code` | high, two attempts → human | yes |
 | **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | see exemplar above | deterministic gate → `critique-code` | sonnet → opus | no |
 | **`freeze-contract`** (build) | reconciled shared-shape spec (signature + every sibling's additive extension + exhaustive consumers) → the landed minimum-viable shape, committed **before any sibling fan-out** | scoped contract tests green; the diff contains **no feature behavior** — shapes and their exhaustive consumers only | fs read/write (worktree); scoped test runner | deterministic (scoped tests green; no-feature-behavior check; every consumer exhaustive over every case) → `critique-code` | opus → human | yes |
 | **`characterize`** (build) | thinly-covered region + coverage facts → baseline tests pinning current behavior (`intent: characterization`, fixed) | new tests run green against *unmodified* code; zero production-code diff (its scope is test dirs) | fs read; test-dir write; test runner | deterministic (green on untouched code) → `critique-code` judged on capture fidelity, not mimicry | sonnet → opus | yes |
+| **`prepare-deploy`** (deliver) | target + config, script, and checklist paths + health path → a deploy kit a human runs | the kit itself; nothing is deployed | fs read/write (worktree) only — no shell, no network, and **no deploy grant** | deterministic (config parses; `bash -n`; does nothing without `--confirm-deploy`; ends on a health check with rollback advice; no secret values; every env read is in the checklist) → `critique-code` | mid → high | yes |
+| **`open-pr`** (deliver) | the finished tree → one pushed branch and one PR | the PR exists | `push_branch`, `open_pr` only; never merge | artifact present (no judge) | high | yes |
 
 > **`deliver-intent` iterates (ADR-031).** It carries the `iterative` trait, so its
 > SPLIT dispatch routes through the milestone loop (`runMilestone`): it mints an
@@ -156,6 +159,11 @@ human:
 > failing to strictly increase for two consecutive rounds), with `maxRounds`
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits
 > the worktree so verify-on-read anchors across rounds (ADR-032).
+
+> **An empty repo is scaffolded first (ADR-059).** When a tree forks from the
+> bootstrap commit, the root split must hold exactly one `scaffold-project`
+> child. The engine adds the missing "waits for the scaffold" edges itself and
+> sends back a split with no scaffold, two, or a build child ahead of it.
 
 ### learn — four types
 
@@ -214,8 +222,8 @@ human-reviewed PR — the improvement loop never touches a product repo.
 | Tier | Types | Why |
 | --- | --- | --- |
 | **haiku** | `map-repo` | mechanical extraction with deterministic self-validation |
-| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
-| **opus** | `deliver-intent`, `design-arch`, `freeze-contract`, `propose-pattern`, `improve-factory` | the five places a bad output poisons everything beneath or after it: the root split, the design, the shared shape, the structure, the harness |
+| **sonnet** | `write-prd`, `implement`, `characterize`, `prepare-deploy`, `deep-dive-region`, `research-external`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
+| **opus** | `deliver-intent`, `design-arch`, `scaffold-project`, `freeze-contract`, `propose-pattern`, `improve-factory` | the six places a bad output poisons everything beneath or after it: the root split, the design, the skeleton, the shared shape, the structure, the harness |
 
 The assignment rule, position-free: *does this step require weighing
 alternatives?* → opus. *Is it specified well enough that the answer is
@@ -280,7 +288,8 @@ or demand justify them:
   rollback-plan proof and instance-risk gate; until then, migrations route
   through `implement` and gate on instance risk.
 - **`release`/`deploy`** (make) — irreversible external acts; deferred until
-  the earned-autonomy machinery has trace history to stand on.
+  the earned-autonomy machinery has trace history to stand on. `prepare-deploy`
+  stops short of them: it writes the kit, and a human runs it (ADR-059).
 - A **spike type** is deliberately *not* deferred — it is not a type at all.
   Spike-ness is an `intent` value on existing types; the group's "spike ticket
   class" dissolves into the intent dial.

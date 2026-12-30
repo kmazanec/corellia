@@ -1,8 +1,39 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
+import {
+  scaffoldContractExported,
+  scaffoldContractTested,
+  scaffoldScriptsGreen,
+} from '../scaffold-checks.js';
+import { SCAFFOLD_PROJECT, SCAFFOLD_SPEC_SCHEMA, scaffoldSpecInput } from '../scaffold-spec.js';
 
 export function buildTypes(): GoalTypeDef[] {
   return [
+    {
+      // The first project files in a repo that has none: a skeleton that
+      // typechecks and tests green around one frozen contract file. Everything
+      // else in a greenfield tree builds on it.
+      name: SCAFFOLD_PROJECT,
+      kind: 'make',
+      family: 'build',
+      leafOnly: true,
+      // Two rungs at one tier: the second attempt sees what the gate found.
+      tier: { default: 'high', ladder: ['high', 'high'] },
+      deterministic: [
+        artifactPresent,
+        filesWithinScope,
+        processClean,
+        scaffoldContractExported,
+        scaffoldContractTested,
+        scaffoldScriptsGreen,
+      ],
+      judgeType: 'critique-code',
+      grants: ['fs.read', 'fs.write', 'test.run_scoped', 'repo.command'],
+      requiresScope: true,
+      inputSchema: SCAFFOLD_SPEC_SCHEMA,
+      validateInput: scaffoldSpecInput,
+    },
+
     {
       name: 'freeze-contract',
       kind: 'make',

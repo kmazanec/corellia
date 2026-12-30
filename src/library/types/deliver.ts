@@ -1,5 +1,7 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
-import { artifactPresent } from '../checks.js';
+import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
+import { deployKitChecks } from '../deploy-kit/checks.js';
+import { DEPLOY_SPEC_SCHEMA, deploySpecInput } from '../deploy-kit/spec.js';
 
 export function deliverTypes(): GoalTypeDef[] {
   return [
@@ -25,6 +27,24 @@ export function deliverTypes(): GoalTypeDef[] {
       // budget proxy (the $15 ceiling and no-progress halt are the real
       // terminators); a commission MAY override it via goal.maxRounds.
       iterative: { maxRounds: 50, acceptanceJudge: 'judge-acceptance' },
+    },
+
+    {
+      // `prepare-deploy` — the last mile, up to the human's hand. It writes the
+      // provider config, a one-command deploy script, and a checklist. It holds
+      // file grants only: no shell, no network, and nothing that could run what
+      // it wrote.
+      name: 'prepare-deploy',
+      kind: 'make',
+      family: 'deliver',
+      leafOnly: true,
+      tier: { default: 'mid', ladder: ['mid', 'high'] },
+      deterministic: [artifactPresent, filesWithinScope, processClean, ...deployKitChecks],
+      judgeType: 'critique-code',
+      grants: ['fs.read', 'fs.write'],
+      requiresScope: true,
+      inputSchema: DEPLOY_SPEC_SCHEMA,
+      validateInput: deploySpecInput,
     },
 
     {

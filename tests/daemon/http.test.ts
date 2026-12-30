@@ -371,6 +371,25 @@ describe('FrontDoorServer POST /intents', () => {
     expect((body as { error: string }).error).toContain('declaredCaptures');
   });
 
+  it('returns 422 when greenfield is not a boolean, so "false" is never read as consent', async () => {
+    const { status, body } = await doRequest({
+      port,
+      method: 'POST',
+      path: '/intents',
+      token: TOKEN,
+      body: {
+        id: 'bad-greenfield',
+        title: 'Bad greenfield',
+        spec: {},
+        scope: ['src/'],
+        budget: { attempts: 2, tokens: 5_000, toolCalls: 10, wallClockMs: 60_000 },
+        greenfield: 'false',
+      },
+    });
+    expect(status).toBe(422);
+    expect((body as { error: string }).error).toContain('greenfield');
+  });
+
   it('returns 422 when budget has non-finite field (NaN attempts)', async () => {
     const { status, body } = await doRequest({
       port,

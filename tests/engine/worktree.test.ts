@@ -64,6 +64,19 @@ function readExclude(repoRoot: string): string {
 // ---------------------------------------------------------------------------
 
 describe('open worktree', () => {
+  it('refuses a path with no commit to branch from, and writes nothing there', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'corellia-wt-'));
+    const unborn = mkdtempSync(join(tmpdir(), 'corellia-wt-'));
+    cleanups.push(() => [plain, unborn].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    execFileSync('git', ['init', '--quiet'], { cwd: unborn, stdio: 'pipe' });
+
+    for (const dir of [plain, unborn]) {
+      await expect(openTreeWorktree(dir, 'root', new InMemoryEventStore())).rejects.toThrow(/greenfield/);
+      expect(existsSync(join(dir, '.corellia'))).toBe(false);
+    }
+    expect(existsSync(join(plain, '.git'))).toBe(false);
+  });
+
   it('branch exists in the repo after open', async () => {
     const repo = makeTempRepo();
     const store = new InMemoryEventStore();

@@ -101,13 +101,16 @@ mkdirSync(OUT_DIR, { recursive: true });
 
 // The repo the tree operates against. Commissions declare repoRoot; default to cwd.
 const repoRoot = resolve(commission.repoRoot ?? doc.repoRoot ?? process.cwd());
-assertGitRepo(repoRoot, 'commission repoRoot');
+// A greenfield target has no repo yet; the front door creates it, or refuses.
+const greenfield = commission.greenfield === true;
+if (!greenfield) assertGitRepo(repoRoot, 'commission repoRoot');
 
 // run_script may only invoke DECLARED entry points. The engine's default set is the
 // standard verification trio so a build can keep typecheck/lint/test green (mirrors
 // examples/live-self.ts); the commission's own declaredScripts ride its root goal
-// and layer over these for its tree, exactly as under the daemon.
-const declaredScripts: DeclaredScripts = {
+// and layer over these for its tree, exactly as under the daemon. A greenfield tree
+// gets only its own set: these name scripts nobody has asked an empty repo to have.
+const declaredScripts: DeclaredScripts = greenfield ? {} : {
   test: 'npm-script:test',
   typecheck: 'npm-script:typecheck',
   lint: 'npm-script:lint',
@@ -215,5 +218,11 @@ if (report.blockers.length > 0) {
   console.log('BLOCKERS:', report.blockers);
 } else {
   console.log('Run complete. Report: PASS (no blockers).');
+}
+if (greenfield) {
+  console.log('');
+  console.log(`The work is on a branch in ${repoRoot}. The factory never merges; to start from it:`);
+  console.log(`  git -C ${repoRoot} branch --list 'tree/*'`);
+  console.log(`  git -C ${repoRoot} merge --ff-only tree/<id>`);
 }
 console.log('');
