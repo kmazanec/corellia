@@ -329,4 +329,15 @@ describe.skipIf(!DB_URL)('watching a pull request', () => {
     for (const secret of [leaked, ...h.console.github.installationTokens()]) expect(everything).not.toContain(secret);
     expect(h.console.github.pulls.leaked).toEqual([]);
   });
+
+  it('reads with tokens that can only read, and comments with one that can write pull requests and no more', async () => {
+    pull.check('test', 'failure', { log: '##[error]failed' });
+    asked('Rename this');
+    await poll();
+    expect(h.console.github.writable().flat()).toEqual([]);
+    await h.finish((await h.revisions())[0]!.id, { state: 'failed' });
+    await poll();
+    expect(notices()).toHaveLength(1);
+    expect(h.console.github.writable().flat()).toEqual(['pull_requests']);
+  });
 });

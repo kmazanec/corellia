@@ -54,7 +54,8 @@ export interface RepoDraft {
   captures: CaptureRow[];
 }
 
-type Settings = { [K in keyof RepoChange]-?: Exclude<RepoChange[K], undefined> };
+/** The settings the form has fields for. */
+type Settings = { [K in keyof Omit<RepoChange, 'followPullRequests'>]-?: Exclude<RepoChange[K], undefined> };
 type Capture = Settings['declaredCaptures'][string];
 
 export const NEW_CAPTURE: Omit<CaptureRow, 'key'> = {

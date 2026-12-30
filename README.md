@@ -245,6 +245,9 @@ and lookups), and the goal types page shows how often each kind of goal works th
 first time and what it costs. **Proposals** holds the work the factory would like to
 do, for a person to accept or reject. **Orgs** has a page for each org with its model
 keys, repos, spend caps, and billing, and **Factory** has what a factory admin sets.
+The server behind it also sees the factory's own pull requests through review: failing
+checks, comments, and conflicts become revisions
+([ADR-066](docs/adrs/ADR-066-seeing-a-pull-request-through.md)).
 Stack and boundaries:
 [ADR-050](docs/adrs/ADR-050-operator-console-stack.md); control plane / worker
 split: [ADR-051](docs/adrs/ADR-051-control-plane-worker-split.md); who may see and
