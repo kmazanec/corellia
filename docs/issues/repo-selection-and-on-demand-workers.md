@@ -4,7 +4,7 @@ title: "Repo selection and on-demand workers — pick any granted repo in the co
 description: Workers are welded to one mounted checkout, so the factory can only work on repos baked into its environment. Let an org pick, in the console, which of the repos its GitHub App installation grants the factory works on (a registry in Postgres), and repo-agnostic workers that clone on demand and run each job with that repo's short-lived App token. Builds on github-app-identity-and-grants and org-model-api-keys.
 tags: [operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051]
 timestamp: 2026-09-24
-status: open
+status: partially-fixed
 kind: future-work
 severity: high
 ---
@@ -182,3 +182,22 @@ never seen the repo clones it with the job's installation token and opens a PR
 on a job branch, never the default branch. Removing the repo from the
 installation on GitHub flips it to `revoked` and claims stop. A second user
 without GitHub access to that repo never sees it in the console.
+
+## Resolution
+
+**2026-12-30 — partially-fixed: the worker half (§3 to §5, slice c).**
+[ADR-064](../adrs/ADR-064-repo-agnostic-workers.md). A worker given
+`CORELLIA_WORKSPACE_ROOT` serves any registered, ready repo. It clones the repo
+with the job's own token, starts from the registered default branch as it is on
+GitHub, never pushes to that branch, and opens its PR against it. The event log,
+split memos, and shared memory it reads are narrowed to the job's repo or org.
+Proven by tests against a local git server and Postgres, not yet live.
+
+Two departures from the direction above. Clones are at
+`<root>/repos/<owner>/<name>/<n>`, one per job running on the repo at once, which
+answers open question 1 without a mirror. And a worker serving every repo needs
+the operator to say whose repos may share it.
+
+Not in the worker half: the registry API, revocation, audit events, purging a
+removed repo's clone, the console views (§1, §2, §6), and the slug-keyed path of
+the JSONL log, which only the single-repo daemon uses.

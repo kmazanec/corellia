@@ -295,6 +295,8 @@ profile, so hosts that do not opt in are unchanged.
   will offer them (e.g. `acme/widgets`). Unset, a worker derives the GitHub slug
   from the mounted repo's `origin` remote.
 - `CORELLIA_WORKERS` (default 2) — how many worker replicas.
+- `CORELLIA_MANAGED_WORKERS` (default 0) — how many workers that keep clones of
+  their own, below.
 - `CONSOLE_HOST_PORT` (default 8090) — the loopback port the console is published
   on. §10 puts it on the web.
 - `FRONT_DOOR_TOKEN` is the operator token for the console as well.
@@ -314,9 +316,47 @@ an org without one may run on the host's `OPENROUTER_API_KEY` if a factory admin
 allows it. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
 and `GITHUB_TOKEN`. When a credential is missing or refused the job ends
 `blocked`, and the console shows the reason and who can fix it. Commission it
-again after fixing it. Workers drop their secrets from the environment they pass
-to child processes, but a target repo's scripts run as the same user as the
-worker, so only serve orgs whose code you would run on this host.
+again after fixing it. When GitHub or the database is down instead, the job goes
+back to the queue and is tried again after 30 seconds, then 2, 5, 15, 30, and 60
+minutes; after that it is `blocked` too. Workers drop their secrets from the
+environment they pass to child processes, but a target repo's scripts run as the
+same user as the worker, so only serve orgs whose code you would run on this
+host.
+
+**Workers for any registered repo** (ADR-064). The workers above build in the one
+repo mounted for them. A `managed-worker` has none: it takes jobs on the repos
+registered in the console and clones each when a job first needs it, with that
+job's own GitHub token. Set in `.env`:
+
+- `CORELLIA_MANAGED_WORKERS` — how many. `CORELLIA_WORKERS=0` beside it runs only
+  these, and then `TARGET_REPO_PATH` matters to the daemon alone.
+- `CORELLIA_WORKER_ORGS` — required: the GitHub owners whose repos may share these
+  workers, comma-separated. A repo's scripts can read the other clones on its
+  worker, so list only owners who may see each other's code. `*` accepts it for
+  every org in the registry. The worker does not start without a choice.
+- `CORELLIA_MANAGED_REPOS` — only these repos, not all of those owners'.
+- `CORELLIA_WORKSPACE_MAX_CLONES` (default 20), `CORELLIA_WORKSPACE_MIN_FREE_GB`
+  (default 5) — before making a clone, the worker removes the ones unused for
+  longest until both hold.
+
+The clones are in the `corellia-workspaces` volume, one directory per repo and
+one clone per job running on it at once. Each job starts from the default branch
+as it is on GitHub, with dependencies installed by `npm ci` (or `npm install`
+where there is no lockfile). Other package managers are not in the image: such a
+repo's job runs without its dependencies, and the worker's log says so.
+
+A clone holding a worktree, or a commit that is not on GitHub, is never removed.
+Those are what parked, interrupted, and unfinished jobs leave. When they take all
+the room, jobs that need a new clone wait and then block, with a message saying
+so. Look at what is there and remove what nobody needs:
+
+```bash
+docker compose -f compose.deploy.yaml --profile fleet run --rm --no-deps \
+  --entrypoint sh managed-worker -c 'ls -d /var/lib/corellia/repos/*/*/*/.corellia/worktrees/*'
+```
+
+A clone found damaged is made again. If it held worktrees it is first renamed to
+`<n>.damaged-<time>`; those are not counted or removed, so delete them yourself.
 
 **Deploy / upgrade** — the same one command with `--fleet` (or
 `DEPLOY_PROFILE=fleet`). It pins both images to the tag, pulls, recreates, and
@@ -340,9 +380,13 @@ Queued and parked jobs stay in Postgres across the recreate. A parked job
 prefers the worker that parked it (its worktree is there), but only while that
 worker is registered and checking in; a recreated worker comes back with a new
 id (`<container hostname>-<pid>`), so after a deploy any worker serving the repo
-resumes the answered job — on one host they all share the target-repo mount.
+resumes the answered job. On one host they share the target-repo mount, or the
+volume of clones, so the worktree is still there. On another host it is not: the
+job then starts again from the default branch with the answer, and its log says
+that the files it had changed are out of reach. A worker stopped while it was
+still preparing a job's clone gives the job back to the queue.
 
-**Target repo** — every worker mounts the same host checkout at `/workspace`
+**Target repo** — every `worker` mounts the same host checkout at `/workspace`
 (§6) and builds in its own worktree under `.corellia/worktrees/`. Workers and
 the daemon run as uid 1001, so the checkout must be owned by (and writable
 for) that uid — `sudo chown -R 1001:1001 /opt/corellia/target-repo` — or git
@@ -358,8 +402,8 @@ Set on every worker:
 - `STANDING_PER_TREE_CEILING_USD`, `STANDING_PERIOD_DAYS` (optional) — a cap per
   job, and how often the allowance starts over.
 
-Improvement jobs run on a worker that serves the factory's repo, from a checkout
-of it. A fleet whose workers all serve another repo queues them and never runs
+Improvement jobs run on a worker that serves the factory's repo: one with a
+checkout of it, or a `managed-worker` once the repo is registered. A fleet whose workers all serve another repo queues them and never runs
 them. They wait while product work is queued or running on that repo.
 
 **Is it alive?** — `curl -s http://127.0.0.1:${CONSOLE_HOST_PORT:-8090}/api/health`
@@ -448,8 +492,8 @@ leave user token expiry on.
 **Grant access** in the console leads to the App's install page. Whoever controls
 an account picks its repos there. From then on GitHub decides who sees what:
 people who can read a repo see its jobs, and people who can push to it may
-commission, answer, and cancel. A repo also needs a worker that serves it
-(`CORELLIA_WORKER_REPOS`).
+commission, answer, and cancel. A repo also needs a worker that serves it (§9):
+one pinned to it with `CORELLIA_WORKER_REPOS`, or a `managed-worker`.
 
 When someone loses access on GitHub, they lose it here: at once when GitHub's
 webhook reaches the console, otherwise within 5 minutes for changing anything and

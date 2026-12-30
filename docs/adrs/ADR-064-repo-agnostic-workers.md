@@ -1,0 +1,139 @@
+---
+type: adr
+title: "ADR-064: a worker can serve any registered repo, in a clone it keeps per job"
+description: A worker was tied to one mounted checkout. A managed worker has none. For each job it takes a clone of that job's repo from a workspace root, made or fetched with the job's own token and locked for as long as the job runs, and it narrows every store it shares between jobs to that job's repo or org. Something being down puts a job off instead of blocking it. A repo's scripts still run as the worker's user, so whose repos share a worker is the operator's to say, and what stays exposed is listed.
+tags: [adr, architecture, worker, control-plane, repo-selection, git, workspace, security, tenancy, memory]
+timestamp: 2026-12-30
+---
+
+# ADR-064: a worker can serve any registered repo
+
+**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (`src/contract/jobs.ts`: `WorkerLink.defer`, `JobResume`, the `deferred` hold; all additions)
+**Relates to:** ADR-016 (a worktree per tree), ADR-026 (preserve, don't await),
+ADR-049 (shared memory), ADR-051 (workers and `WorkerLink`), ADR-053 (per-job
+credentials), ADR-054 (the repo registry), ADR-056 (claim rules)
+
+## Context
+
+A worker built in one checkout, mounted when the host was set up. Working on
+another repo meant logging in, cloning it, and redeploying. The registry
+(ADR-054) lets an org say which repos the factory works on, and ADR-053 gives
+each job a token for its own repo. What was missing is a worker that needs
+nothing prepared for it.
+
+Once one worker serves many owners, everything it keeps between jobs can carry
+one owner's data to the next, and a repo's scripts sit beside other repos' code.
+
+## Decision
+
+**Two kinds of worker.** With `CORELLIA_REPO_ROOT` (or neither setting) a worker
+is pinned to one checkout, as before. With `CORELLIA_WORKSPACE_ROOT` it is
+managed: it serves registered repos from clones of its own. Setting both is an
+error, and so is a pinned worker told to serve `*`, which would build every
+repo's jobs in one checkout.
+
+**A clone per job, not per repo.** Clones are at
+`<root>/repos/<owner>/<name>/<n>`. A job takes the first free one and holds it to
+the end; two jobs on one repo get one each. Sharing one would let a job move
+HEAD or reinstall dependencies under another. The lock is `flock`, held by a
+helper process that dies with the worker, so a killed worker leaves nothing to
+clean up. A slug must be a plain `owner/name` before it becomes a path.
+
+**Never mistaken for whole.** A clone is built under another name and renamed
+into place. One that turns out damaged is replaced, or set aside when it holds
+worktrees. One whose origin is another repo is refused, not reused.
+
+**The default branch as GitHub has it now.** Every job fetches the registered
+default branch and starts from it. The clone has no local branch of that name, so
+nothing can be committed to it there. `push_branch` refuses it, and PRs go to it.
+
+**The token stays out of reach of disk and `ps`.** It goes to git through
+`GIT_ASKPASS`, as for a push. Before it is used, the clone's git config, hooks,
+and attributes are written afresh, since an earlier job's scripts could have
+changed them.
+
+**Dependencies are installed in the clone**, because a worktree links to its
+clone's. `npm ci`, or `npm install` without a lockfile, runs when what decides the
+result has changed, with the environment every repo script gets.
+
+**Room is made only from what nobody would miss.** Before a new clone, the least
+recently used go until the clone limit and the free-disk reserve both hold. A
+clone in use, with a worktree, or with a commit GitHub lacks is never removed. If
+that leaves no room, the job waits.
+
+**Shared stores are narrowed for each job** (`src/daemon/job-runs.ts`):
+
+| Store | Narrowed to |
+|---|---|
+| Event log, and the project memory, knowledge, and facts read from it | the repo's jobs |
+| Split memos | the repo, as a prefix on the shape |
+| `type` and `global` memory | the org, one file each |
+
+A pinned worker narrows its log reads too, and shares the other two stores as it
+did. It also reads events with no job on them, which the daemon and CLIs write,
+unless the job belongs to an org.
+
+**Something being down puts a job off.** `WorkerLink.defer` returns a job to the
+queue for 30 seconds, then 2, 5, 15, 30, and 60 minutes. The claim is not counted
+as an attempt, and the console can show why the job waits. After the last try it
+is `blocked`. This covers GitHub, the database, the package registry, and a full
+workspace. A refusal that needs a person still blocks at once.
+
+**A resumed job says what it lost.** The commission, question, answer, and events
+are in Postgres. The changed files are only in the worktree on the parking
+worker's disk. A job goes back to the clone holding its worktree when it can.
+When the holder is gone and no worktree is here, the job starts again from the
+default branch with the answer, and the question it is given, in the log and to
+the model, says which worker's files are out of reach. The answer also survives a
+worker lost after claiming it.
+
+**Whose repos share a worker is said, not assumed.** A managed worker serving
+every repo does not start without `CORELLIA_WORKER_ORGS`: a list of GitHub
+owners, or `*` to accept the exposure below for every org.
+
+**A worker's own secrets are closed to repo scripts, in the image.** The kernel
+refuses other processes of the same user access to the environment and memory of
+a process whose program that user cannot read. The image makes `node` runnable
+but not readable, and `esbuild`, which `tsx` keeps running with the same
+environment.
+
+## What is still exposed
+
+Every job on a worker runs its repo's code as the worker's user. That code can:
+
+- read and change every other clone in the workspace root, including work in
+  progress on another worker sharing the volume, and the `type` and `global`
+  memory files of every org;
+- leave a process running that outlives its job, and read the next job's token
+  from the askpass helper while a git command uses it;
+- change its own clone's git config during the job, and so redirect that job's
+  push and its token, which reaches one repo and dies within the hour;
+- stop the worker;
+- outside the image, where `node` is normally readable, read the worker's
+  original environment, with every secret in it, through `/proc`.
+
+File modes do not help, since it is all one user. Closing these needs a user or a
+container per job, which is not built. Until then, `CORELLIA_WORKER_ORGS` should
+name only owners who may see and change each other's code.
+
+## Tradeoffs
+
+- **More disk than one mirror per repo.** Concurrent jobs on a repo each have a
+  full clone and install. A shared mirror would need its own locking, and
+  worktrees would still need an install each.
+- **Preserved work is never cleaned up for the operator.** A root full of
+  abandoned worktrees stops taking new repos, with a message saying so.
+- **Memory carries less.** Lessons for every repo stop at the org.
+- **npm only.** A repo on another package manager runs without its dependencies.
+- **The image is larger** by a second copy of `node`, since changing a file's mode
+  in a later layer copies it.
+
+## Consequences
+
+- Anything new a worker keeps between jobs must be narrowed in
+  `src/daemon/job-runs.ts`, by repo or by org, and undone on release.
+- Knowledge artifacts name their repo by path. Another clone slot of the same
+  repo is another path, so an artifact is found again only from the same one.
+- Resuming from the parked files themselves, on any host, needs them pushed or
+  stored on park
+  ([resume-interrupted-jobs](../issues/resume-interrupted-jobs.md)).

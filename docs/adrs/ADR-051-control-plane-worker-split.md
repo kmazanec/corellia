@@ -128,8 +128,9 @@ Where the build settled points the Decision left open, or departed from it:
   while that worker is registered and seen within the lease period. A worker
   leaving (SIGTERM deregisters it) or going silent frees its parked jobs for
   any worker on the repo — otherwise a redeploy, which gives every worker a new
-  id, would strand them. Workers on one host share the target-repo mount, so
-  the worktree stays reachable.
+  id, would strand them. Workers on one host share the target-repo mount, or a
+  root of clones, so the worktree stays reachable. When it is not, the resumed
+  run is told what is out of reach (ADR-064).
 - **Shutdown records `interrupted`**, rather than letting the lease lapse: the
   worker preserves the worktree (ADR-026 preserve-don't-await) and a re-run on
   another machine would start from nothing, so the operator decides.

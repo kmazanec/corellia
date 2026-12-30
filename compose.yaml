@@ -162,6 +162,37 @@ services:
       postgres:
         condition: service_healthy
 
+  # Workers with no repo mounted (ADR-064): each takes jobs on any repo registered
+  # in the console, and clones it when a job needs it. Off until
+  # CORELLIA_MANAGED_WORKERS says how many; they need CORELLIA_WORKER_ORGS too.
+  managed-worker:
+    profiles: ['fleet']
+    build:
+      context: .
+      target: runtime
+    image: corellia:local
+    entrypoint: ['node', 'node_modules/.bin/tsx', 'src/daemon/worker.ts']
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Its own clones, in the volume below, and no mounted repo.
+      CORELLIA_WORKSPACE_ROOT: /var/lib/corellia
+      CORELLIA_REPO_ROOT: ''
+      # Every registered repo of the owners in CORELLIA_WORKER_ORGS, or only these.
+      CORELLIA_WORKER_REPOS: '${CORELLIA_MANAGED_REPOS:-*}'
+      CORELLIA_OTLP_ENDPOINT: '${CORELLIA_OTLP_ENDPOINT:-}'
+    volumes:
+      # Shared by every replica. Holds the clones, and the worktrees of jobs that
+      # were parked, stopped, or left unfinished.
+      - corellia-workspaces:/var/lib/corellia
+    deploy:
+      replicas: ${CORELLIA_MANAGED_WORKERS:-0}
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # ── Optional trace backend (profile: observe) ──────────────────────────────
   # Jaeger all-in-one — the cheapest graphical view of a run. It is in the
   # `observe` profile, so it starts ONLY with `--profile observe` and default
@@ -184,3 +215,4 @@ services:
 
 volumes:
   corellia-pgdata:
+  corellia-workspaces:
