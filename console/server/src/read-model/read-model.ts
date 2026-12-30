@@ -1,16 +1,16 @@
 /**
  * The live read-model: the event log folded into a {@link JobIndex}, joined
- * with the job queue's rows and the repo registry, kept current by pulling past
- * a cursor.
+ * with the job queue's rows and the repo registry, kept current by pulling.
  *
  * Two kinds of subscriber:
- * - {@link ReadModel.subscribe}: every indexed event, with its job.
+ * - {@link ReadModel.subscribe}: every indexed event, with its job, as it
+ *   arrives, which is not always in `seq` order.
  * - {@link ReadModel.subscribeJobs}: the id of every job whose view changed,
  *   from a new event, a changed queue row, or a new reason to wait.
  *
  * Pulling works against any source. Where Postgres notifications arrive
  * (`corellia_events`, `corellia_jobs`), they only call {@link ReadModel.sync}
- * early; the cursor and the rows stay the single source of progress.
+ * early; the log and the rows stay the single source of progress.
  */
 
 import type { EventSource, StoredEvent } from '../events/event-source.js';
@@ -126,16 +126,14 @@ export class ReadModel {
 
   async #pull(): Promise<void> {
     const changed = new Set<string>();
-    for (;;) {
-      const page = await this.#source.after(this.#cursor, PAGE);
+    for (let page = await this.#source.next(PAGE); page.length > 0; page = await this.#source.next(PAGE)) {
       for (const stored of page) {
-        this.#cursor = stored.seq;
+        this.#cursor = Math.max(this.#cursor, stored.seq);
         const jobId = this.index.ingest(stored);
         if (jobId === null) continue;
         changed.add(jobId);
         this.#emit(this.#subscribers, { ...stored, jobId });
       }
-      if (page.length < PAGE) break;
     }
     if (this.#queue) {
       const [records, workers] = await Promise.all([this.#queue.list(), this.#queue.workers()]);

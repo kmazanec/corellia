@@ -33,13 +33,13 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import pg from 'pg';
+import type pg from 'pg';
 
 import { createApp } from './api/app.js';
 import type { EventSource } from './events/event-source.js';
 import { JsonlEventSource } from './events/jsonl-event-source.js';
 import { PgEventSource } from './events/pg-event-source.js';
-import { ensureJobSchema, loadDotEnv, PgEventStore } from './factory.js';
+import { ensureJobSchema, loadDotEnv, openPool, PgEventStore } from './factory.js';
 import { openIdentity, type Identity } from './identity/identity.js';
 import { originResolver } from './identity/public-origin.js';
 import { PgNotifier } from './jobs/notifier.js';
@@ -134,7 +134,7 @@ function keepBillingCurrent(identity: Identity): void {
 async function connect(): Promise<{ source: EventSource; queue?: PgJobQueue; pool?: pg.Pool }> {
   const dbUrl = process.env['DATABASE_URL'];
   if (dbUrl) {
-    const pool = new pg.Pool({ connectionString: dbUrl });
+    const pool = openPool(dbUrl);
     await new PgEventStore(pool).ensureSchema();
     await ensureJobSchema(pool);
     return { source: new PgEventSource(pool), queue: new PgJobQueue(pool), pool };

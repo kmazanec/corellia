@@ -56,6 +56,15 @@ describe('JobIndex', () => {
     expect(index.events('nope')).toBeUndefined();
   });
 
+  it('puts an event that comes late where it belongs', () => {
+    const inOrder = stored(sampleRun({ jobId: 'j', title: 'J', startAt: 0 }));
+    const index = new JobIndex();
+    const late = inOrder[10]!;
+    for (const s of [...inOrder.slice(0, 10), ...inOrder.slice(11), late]) expect(index.ingest(s)).toBe('j');
+    expect(index.events('j')).toEqual(inOrder);
+    expect(index.job('j')!.lastSeq).toBe(inOrder.length);
+  });
+
   it('returns one goal with its events and spend', () => {
     const index = new JobIndex();
     for (const s of stored(sampleRun({ jobId: 'j', title: 'J', startAt: 0 }))) index.ingest(s);

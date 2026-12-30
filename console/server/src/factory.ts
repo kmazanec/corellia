@@ -78,6 +78,7 @@ export {
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
+export { openPool } from '../../../src/substrate/pg-pool.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
 export { readRepoSettings, type RepoSettings } from '../../../src/substrate/pg-repo-settings.js';
 export { MODEL_PROVIDERS } from '../../../src/brains/model-env.js';
