@@ -85,6 +85,12 @@ export interface ToolImpl {
 export interface ToolBroker {
   /** Mediate one tool call for a goal, returning its result or a refusal. */
   execute(goal: Goal, call: ToolCall): Promise<ToolResult>;
+  /**
+   * The tools it carries, as a model is to be told of them. A broker that wraps
+   * another passes this on: without it a model sees every tool it is granted, by
+   * name alone.
+   */
+  defs?(): ToolDef[];
 }
 
 /**
@@ -140,6 +146,9 @@ export const GRANT_TOOL_MAP = {
   // grant map entries are inert until then.
   push_branch: ['repo.branch'],
   open_pr: ['repo.pr'],
+  // Its partner for a pull request that is already open (ADR-066): one answer to
+  // each thing a reviewer or a check raised.
+  answer_review: ['repo.review'],
   // The issue-filing capability (ADR-034): a brokered write tool scoped to
   // docs/issues/, available to any goal type that holds the grant.
   file_issue: ['docs.issues.write'],

@@ -2,6 +2,7 @@ import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
 import { deployKitChecks } from '../deploy-kit/checks.js';
 import { DEPLOY_SPEC_SCHEMA, deploySpecInput } from '../deploy-kit/spec.js';
+import { REVISE_PR_SPEC_SCHEMA, revisePrInput } from '../revise-pr-spec.js';
 
 export function deliverTypes(): GoalTypeDef[] {
   return [
@@ -60,6 +61,39 @@ export function deliverTypes(): GoalTypeDef[] {
       deterministic: [artifactPresent],
       judgeType: null,
       grants: ['repo.branch', 'repo.pr'],
+    },
+
+    {
+      // `revise-pr` — the root of a run that sees one of the factory's own open
+      // pull requests through review (ADR-066). It iterates like `deliver-intent`,
+      // held to the first delivery's criteria as well as its own, and like it can
+      // only spawn. Its spec is built by the control plane, so it takes no free text.
+      name: 'revise-pr',
+      kind: 'make',
+      family: 'deliver',
+      leafOnly: false,
+      tier: { default: 'high', ladder: ['high'] },
+      deterministic: [],
+      judgeType: 'judge-integration',
+      grants: ['retrieval.api', 'classify_risk', 'spawn'],
+      mustDecompose: true,
+      iterative: { maxRounds: 50, acceptanceJudge: 'judge-acceptance' },
+      inputSchema: REVISE_PR_SPEC_SCHEMA,
+      validateInput: revisePrInput,
+    },
+
+    {
+      // `update-pr` — the ship step of a revision, and the last child of every
+      // round that ships. It pushes to the pull request it was given and answers
+      // each item, and holds no grant to open another.
+      name: 'update-pr',
+      kind: 'make',
+      family: 'deliver',
+      leafOnly: true,
+      tier: { default: 'high', ladder: ['high'] },
+      deterministic: [artifactPresent],
+      judgeType: null,
+      grants: ['repo.branch', 'repo.review'],
     },
   ];
 }

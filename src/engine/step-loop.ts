@@ -2,6 +2,7 @@ import type { Brain, BrainContext, StepOutput, StepTranscript } from '../contrac
 import type { EventStore } from '../contract/events.js';
 import type { Budget, Goal, Usage } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
+import type { RevisePrSpec } from '../contract/pull-request.js';
 import type { ToolBroker, ToolDef } from '../contract/tool.js';
 import { runForcedEmit, runStructuredArtifactEmit } from './step-loop-emit.js';
 import { handleStepLoopStepError } from './step-loop-errors.js';
@@ -29,6 +30,7 @@ export async function runStepLoop(params: {
   priorRejectionReasons: string[] | undefined;
   /** The tree's declared check names, for types that mint acceptance checks. */
   checkVocabulary?: CheckVocabulary;
+  revision?: RevisePrSpec;
   /** Collects what the leaf says about memory; absent, the leaf is not asked. */
   testimony?: LeafTestimony | undefined;
   brain: Brain;
@@ -55,6 +57,7 @@ export async function runStepLoop(params: {
     priorTranscript: params.priorTranscript,
     priorRejectionReasons: params.priorRejectionReasons,
     ...(params.checkVocabulary !== undefined ? { checkVocabulary: params.checkVocabulary } : {}),
+    ...(params.revision !== undefined ? { revision: params.revision } : {}),
     asksTestimony: params.testimony !== undefined,
   });
   const {

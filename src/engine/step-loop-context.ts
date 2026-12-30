@@ -1,6 +1,7 @@
 import type { StepTranscript } from '../contract/brain.js';
 import type { Goal } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
+import type { RevisePrSpec } from '../contract/pull-request.js';
 import { codeShapeHint } from '../library/code-shape.js';
 import { renderPersonaBlock } from '../library/personas.js';
 import { loadExploreEconomy, loadFamilySkill, loadSharedPreamble } from '../library/skills.js';
@@ -12,6 +13,7 @@ import {
   type ScopeGrounding,
 } from './leaf-grounding.js';
 import { memoryLabel } from './leaf-testimony.js';
+import { revisionBlock } from './revision/leaf-brief.js';
 
 const PRIOR_EVIDENCE_MAX_RESULTS = 8;
 const PRIOR_EVIDENCE_MAX_CHARS = 300;
@@ -26,6 +28,8 @@ export interface StepLoopInitialTranscriptInput {
   asksTestimony?: boolean;
   /** The tree's declared check names, shown to types that mint acceptance checks. */
   checkVocabulary: CheckVocabulary | undefined;
+  /** The pull request the tree revises, for a leaf that has to name its items. */
+  revision?: RevisePrSpec | undefined;
   remainingToolCalls: number;
   sandboxRepoRoot: string | undefined;
   priorTranscript: StepTranscript | undefined;
@@ -51,6 +55,7 @@ export function buildStepLoopInitialTranscript(input: StepLoopInitialTranscriptI
         skillBlock(input.goal, input.typeDef) +
         exploreEconomyBlock(input.isExploreThenEmit) +
         (input.typeDef.mintsAcceptanceChecks === true ? checkVocabularyBlock(input.checkVocabulary) : '') +
+        revisionBlock(input.typeDef, input.revision) +
         (input.isExploreThenEmit ? greenfieldScopeBlock(input.grounding) : '') +
         personaBlock(input.goal) +
         memoryBlock(input.goal) +
@@ -67,13 +72,16 @@ export function buildStepLoopInitialTranscript(input: StepLoopInitialTranscriptI
   ];
 }
 
+const WRITE_GRANT = /^fs\.write/;
+
 /**
  * Whether the leaf delivers FILES: a make goal that writes. An explore-then-emit
  * make leaf (structured output, no write grant) delivers its emitted artifact
- * instead, so file-writing guidance and code-craft context would contradict it.
+ * instead, and a ship step what it pushed, so file-writing guidance and code-craft
+ * context would contradict it.
  */
 function deliversFiles(typeDef: GoalTypeDef, isExploreThenEmit: boolean): boolean {
-  return typeDef.kind === 'make' && !isExploreThenEmit;
+  return typeDef.kind === 'make' && !isExploreThenEmit && typeDef.grants.some((grant) => WRITE_GRANT.test(grant));
 }
 
 function makeArtifactBlock(typeDef: GoalTypeDef, isExploreThenEmit: boolean): string {

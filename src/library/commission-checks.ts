@@ -80,7 +80,7 @@ function checkKey(check: AcceptanceCheck): string {
   return `file:${check.file}`;
 }
 
-/** The author picks its own ids, so the commission's check must not share one of them. */
-function unusedId(id: string, taken: ReadonlySet<string>): string {
+/** `id`, or the first variant of it that is not taken. Authors pick their own ids, so any other criterion needs one apart from theirs. */
+export function unusedId(id: string, taken: ReadonlySet<string>): string {
   return taken.has(id) ? unusedId(`${id}*`, taken) : id;
 }

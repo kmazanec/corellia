@@ -86,6 +86,41 @@ describe.skipIf(!DB_URL)('watching a pull request', () => {
     expect(await ceilings()).toEqual([8, 9, 2.5]);
   });
 
+  it('holds a revision to what the last job to push was held to, so that nothing a reviewer overruled comes back', async () => {
+    const check = { file: 'src/a.ts' };
+    const criteria = (job: JobRecord | undefined) => (job?.input.spec as RevisePrSpec).criteria.map((c) => c.id);
+    /** `jobId` is held to a checklist one of its own goals wrote. */
+    const wrote = async (jobId: string, type: string, spec: unknown, checklist: unknown) => {
+      const goal = { title: 'A goal', scope: [], intent: 'production' as const, budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 }, memories: [] };
+      const text = JSON.stringify(checklist);
+      const report = { artifact: { kind: 'text' as const, text }, proof: [], lessons: [], memoriesUsed: [], blockers: [], findings: [], learned: '' };
+      const events: FactoryEvent[] = [
+        { type: 'goal-received', at: 1, goalId: jobId, goal: { ...goal, id: jobId, type, parentId: null, spec } },
+        { type: 'goal-received', at: 1, goalId: `${jobId}/c`, goal: { ...goal, id: `${jobId}/c`, type: 'author-acceptance-criteria', parentId: jobId, spec: {} } },
+        { type: 'emitted', at: 2, goalId: `${jobId}/c`, report },
+      ];
+      for (const event of events) await appendEvent(h.console.pool, event, { jobId, workerId: 'worker-1' });
+    };
+    await wrote('job-1', 'deliver-intent', {}, { criteria: [{ id: 'short', claim: 'The name is short', check }, { id: 'tested', claim: 'It has a test', check }] });
+
+    const words = asked('Use the long name');
+    await poll();
+    const [first] = await h.revisions();
+    expect(criteria(first)).toEqual(['short', 'tested']);
+    await wrote(first!.id, 'revise-pr', first!.input.spec, { criteria: [{ id: 'long', claim: 'The name is long', check }], overruled: [{ criterion: 'short', item: words }] });
+    await h.finish(first!.id, { push: pull, answers: [words] });
+
+    asked('Is this fast?');
+    await poll();
+    const second = (await h.revisions()).at(-1)!;
+    expect(criteria(second)).toEqual(['tested', 'long']);
+    await h.finish(second.id, { state: 'cancelled' });
+
+    asked('And safe?');
+    await poll();
+    expect(criteria((await h.revisions()).at(-1))).toEqual(['tested', 'long']);
+  });
+
   describe('leaves one revision and loses nothing', () => {
     it('when several processes look at once', async () => {
       const words = asked('Rename this');

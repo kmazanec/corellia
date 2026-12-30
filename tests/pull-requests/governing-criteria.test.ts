@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FactoryEvent } from '../../src/contract/events.js';
+import type { ReviewItem, RevisePrSpec } from '../../src/contract/pull-request.js';
 import type { AcceptanceCriterion } from '../../src/library/acceptance-criteria.js';
 import { criteriaOf } from '../../src/pull-requests/governing-criteria.js';
 
@@ -46,5 +47,46 @@ describe('criteriaOf', () => {
     expect(criteriaOf([root, ...authored('c', 'module', [file('one', 'a')]), emitted('root', '{"criteria":[]}')], 'root')).toEqual([]);
     expect(criteriaOf([root, received('c', 'author-acceptance-criteria', 'root'), emitted('c', 'I could not.')], 'root')).toEqual([]);
     expect(criteriaOf([root, ...authored('c', 'root', [file('one', 'a'), null, { id: 'two', claim: 'looks nice', check: 'it does' }])], 'root')).toEqual([file('one', 'a')]);
+  });
+});
+
+describe('criteriaOf a revision', () => {
+  const carried = [file('one', 'keyFor'), file('two', 'limit')];
+  const items: ReviewItem[] = [
+    { id: 'comment-1', kind: 'comment', githubId: 1, on: 'conversation', by: 'ada', text: 'Quoted.' },
+    { id: 'check-1', kind: 'check', name: 'test', text: 'Quoted.' },
+  ];
+  const spec: RevisePrSpec = {
+    pullRequest: { openedBy: 'root', url: 'https://github.com/acme/widgets/pull/12', number: 12, branch: 'tree/root', base: 'main' },
+    headSha: 'a'.repeat(40),
+    commissioned: { title: 'root', spec: {} },
+    criteria: carried,
+    items,
+  };
+  const { goal, ...rest } = received('again', 'revise-pr', null) as Extract<FactoryEvent, { type: 'goal-received' }>;
+  const revision: FactoryEvent = { ...rest, goal: { ...goal, spec } };
+  const checklist = (criteria: unknown[], overruled: unknown[]): FactoryEvent[] => [
+    received('c', 'author-acceptance-criteria', 'again'),
+    emitted('c', JSON.stringify({ criteria, overruled })),
+  ];
+
+  it('gives what it was given when it wrote none of its own', () => {
+    expect(criteriaOf([revision], 'again')).toEqual(carried);
+    expect(criteriaOf([revision, received('c', 'author-acceptance-criteria', 'again'), emitted('c', 'I could not.')], 'again')).toEqual(carried);
+  });
+
+  it('leaves out what a reviewer overruled, and adds what was written for the items under ids of their own', () => {
+    const events = [revision, ...checklist([file('one', 'bucketFor'), file('three', 'b')], [{ criterion: 'one', item: 'comment-1' }]), amended('again', 'three', 'c')];
+    expect(criteriaOf(events, 'again')).toEqual([file('two', 'limit'), { ...file('one', 'bucketFor'), id: 'one*' }, file('three', 'c')]);
+    expect(criteriaOf([revision, ...checklist([file('two', 'other')], [])], 'again').map((c) => c.id)).toEqual(['one', 'two', 'two*']);
+  });
+
+  it('keeps one that only a failing check would drop', () => {
+    expect(criteriaOf([revision, ...checklist([file('three', 'b')], [{ criterion: 'one', item: 'check-1' }])], 'again').map((c) => c.id)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('starts over with each run of the job', () => {
+    const lost = [revision, ...checklist([file('three', 'b')], [{ criterion: 'one', item: 'comment-1' }])];
+    expect(criteriaOf([...lost, revision], 'again')).toEqual(carried);
   });
 });

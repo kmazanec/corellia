@@ -8,7 +8,9 @@ import type { RiskClass, SensitivityFact } from '../../contract/risk.js';
 import type { ToolBroker } from '../../contract/tool.js';
 import type { GateAuthority } from '../authority-gate.js';
 import { debitAttempt } from '../budget-events.js';
+import type { RevisePrSpec } from '../../contract/pull-request.js';
 import { checkVocabularyFrom, type CheckVocabulary } from '../leaf-grounding.js';
+import { readsRevision } from '../revision/leaf-brief.js';
 import { createLeafTestimony, statesTestimony, type LeafTestimony } from '../leaf-testimony.js';
 import { exhaustedBrief } from '../reports.js';
 import {
@@ -176,6 +178,7 @@ async function produceArtifactForAttempt(
     broker: context.deps.effectiveBroker(),
     sandboxRepoRoot: context.deps.sandboxRepoRoot(),
     ...vocabularyFor(context),
+    ...revisionFor(context),
     testimony: context.testimony,
     brain: context.deps.brain,
     registry: context.deps.registry,
@@ -205,6 +208,13 @@ function vocabularyFor(context: AttemptLoopContext): { checkVocabulary?: CheckVo
   if (context.typeDef.mintsAcceptanceChecks !== true) return {};
   const checkVocabulary = checkVocabularyFrom(context.deps.checkContextFor(context.goal.id));
   return checkVocabulary !== undefined ? { checkVocabulary } : {};
+}
+
+/** The pull request the tree revises, only for leaves that have to name its items. */
+function revisionFor(context: AttemptLoopContext): { revision?: RevisePrSpec } {
+  if (!readsRevision(context.typeDef)) return {};
+  const spec = context.deps.checkContextFor(context.goal.id)?.revision?.spec;
+  return spec !== undefined ? { revision: spec } : {};
 }
 
 async function continueAfterProduction(

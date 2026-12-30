@@ -225,6 +225,11 @@ export type FactoryEvent =
    * implementation actually uses. The claim stays frozen; only the probe moves.
    */
   | { type: 'criterion-amended'; at: number; goalId: string; criterionId: string; from: string; to: string; evidence: string }
+  /**
+   * A revision no longer holds the pull request to one of the first delivery's
+   * criteria, because a reviewer's comment, `item`, overrules it (ADR-066).
+   */
+  | { type: 'criterion-overruled'; at: number; goalId: string; criterionId: string; claim: string; item: string }
   /** What a collected tree changed, summarized for review without raw diff lines. */
   | { type: 'review-manifest'; at: number; goalId: string; treeId: string; manifest: ReviewManifest }
   /**

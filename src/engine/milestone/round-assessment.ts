@@ -5,14 +5,12 @@ import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { CheckContext, Registry } from '../../contract/goal-type.js';
 import type { Artifact, StandingFailure } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
-import {
-  criterionToCheck,
-  parseAcceptanceCriteria,
-  type AcceptanceCriterion,
-} from '../../library/acceptance-criteria.js';
+import { criterionToCheck, type AcceptanceCriterion } from '../../library/acceptance-criteria.js';
 import { criteriaNeedVision } from '../../library/capture-vision.js';
+import { criteriaHeldTo } from '../../library/carried-criteria.js';
 import { withCommissionChecks } from '../../library/commission-checks.js';
 import { commissionNeedResults } from '../../library/declared-needs-checks.js';
+import { revisionOf } from '../../library/revise-pr-spec.js';
 import { appendGoldenCandidate, enrichRubric } from '../judge-support.js';
 import {
   proposeAnchorAmendments,
@@ -48,6 +46,8 @@ export interface RoundChecks {
   criterion: CriterionRunner;
   /** Whether the round holds what the commission declared it needs from outside. */
   needs: (goal: Goal, artifact: Artifact | null, checkContext: CheckContext | undefined) => Promise<CheckResult[]>;
+  /** How far a revision of a pull request has got with it. Empty for any other goal. */
+  revision: (goal: Goal, checkContext: CheckContext | undefined) => Promise<CheckResult[]>;
   /** Which red criteria were red before the work began, and so do not count. */
   setAside: typeof setAsideStandingFailures;
 }
@@ -55,6 +55,7 @@ export interface RoundChecks {
 const IN_SANDBOX: RoundChecks = {
   criterion: (criterion, goal, artifact, checkContext) => criterionToCheck(criterion).run(goal, artifact, checkContext),
   needs: commissionNeedResults,
+  revision: async (_goal, checkContext) => (await checkContext?.revision?.results()) ?? [],
   setAside: setAsideStandingFailures,
 };
 
@@ -75,11 +76,11 @@ export async function assessMilestoneRound(params: {
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
 }): Promise<RoundAssessment> {
-  const parsed = parseAcceptanceCriteria(params.criteriaArtifact);
+  const held = criteriaHeldTo(params.goal, params.criteriaArtifact);
   // What the commission declared is held to every round, whether or not the author
   // of the criteria mentioned it. It never stands in for the criteria: with none
   // frozen the round has nothing to be done against.
-  const minted = withCommissionChecks(parsed.ok ? parsed.criteria : [], params.goal);
+  const minted = withCommissionChecks(held.criteria, params.goal);
   const { amendable, roundChecks = IN_SANDBOX } = params;
   let criteria = amendable === undefined ? minted : withMovedAnchors(minted, amendable.moved);
   const scripts = observeScripts(params.checkContext);
@@ -93,15 +94,20 @@ export async function assessMilestoneRound(params: {
       checkContext: scripts.ctx,
       runCriterion: roundChecks.criterion,
     }),
+    carried: held.carried,
     scriptResults: scripts.results,
     runScriptAtBase: params.checkContext?.runScriptAtBase,
+    fileAtBase: params.checkContext?.fileAtBase,
   });
   const needResults =
     counted.length === 0
       ? []
       : await roundChecks.needs(params.goal, params.mergedArtifact, params.checkContext);
-  let checkResults = [...counted, ...needResults];
-  const proposed = amendable === undefined ? [] : supportedAmendments(params.goal, criteria, checkResults, amendable);
+  // Answering a reviewer is part of a revision even where every criterion is a standing failure.
+  const revisionResults = criteria.length === 0 ? [] : await roundChecks.revision(params.goal, params.checkContext);
+  let checkResults = [...counted, ...needResults, ...revisionResults];
+  const answerable = criteria.filter(({ id }) => !standing.some((failure) => failure.criterionId === id));
+  const proposed = amendable === undefined ? [] : supportedAmendments(params.goal, answerable, checkResults, amendable);
 
   const judgeVerdict = await judgeAcceptanceIfAvailable({
     ...params,
@@ -233,7 +239,7 @@ async function judgeAcceptanceIfAvailable(params: {
 
   const rubric = enrichRubric(
     params.registry,
-    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params)}`,
+    `Are the frozen acceptance criteria satisfied to a shippable bar for the intent: "${params.goal.title}"?${revisionNote(params.goal)}\n\nFrozen criteria and this round's deterministic check results:\n${criteriaSummary(params)}`,
     judgeType,
     params.goal.intent,
   );
@@ -303,8 +309,18 @@ function criteriaSummary(params: {
     const result = checkResults.find((candidate) => candidate.id === criterion.id);
     return `- [${result?.ok ? 'PASS' : 'FAIL'}] ${criterion.id}: ${criterion.claim} (${result?.detail ?? 'not run'})`;
   });
-  const declaredNeeds = checkResults
+  const required = checkResults
     .filter((result) => !criteria.some((criterion) => criterion.id === result.id))
-    .map((result) => `- [${result.ok ? 'PASS' : 'FAIL'}] ${result.id}: declared by the commission (${result.detail})`);
-  return [...authored, ...declaredNeeds].join('\n');
+    .map((result) => `- [${result.ok ? 'PASS' : 'FAIL'}] ${result.id}: required by the commission (${result.detail})`);
+  return [...authored, ...required].join('\n');
+}
+
+/** Without this a judge reads a small change as an unfinished feature. */
+function revisionNote(goal: Goal): string {
+  if (revisionOf(goal) === null) return '';
+  return (
+    '\n\nThis work revises a pull request that is already open. The artifact is only what this revision changed, on top of ' +
+    'what the pull request already had. Judge whether it deals with each item, and whether the pull request still does what ' +
+    'it was commissioned to do. An item that asked a question needs an answer and no change. An item may be declined with a good reason.'
+  );
 }

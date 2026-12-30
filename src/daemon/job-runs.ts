@@ -16,7 +16,8 @@ import type { ReadScope } from '../substrate/pg-read-scope.js';
 import type { RepoSettings } from '../substrate/pg-repo-settings.js';
 import { WorkspaceRefusal } from '../workspace/failures.js';
 import type { ManagedWorkspaces } from '../workspace/managed-workspaces.js';
-import type { JobEngine } from './job-engine.js';
+import type { JobEngine, JobWorkspace } from './job-engine.js';
+import { revisionStart } from './revision-checkout.js';
 import type { JobRun, OpenJob } from './worker-loop.js';
 
 export interface JobRunDeps {
@@ -58,7 +59,7 @@ export function pinnedRuns(repoRoot: string, deps: JobRunDeps): OpenJob {
       deps.log.scopeReads({ ...readScope(claimed.job), unstamped: claimed.job.orgId === null });
       undo(() => deps.log.scopeReads(null));
       await refuseDelivered(claimed, deps.store);
-      undo(deps.jobs.bind(claimed, { repoRoot }, hold));
+      undo(deps.jobs.bind(claimed, await readied(claimed, { repoRoot }, deps), hold));
       return { listener, repoRoot };
     });
 }
@@ -82,9 +83,15 @@ export function managedRuns(deps: ManagedRunDeps): OpenJob {
       undo(() => workspace.release());
 
       const { repoRoot } = workspace;
-      undo(deps.jobs.bind(claimed, { repoRoot, defaultBranch }, hold));
+      undo(deps.jobs.bind(claimed, await readied(claimed, { repoRoot, defaultBranch }, deps), hold));
       return { listener: listenerFor(repoRoot, deps), repoRoot };
     });
+}
+
+/** The workspace with the pull request the job revises brought into it, if it revises one. */
+async function readied(claimed: ClaimedJob, workspace: JobWorkspace, deps: JobRunDeps): Promise<JobWorkspace> {
+  const revision = await revisionStart(claimed, workspace, deps);
+  return revision === null ? workspace : { ...workspace, revision };
 }
 
 function listenerFor(repoRoot: string, { jobs, store, mintImprovement }: JobRunDeps): Listener {

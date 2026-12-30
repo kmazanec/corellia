@@ -90,6 +90,7 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
 
   const accepted = [
     { type: 'criterion-amended', criterionId: 'c1', from: 'a', to: 'b', evidence: 'src/a.ts' },
+    { type: 'criterion-overruled', criterionId: 'c1', claim: 'it retries', item: 'comment-7' },
     { type: 'review-manifest', treeId: 't1', manifest },
     { type: 'diff-recorded', treeId: 't1', diff: { files: [{ path: 'a', patch: '' }, { path: 'b', omitted: 'binary' }], total: 3 } },
     { type: 'asset-acquired', asset },

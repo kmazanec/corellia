@@ -11,6 +11,7 @@ import type { Verdict } from '../contract/verdict.js';
 import type { RoundChecks } from '../engine/milestone/round-assessment.js';
 import { commissionNeedResults } from '../library/declared-needs-checks.js';
 import { createRegistry } from '../library/registry.js';
+import { revisionCheckIds, revisionOf } from '../library/revise-pr-spec.js';
 import type { GoalTape } from './recorded-run.js';
 
 type CheckResult = Awaited<ReturnType<DeterministicCheck['run']>>;
@@ -49,12 +50,17 @@ export function recordedRoundChecks(tapeFor: (goalId: string) => GoalTape): Roun
     // Asked with no worktree, the needs are all unmet; which ones there are is still today's answer.
     needs: async (goal) =>
       (await commissionNeedResults(goal, null, undefined)).map(({ id }) => ({ id, ...recorded(goal.id, id) })),
-    // The log names the script's criterion, not what failed in it.
+    revision: async (goal) => {
+      const revision = revisionOf(goal);
+      return revision === null ? [] : revisionCheckIds(revision).map((id) => ({ id, ...recorded(goal.id, id) }));
+    },
+    // The log names the criterion, not what failed in it.
     setAside: async ({ goal, criteria, checkResults }) => ({
       counted: checkResults.filter(({ id }) => !wasSetAside(goal.id, id)),
-      standing: criteria.flatMap(({ id, check }) =>
-        'script' in check && wasSetAside(goal.id, id) ? [{ criterionId: id, script: check.script, failures: [] }] : [],
-      ),
+      standing: criteria.flatMap(({ id, check }) => {
+        if (!wasSetAside(goal.id, id) || 'capture' in check) return [];
+        return [{ criterionId: id, ...('script' in check ? { script: check.script } : { file: check.file }), failures: [] }];
+      }),
     }),
   };
 }

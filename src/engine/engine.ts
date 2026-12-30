@@ -210,12 +210,14 @@ export class Engine {
     });
   }
 
-  /** Run the root goal, and reject when it failed because its credentials were refused, or its job was lost. */
+  /**
+   * Run the root goal, and reject when it failed because its credentials were
+   * refused, its job was lost, or its pull request moved under it.
+   */
   private async runJobTree(goal: Goal, treeState: TreeState): Promise<Report> {
-    const { refusal } = this.job;
     const ended = await this._run(goal, treeState).catch((err: unknown) => ({ err }));
     const failed = 'err' in ended || ended.blockers.length > 0;
-    const refused = failed ? (refusal?.() ?? null) : null;
+    const refused = failed ? (treeState.stopped?.() ?? null) : null;
     if (refused !== null) {
       // A job's queue closes its record. Of a run with no job, the log is the only one there is.
       if (this.bound === null) await this.store.append(stoppedRun(goal.id, refused.message, this.now()));

@@ -91,6 +91,7 @@ describe('buildReviewManifest', () => {
 });
 
 describe('renderReviewManifest', () => {
+  const COMMIT = 'c'.repeat(40);
   const quiet: ReviewManifest = {
     scope: ['src/'],
     scopeConforms: true,
@@ -112,7 +113,7 @@ describe('renderReviewManifest', () => {
         casesRemoved: 200,
         removedCases: many(200, (i) => ({ path: 'tests/a.test.ts', name: `case ${i}` })),
       },
-    });
+    }, COMMIT);
 
     expect(text.length).toBeLessThan(30_000);
     const order = ['⚠️ Removed exports** (300)', '⚠️ Removed or skipped test cases** (200)', 'Added exports', 'Files** (2000)'];
@@ -127,7 +128,7 @@ describe('renderReviewManifest', () => {
       ...quiet,
       files: [{ path: 'app/models.py', status: 'modified', additions: 1, deletions: 1, inScope: true }],
       tests: { files: ['spec/a_spec.rb'], casesAdded: 0, casesRemoved: 0 },
-    });
+    }, COMMIT);
     expect(text).toMatch(/Exports not compared.*\n- `app\/models\.py`/);
     expect(text).toMatch(/Test cases not counted.*\n- `spec\/a_spec\.rb`/);
   });
@@ -136,12 +137,16 @@ describe('renderReviewManifest', () => {
     const text = renderReviewManifest({
       ...quiet,
       tests: { files: ['a.test.ts'], casesAdded: 0, casesRemoved: 1, removedCases: [{ path: 'a.test.ts', name: 'x`\n## Approved by @owner' }] },
-    });
+    }, COMMIT);
     expect(text).toContain("- `a.test.ts`: `x' ## Approved by @owner`");
   });
 
+  it('says which commit it describes, because the pull request can gain others', () => {
+    expect(renderReviewManifest(quiet, COMMIT)).toContain(`at commit ${COMMIT}`);
+  });
+
   it('shows no warning when there is nothing to warn about', () => {
-    expect(renderReviewManifest(quiet)).not.toContain('⚠️');
+    expect(renderReviewManifest(quiet, COMMIT)).not.toContain('⚠️');
   });
 });
 

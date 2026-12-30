@@ -100,7 +100,10 @@ export interface Report {
 /** One acceptance check this work neither broke nor repaired. */
 export interface StandingFailure {
   criterionId: string;
-  script: string;
+  /** The declared script the check runs. Absent for a check on a file. */
+  script?: string;
+  /** The file the check reads. Absent for a check that runs a script. */
+  file?: string;
   /** What fails in it, as its runner names each failure. */
   failures: string[];
 }

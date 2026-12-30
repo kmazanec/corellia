@@ -85,10 +85,14 @@ async function rootGoalOf(store: EventStore, goalId: string): Promise<Goal | nul
   return received?.type === 'goal-received' && received.goal.parentId === null ? received.goal : null;
 }
 
+/** The root types a commission has to name. Any other root is the `deliver-intent` that naming none gives. */
+const NAMED_ROOTS: readonly NonNullable<CommissionInput['rootType']>[] = ['improve-factory', 'map-repo', 'revise-pr'];
+
 /** The commission that minted `root`. What a root goal carries is what its tree runs on. */
 function commissionFrom(root: Goal): CommissionInput {
   const { type, parentId: _parentId, memories: _memories, maxRounds: _maxRounds, ...input } = root;
-  return { ...input, ...(type === 'improve-factory' ? { rootType: type } : {}) };
+  const rootType = NAMED_ROOTS.find((named) => named === type);
+  return { ...input, ...(rootType === undefined ? {} : { rootType }) };
 }
 
 /** Each answer as the resumed tree reads it, the latest under the commission's own `:answer` id. */

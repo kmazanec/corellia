@@ -29,8 +29,22 @@ function held<A extends unknown[], R>(hold: RunHold, act: (...args: A) => Promis
 /** A broker that runs a tool only while the run may go on. */
 export function heldBroker(broker: ToolBroker, hold: RunHold | undefined): ToolBroker {
   if (hold === undefined) return broker;
-  return { execute: held(hold, (goal, call) => broker.execute(goal, call)) };
+  return { ...toolsOf(broker), execute: held(hold, (goal, call) => broker.execute(goal, call)) };
 }
+
+/** A broker that runs nothing more once the tree itself has found that it cannot finish. */
+export function endingBroker(broker: ToolBroker, ended: () => Error | null): ToolBroker {
+  return {
+    ...toolsOf(broker),
+    async execute(goal, call) {
+      const reason = ended();
+      if (reason !== null) throw reason;
+      return broker.execute(goal, call);
+    },
+  };
+}
+
+const toolsOf = (broker: ToolBroker): Pick<ToolBroker, 'defs'> => (broker.defs === undefined ? {} : { defs: () => broker.defs!() });
 
 /** Checks that run their scripts and captures only while the run may go on. */
 export function heldChecks(checks: CheckContext, hold: RunHold | undefined): CheckContext {

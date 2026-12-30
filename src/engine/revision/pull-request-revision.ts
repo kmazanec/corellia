@@ -1,0 +1,58 @@
+/**
+ * The pull request a tree revises (ADR-066), and the rule on which ones it may be.
+ *
+ * A revision pushes to a branch it did not make. So the branch has to be one that
+ * the log says the factory opened this pull request from, and never one that work
+ * reaches by review. It is asked when the checkout is made ready, and again on every push.
+ */
+
+import { runGit } from '../../library/repo-git.js';
+import type { EventStore } from '../../contract/events.js';
+import type { PullRequestRef, RevisePrSpec } from '../../contract/pull-request.js';
+import { parsePullRequestUrl } from '../../pull-requests/record.js';
+
+/** What a tree is told about the pull request it revises. */
+export interface PullRequestRevision {
+  spec: RevisePrSpec;
+  /** The head of the pull request's branch when the checkout was made ready. The tree starts there. */
+  startSha: string;
+  /**
+   * The commit that shows how things were before this revision. It is `startSha`,
+   * unless an earlier run of the same job pushed work of its own there.
+   */
+  beforeSha: string;
+}
+
+/** Why the factory may not push to this pull request's branch, or null when it may. */
+export async function whyNotOurs(
+  { url, number, branch, base }: PullRequestRef,
+  known: { store: EventStore; repoRoot: string; /** `owner/name`. */ repo: string; defaultBranch?: string | undefined },
+): Promise<string | null> {
+  const place = parsePullRequestUrl(url);
+  if (place?.repo.toLowerCase() !== known.repo.toLowerCase() || place.number !== number) return `${url} is not pull request #${number} of ${known.repo}`;
+  if (!isBranchName(known.repoRoot, branch)) return `${JSON.stringify(branch)} is not a branch name`;
+  if (branch === (known.defaultBranch ?? originHead(known.repoRoot))) return `${branch} is the repo's default branch, which changes only by review`;
+  if (branch === base) return `${branch} is the branch ${url} is to be merged into`;
+  const opened = await known.store.list({ type: 'pr-opened' });
+  if (opened.some((e) => e.type === 'pr-opened' && e.url === url && e.branch === branch)) return null;
+  return `the log does not say that the factory opened ${url} from ${branch}`;
+}
+
+/** The name goes into a refspec, where a `:` or a `*` would mean something. */
+function isBranchName(repoRoot: string, branch: string): boolean {
+  try {
+    runGit(repoRoot, ['check-ref-format', `refs/heads/${branch}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The default branch as the checkout's clone recorded it, or null when it did not. */
+function originHead(repoRoot: string): string | null {
+  try {
+    return runGit(repoRoot, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).trim().replace(/^refs\/remotes\/origin\//, '');
+  } catch {
+    return null;
+  }
+}

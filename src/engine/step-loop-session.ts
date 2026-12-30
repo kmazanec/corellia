@@ -1,6 +1,7 @@
 import type { StepTranscript } from '../contract/brain.js';
 import type { Budget, Goal } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
+import type { RevisePrSpec } from '../contract/pull-request.js';
 import type { ToolDef } from '../contract/tool.js';
 import { newScratchpad, type Scratchpad } from './scratchpad.js';
 import { stepLoopHardToolCallCap } from './step-loop-budget.js';
@@ -48,6 +49,7 @@ export function createStepLoopSession(params: {
   priorTranscript: StepTranscript | undefined;
   priorRejectionReasons: string[] | undefined;
   checkVocabulary?: CheckVocabulary;
+  revision?: RevisePrSpec;
   /** Whether the leaf is asked what it used and learned. */
   asksTestimony?: boolean;
 }): StepLoopSession {
@@ -64,6 +66,7 @@ export function createStepLoopSession(params: {
       grounding,
       asksTestimony: params.asksTestimony === true,
       checkVocabulary: params.checkVocabulary,
+      revision: params.revision,
       remainingToolCalls,
       sandboxRepoRoot: params.sandboxRepoRoot,
       priorTranscript: params.priorTranscript,

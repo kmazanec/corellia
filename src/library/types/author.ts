@@ -1,5 +1,6 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { anchorsGrounded } from '../anchor-grounding.js';
+import { overrulesGrounded } from '../carried-criteria.js';
 import { artifactPresent, criteriaWellFormed } from '../checks.js';
 import { prdShapeCheck, archSectionCheck } from '../pm-checks.js';
 import { PRD_SCHEMA } from '../pm-schemas.js';
@@ -16,7 +17,9 @@ export function authorTypes(): GoalTypeDef[] {
      * floor: it rejects any criterion whose check is a prose rubric line rather
      * than a sandbox-runnable predicate, so the loop always has a script-backed
      * boolean per criterion. `anchorsGrounded` rejects a file anchor that is in
-     * neither the spec nor the worktree (ADR-062).
+     * neither the spec nor the worktree (ADR-062). In a revision of a pull request
+     * the first delivery's criteria are carried, and `overrulesGrounded` lets one be
+     * dropped only for a reviewer's comment (ADR-066).
      *
      * Tier: high (the target the whole loop converges against must be right).
      * Grants: fs.read + retrieval API — it authors a checklist, it does not write.
@@ -32,7 +35,7 @@ export function authorTypes(): GoalTypeDef[] {
       family: 'author',
       leafOnly: true,
       tier: { default: 'high', ladder: ['high'] },
-      deterministic: [criteriaWellFormed(), anchorsGrounded],
+      deterministic: [criteriaWellFormed(), anchorsGrounded, overrulesGrounded],
       judgeType: null,
       grants: ['fs.read', 'retrieval.api'],
       outputSchema: ACCEPTANCE_CRITERIA_SCHEMA,

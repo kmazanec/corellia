@@ -57,7 +57,7 @@ export interface TreeState {
   closedGate?: string;
   /** What may be spent learning about the repo, once anything is (see `comprehensionPurse`). */
   comprehension?: TreeState;
-  /** Why the tree may start nothing more: its credentials were refused, or its job was lost. Null while it may go on. */
+  /** Why the tree may start nothing more: its credentials were refused, its job was lost, or its pull request moved. Null while it may go on. */
   stopped?: () => Error | null;
   /** The tree this is the purse of. What is spent from a purse is spent from its tree too. */
   within?: TreeState;

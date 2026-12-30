@@ -9,6 +9,7 @@ import type { Artifact } from './report.js';
 import type { ScriptResult } from './tool.js';
 import type { DeclaredCaptures, CaptureRunner } from './capture.js';
 import type { ExternalEvidence } from './external-evidence.js';
+import type { RevisePrSpec } from './pull-request.js';
 
 /**
  * The runtime context an executing check needs: where the tree's sandbox lives
@@ -27,6 +28,11 @@ export interface CheckContext {
    * checked out: then there is no earlier result to compare with.
    */
   runScriptAtBase?: (name: string) => Promise<ScriptResult | null>;
+  /**
+   * What a file held on that same commit: null when it was not there, an empty
+   * string for a directory, and undefined when git cannot say.
+   */
+  fileAtBase?: (path: string) => string | null | undefined;
   /**
    * The names of the scripts declared for this tree. A `{ script }` acceptance
    * criterion validates its name against this set at AUTHOR time, exactly as a
@@ -55,6 +61,15 @@ export interface CheckContext {
    * is its parent's paraphrase. Empty when the root goal is not in the log.
    */
   commissionText?: () => Promise<string>;
+  /** Set in a tree that revises a pull request (ADR-066). */
+  revision?: RevisionChecks;
+}
+
+/** What a revision was given to do, and how far it has got. */
+export interface RevisionChecks {
+  spec: RevisePrSpec;
+  /** One result for each item, whether it is answered, and one for whether the pull request has all the work. */
+  results(): Promise<{ id: string; ok: boolean; detail: string }[]>;
 }
 
 /**

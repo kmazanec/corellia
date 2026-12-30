@@ -140,7 +140,8 @@ level (a parent appends one more probe until its eval is satisfied). A composite
 goal could not do the analogue — decide → split → integrate → *look at the
 assembled result* → decide again — because a SPLIT node was single-pass: it
 decided once, integrated once, emitted. A goal-type carrying the `iterative` trait
-(today only `deliver-intent`) now routes its split arm through `runMilestone`,
+(`deliver-intent`, and `revise-pr`, which sees a pull request through review)
+routes its split arm through `runMilestone`,
 which wraps the existing single-pass split body (`runRound`) in a real loop: it
 re-decides round after round against a frozen, deterministic acceptance-criteria
 done-condition, each round's plan informed by what the previous round actually
@@ -569,7 +570,7 @@ spawn and integrate edges, which keeps the recursive operation pure:
 | --- | --- |
 | Factory **code** — prompts, skills, tool scripts, goal-type definitions, eval sets | the **factory repo**, versioned, human-reviewed |
 | **Memory** — all three layers | an **independent store** (neither the factory repo nor any product repo), as a projection of the event log |
-| The **product repo** | receives exactly one thing from the factory: a reviewable pull request |
+| The **product repo** | receives exactly one thing from the factory: a reviewable pull request, with revisions and answers to its reviewers on that same one (ADR-066) |
 
 Knowledge updates therefore need no PR — the store lives outside the product
 repo and the factory writes it directly (through the governed contract above).

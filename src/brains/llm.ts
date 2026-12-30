@@ -37,6 +37,7 @@ import type { Artifact, EmptyDiagnosis } from '../contract/report.js';
 import type { ToolDef, ToolCall } from '../contract/tool.js';
 import { NO_VERDICT, type Verdict, type Finding } from '../contract/verdict.js';
 import { renderPersonaBlock } from '../library/personas.js';
+import { describeRevision, isRevisePrSpec } from '../library/revise-pr-spec.js';
 import { summarizeJudgeSubject } from './judge-subject-summary.js';
 import { lensSection, patternSection } from './split-guidance.js';
 
@@ -738,6 +739,7 @@ function renderSpec(spec: unknown): string {
   if (spec === null || spec === undefined) return '  (none)';
   if (typeof spec === 'string') return indentBlock(spec);
   if (typeof spec !== 'object') return `  ${String(spec)}`;
+  if (isRevisePrSpec(spec)) return indentBlock(describeRevision(spec, renderSpec(spec.commissioned.spec)));
 
   const s = spec as Record<string, unknown>;
   // The proven deliver-intent convention: { description, scope?, constraints? }.

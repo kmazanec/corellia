@@ -1,4 +1,4 @@
-import type { ToolDef } from '../contract/tool.js';
+import type { ToolBroker, ToolDef } from '../contract/tool.js';
 import { GRANT_TOOL_MAP } from '../contract/tool.js';
 
 export const NOTE_TOOL_DEF: ToolDef = {
@@ -34,7 +34,7 @@ export function isToolGranted(grants: string[]): boolean {
  */
 export function deriveToolDefs(
   grants: string[],
-  broker?: { defs?: () => ToolDef[] },
+  broker?: Pick<ToolBroker, 'defs'>,
 ): ToolDef[] {
   const brokerDefMap = broker?.defs !== undefined
     ? new Map(broker.defs().map((def) => [def.name, def] as const))

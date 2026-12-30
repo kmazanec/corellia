@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CHECKS_APPEAR_MS, CHECKS_FOLLOW_MS, decide, MERGEABLE_MS, OTHER_CHECKS_MS, QUIET_MS } from '../../src/pull-requests/decide.js';
 import { checkItemId } from '../../src/pull-requests/outstanding.js';
+import { Overtaken } from '../../src/pull-requests/overtaken.js';
 import { MAX_REVISIONS, MIN_REVISION_USD } from '../../src/pull-requests/revision-limits.js';
 import type { PrDecision } from '../../src/pull-requests/types.js';
 import { answered, check, comment, directed, ended, HOUR, MINUTE, NOW, recordOf, revised, snapshot, stood, terms } from './fixtures.js';
@@ -159,6 +160,15 @@ describe('a revision already made', () => {
     const resumed = { action: 'resume' as const, by: 'ada', at: NOW - 1, githubId: 5 };
     expect(ids(decide(once, { ...asked, directions: [resumed] }, terms(ended(state))))).toEqual(['comment-1']);
     expect(ids(decide(recordOf(revised(1, ['comment-1']), directed('resume', NOW - 1)), asked, terms(ended(state))))).toEqual(['comment-1']);
+  });
+
+  it('that somebody pushed ahead of does not count as a try, so what it was given is given again from their commit', () => {
+    const overtaken = terms(ended('failed', new Overtaken('tree/limiter').message));
+    const failing = recordOf(revised(1, [TEST, 'comment-1']));
+    expect(ids(decide(failing, snapshot({ feedback: [comment(1)], checks: [redTest], headSha: OLD_HEAD }), overtaken))).toEqual(['comment-1', TEST]);
+    expect(ids(decide(failing, snapshot({ checks: [redTest] }), overtaken))).toEqual([TEST]);
+    const often = recordOf(...Array.from({ length: MAX_REVISIONS }, (_, i) => revised(i + 1, ['comment-1'])));
+    expect(decide(often, asked, overtaken).standing).toBe('stuck');
   });
 
   it('is not repeated for the same check or conflict on the same commit, and is on a new one', () => {

@@ -23,7 +23,8 @@ export async function queueRevision(
   now: number,
 ): Promise<{ jobId: string } | { refused: string }> {
   const { orgId, commissionedBy, commissionedById, repoId } = origin;
-  const criteria = await criteriaOfOrigin(client, origin.id);
+  // The last job to change the pull request is the one whose criteria it now meets.
+  const criteria = await criteriaMetBy(client, record.revisions.findLast((r) => r.pushed)?.jobId ?? origin.id);
   const commission = revisionCommission({ record, snapshot, items, origin: origin.input, criteria, leftUsd });
   const job = underRepoTerms(withinCeiling(commission, repo), repo.repo, repo);
   if ('problem' in job) return { refused: job.problem };
@@ -52,8 +53,8 @@ export async function withdrawRevision(client: pg.PoolClient, { id }: PullReques
   if (withdrawn.length > 0) await db.execute(sql`SELECT pg_notify('corellia_jobs', ${id})`);
 }
 
-/** What the first delivery was held to. */
-async function criteriaOfOrigin(client: pg.PoolClient, jobId: string): Promise<ReturnType<typeof criteriaOf>> {
+/** What a job's work was held to, less what a reviewer overruled in it. */
+async function criteriaMetBy(client: pg.PoolClient, jobId: string): Promise<ReturnType<typeof criteriaOf>> {
   const rows = await drizzle(client)
     .select({ payload: corelliaEvents.payload })
     .from(corelliaEvents)

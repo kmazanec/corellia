@@ -12,6 +12,7 @@ import {
   type SandboxConfig,
 } from './assembly.js';
 import { refuseIgnoredScope } from './ignored-scope.js';
+import { endedBeforeTree } from './revision/before-tree.js';
 import { applyRootEmissionGate } from './root-emission-gate.js';
 import { finalizeSandboxedRun } from './sandbox-finalization.js';
 import { treeSandboxFor } from './tree-sandbox.js';
@@ -100,8 +101,8 @@ async function runSandboxedRoot(
   treeState: TreeState,
   sandbox: SandboxConfig,
 ): Promise<Report> {
-  const refusal = await refuseIgnoredScope({ ...params, repoRoot: sandbox.repoRoot });
-  if (refusal !== null) return refusal;
+  const early = (await endedBeforeTree({ ...params, sandbox })) ?? (await refuseIgnoredScope({ ...params, repoRoot: sandbox.repoRoot }));
+  if (early !== null) return early;
 
   const assembly = await openSandboxAssembly(
     sandbox,
@@ -113,6 +114,9 @@ async function runSandboxedRoot(
     params.engineTools?.(treeState),
   );
   params.setActiveAssembly(assembly);
+  treeState.stopped = () => params.stopped?.() ?? assembly.stopped?.() ?? null;
+  // The base branch is not merged into a revision's worktree, so its `conflict` item can
+  // only be declined (`answer_review`). This, before the first round, is where a merge goes.
   let report: Report | undefined;
   try {
     report = await params.runTree(treeState);

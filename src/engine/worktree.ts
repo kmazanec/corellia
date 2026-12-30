@@ -58,7 +58,8 @@ export interface TreeWorktree {
   /** The goal id of the tree-root goal (for event emission). */
   goalId: string;
   /**
-   * The commit the worktree branch forked from (repo HEAD at `worktree add`).
+   * The commit the worktree branch forked from: repo HEAD at `worktree add`, or the
+   * head of the pull request the tree revises.
    * The hollow-emit gate counts changes since THIS, not since the moving HEAD —
    * milestone rounds commit their work (advancing HEAD), so `git diff HEAD` would
    * show nothing even though the tree delivered real changes vs. its base.
@@ -181,11 +182,13 @@ export async function openTreeWorktree(
   store: EventStore,
   deadlineMs?: number,
   queueAttempt?: number,
+  /** The commit to start at, when it is not the one the checkout has. */
+  startSha?: string,
 ): Promise<{ treeId: string; branch: string; root: string; baseSha: string }> {
-  // The commit the new branch will fork from = the repo's current HEAD. Captured
-  // so the hollow-emit gate can diff against it rather than the moving HEAD (which
-  // milestone round commits advance).
-  const baseSha = headSha(repoRoot);
+  // The commit the new branch will fork from, by default the repo's current HEAD.
+  // Captured so the hollow-emit gate can diff against it rather than the moving HEAD
+  // (which milestone round commits advance).
+  const baseSha = startSha ?? headSha(repoRoot);
 
   const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId), queueAttempt);
   const branch = `tree/${treeId}`;
@@ -196,7 +199,7 @@ export async function openTreeWorktree(
 
   // Create the worktree on a new branch.
   const hold = deadlineMs === undefined ? [] : holdArgs(deadlineMs);
-  runGit(repoRoot, ['worktree', 'add', ...hold, '-b', branch, root]);
+  runGit(repoRoot, ['worktree', 'add', ...hold, '-b', branch, root, baseSha]);
 
   linkInstalledDependencies(repoRoot, root);
 
