@@ -9,9 +9,14 @@ export function scopesOverlap(a: readonly string[], b: readonly string[]): boole
   if (a.length === 0 || b.length === 0) return true;
   for (const pa of a) {
     for (const pb of b) {
-      if (pa === pb) return true;
-      if (pa.startsWith(pb + '/') || pb.startsWith(pa + '/')) return true;
+      if (covers(pa, pb) || covers(pb, pa)) return true;
     }
   }
   return false;
+}
+
+/** Whether `inner` is `outer` or sits below it. A trailing slash on either makes no difference. */
+function covers(outer: string, inner: string): boolean {
+  const base = outer.replace(/\/+$/, '');
+  return `${inner.replace(/\/+$/, '')}/`.startsWith(`${base}/`);
 }

@@ -2,7 +2,8 @@
  * Front-door HTTP server: the three-route webhook surface for the daemon.
  *
  * Routes (ADR-026):
- *   POST /intents           — commission a new intent
+ *   POST /intents           — commission a new intent: a CommissionInput, or
+ *                             `{ issue: "<slug>" }` for one in docs/issues/
  *   POST /intents/:id/answer — answer a parked intent
  *   GET  /status            — project FrontDoorStatus
  *
@@ -18,6 +19,7 @@ import type { Listener } from '../listener/listener.js';
 import type { CommissionInput, FrontDoorStatus } from '../contract/brief.js';
 import type { Budget } from '../contract/goal.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
+import { commissionIssueForm, isIssueForm } from './issue-intake.js';
 
 // ── JSON body reader ────────────────────────────────────────────────────────
 
@@ -191,6 +193,8 @@ export interface FrontDoorServerOptions {
   listener: Listener;
   /** Bearer token from FRONT_DOOR_TOKEN env. Required. */
   token: string;
+  /** The repo whose docs/issues/ the issue form reads. Without it, that form is refused. */
+  repoRoot?: string;
   /** TCP port. Pass 0 for an ephemeral port (useful in tests). */
   port?: number;
   /** Hostname to bind (default: '0.0.0.0'). */
@@ -200,11 +204,13 @@ export interface FrontDoorServerOptions {
 export class FrontDoorServer {
   readonly #listener: Listener;
   readonly #token: string;
+  readonly #repoRoot: string | undefined;
   readonly #server: Server;
 
   constructor(opts: FrontDoorServerOptions) {
     this.#listener = opts.listener;
     this.#token = opts.token;
+    this.#repoRoot = opts.repoRoot;
     this.#server = createServer((req, res) => void this.#handle(req, res));
   }
 
@@ -259,6 +265,13 @@ export class FrontDoorServer {
         return;
       }
 
+      if (isIssueForm(body)) {
+        const commissioned = await commissionIssueForm(body, this.#repoRoot);
+        if (commissioned.ok) this.#accept(commissioned.input, res);
+        else sendError(res, 422, commissioned.message);
+        return;
+      }
+
       // Shape guard — we need at least id + title + spec + scope + budget,
       // with scope as a string[] and budget as a valid finite-numeric Budget.
       if (
@@ -281,20 +294,7 @@ export class FrontDoorServer {
         return;
       }
 
-      const input = body as CommissionInput;
-
-      // Commission is fire-and-forget from the HTTP response perspective:
-      // we return the intent id immediately and let the tree run in the background.
-      this.#listener.commission(input).then(
-        (_report) => {
-          // Tree completed — nothing to do here; clients poll /status.
-        },
-        (_err) => {
-          // Tree errored — surfaced via events; nothing to do in the HTTP layer.
-        },
-      );
-
-      sendJson(res, 202, { id: input.id });
+      this.#accept(body as CommissionInput, res);
       return;
     }
 
@@ -343,5 +343,17 @@ export class FrontDoorServer {
 
     // No route matched
     sendError(res, 404, 'Not found');
+  }
+
+  /**
+   * Commission `input` and answer with its id at once; the tree runs in the
+   * background and its outcome, or its error, is read from /status and the log.
+   */
+  #accept(input: CommissionInput, res: ServerResponse): void {
+    this.#listener.commission(input).then(
+      () => {},
+      () => {},
+    );
+    sendJson(res, 202, { id: input.id });
   }
 }

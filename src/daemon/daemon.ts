@@ -197,12 +197,13 @@ async function start(): Promise<void> {
   const patternHandle = await buildPatternStore(store);
   closePatternStore = patternHandle.close;
 
+  const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
   listener = new Listener({
     engine: selectEngine({ store, patterns: patternHandle.patterns }),
     store,
-    repoRoot: process.env['CORELLIA_REPO_ROOT'] ?? process.cwd(),
+    repoRoot,
   });
-  server = new FrontDoorServer({ listener, token });
+  server = new FrontDoorServer({ listener, token, repoRoot });
 
   await server.listen(port, host);
   startTick();
