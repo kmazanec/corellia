@@ -21,6 +21,14 @@ export async function applyRootEmissionGate(params: {
     params.worktree.baseSha,
     params.goal.scope,
   );
+  if (diff.unreadable !== undefined) {
+    return blockRootEmission({
+      goal: params.goal,
+      store: params.store,
+      now: params.now,
+      reason: `Tree emission refused: ${diff.unreadable}, so its scope could not be checked and nothing may ship.`,
+    });
+  }
   const rootKind = params.registry.has(params.goal.type)
     ? params.registry.get(params.goal.type).kind
     : undefined;

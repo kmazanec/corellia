@@ -12,7 +12,8 @@ import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
 import { isInScope } from './checks.js';
 import { isSource, isTestCode } from './file-kinds.js';
-import { PLAIN_DIFF, readGit, snapshotWorkingTree } from './git-snapshot.js';
+import { PLAIN_DIFF, snapshotWorkingTree } from './git-snapshot.js';
+import { runGit } from './repo-git.js';
 import { findSecretValues, type SecretScanOptions } from './secret-values.js';
 
 /** Where a secret value was added, and what kind. Never the value. */
@@ -56,9 +57,9 @@ export function scanDiffForSecretValues(diff: string): SecretOffense[] {
  */
 export function scanTreeForSecretValues(root: string, baseSha: string): SecretOffense[] {
   const offenses = scanDiffForSecretValues(uncommittedDiff(root));
-  const commits = readGit(root, ['rev-list', '--reverse', '--no-merges', `${baseSha}..HEAD`]);
+  const commits = runGit(root, ['rev-list', '--reverse', '--no-merges', `${baseSha}..HEAD`]);
   for (const commit of commits.split('\n').filter(Boolean)) {
-    const patch = readGit(root, ['show', '--format=', '--unified=0', '--text', ...PLAIN_DIFF, commit]);
+    const patch = runGit(root, ['show', '--format=', '--unified=0', '--text', ...PLAIN_DIFF, commit]);
     offenses.push(...scanDiffForSecretValues(patch).map((offense) => ({ ...offense, commit })));
   }
   return offenses;
@@ -108,7 +109,7 @@ function artifactOffenses(artifact: Artifact | null): SecretOffense[] {
 
 /** `--text` is set because a `.gitattributes` entry could otherwise hide a file as binary. */
 function uncommittedDiff(root: string): string {
-  return readGit(root, ['diff', '--unified=0', '--text', ...PLAIN_DIFF, 'HEAD', snapshotWorkingTree(root)]);
+  return runGit(root, ['diff', '--unified=0', '--text', ...PLAIN_DIFF, 'HEAD', snapshotWorkingTree(root)]);
 }
 
 // ---------------------------------------------------------------------------

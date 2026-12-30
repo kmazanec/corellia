@@ -44,6 +44,16 @@ describe('decidePartialDeliveryFor', () => {
     expect(decision.reason).toContain('1 module(s) blocked');
   });
 
+  it('does NOT ship work that git could not list', () => {
+    const blocker = 'module B: step-loop:failed';
+    const r = report({
+      blockers: [blocker],
+      partialDelivery: { blockedModules: [{ goalId: 'root/b', title: 'module B', blocker }], childBlockers: [blocker] },
+    });
+    const decision = decidePartialDeliveryFor(r, { changedCount: 0, ok: false, unreadable: 'git could not list it' });
+    expect(decision).toEqual({ shipGreen: false, reason: 'the delivered work could not be checked: git could not list it' });
+  });
+
   it('does NOT ship when there is a root-level acceptance/integration blocker', () => {
     // The green subtree itself failed the root's own judge — honesty over completion.
     const r = report({

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, get as httpGet, type Server } from 'node:http';
@@ -113,6 +113,28 @@ describe('createCaptureRunner', () => {
     expect(r.ok).toBe(false);
     expect(r.detail).toMatch(/worktree-relative/);
     expect(existsSync(join(root, '..', 'escape.txt'))).toBe(false);
+  });
+
+  it('writes no response where a link leads out of the worktree, even one the start script makes', async () => {
+    const outside = tmpRoot();
+    const root = tmpRoot();
+    const server = createServer((_req, res) => res.end('body'));
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const captures: DeclaredCaptures = {
+      health: {
+        kind: 'drive-endpoint', startScript: 'start', port: (server.address() as { port: number }).port,
+        method: 'GET', path: '/', outputPath: 'out/resp.txt', timeoutMs: 3000,
+      },
+    };
+    const start = stubRunner(async () => {
+      symlinkSync(outside, join(root, 'out'));
+      return { ok: true };
+    });
+    const r = await createCaptureRunner(root, captures, start)('health');
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain('leads out of the worktree');
+    expect(existsSync(join(outside, 'resp.txt'))).toBe(false);
   });
 });
 

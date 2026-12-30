@@ -6,17 +6,21 @@
  * are committed, so the record travels with the work.
  *
  * A repo opts into iteration records by having a `docs/iterations/` directory.
- * Any other repo gets none, though an issue the work came from still moves.
+ * Any other repo gets none, though an issue the work came from still moves. A
+ * repo that keeps one of these documents outside itself, through a link, gets
+ * nothing written at all.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { locateForWrite } from '../library/worktree-path.js';
 import { appendLogEntry } from './docs-log.js';
 import { deliveryStatus, oneLine, renderIterationRecord, type AdrRef, type DeliveryRecord } from './iteration-record.js';
 import { recordFix, removeIssue } from './issue-updates.js';
 
 export function recordDelivery(worktreeRoot: string, record: DeliveryRecord): void {
+  if (!documentsOf(record).every((path) => locateForWrite(worktreeRoot, path).ok)) return;
   const { date, hour } = localDateHour(record.at);
   const dirName = writeIterationRecord(worktreeRoot, `${date}-${hour}`, record);
   const issueNote = settleSourceIssue(worktreeRoot, dirName, date, record);
@@ -24,6 +28,12 @@ export function recordDelivery(worktreeRoot: string, record: DeliveryRecord): vo
 
   catalogAdrs(worktreeRoot, record.adrs);
   appendLogEntry(worktreeRoot, date, logLine(dirName, record, issueNote));
+}
+
+/** Every document a delivery may write. */
+function documentsOf({ sourceIssue }: DeliveryRecord): string[] {
+  const catalogs = ['iterations', 'issues', 'adrs'].map((dir) => `docs/${dir}/index.md`);
+  return ['docs/log.md', ...catalogs, ...(sourceIssue === null ? [] : [`docs/issues/${sourceIssue}.md`])];
 }
 
 /**

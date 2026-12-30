@@ -7,7 +7,6 @@
  * refusal or a failed download leaves no file behind.
  */
 
-import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, normalize } from 'node:path';
 import type { EventStore } from '../../contract/events.js';
@@ -16,6 +15,7 @@ import type { DeclaredAsset } from '../../contract/external-needs.js';
 import type { Goal } from '../../contract/goal.js';
 import type { ToolImpl } from '../../contract/tool.js';
 import { declaredAssets } from '../../library/external-needs.js';
+import { runGit } from '../../library/repo-git.js';
 import { urlCredential } from '../../library/url-credentials.js';
 import { guardedFetch, type FetchedBody, type WebFetchDeps } from '../guarded-fetch.js';
 import { resolveScopedMutation } from '../tools.js';
@@ -87,7 +87,7 @@ async function acquire(
   const path = normalize(rawPath);
   const target = resolveScopedMutation(deps.root, path, goal.scope, 'fetch_resource');
   if (!target.ok) return refuse(target.output.replace(/^fetch_resource: /, ''));
-  if (isGitIgnored(deps.root, path)) {
+  if (isGitIgnored(deps.root, target.repoPath)) {
     return refuse(`git ignores "${path}", so the file would never reach the pull request; choose another path`);
   }
 
@@ -107,9 +107,12 @@ async function acquire(
   const problem = contentProblem(fetched.value, path, pinnedDigest(deps, goal, path));
   if (problem !== null) return refuse(problem);
 
+  // Asked again: the worktree may have changed while the download ran.
+  const landing = resolveScopedMutation(deps.root, path, goal.scope, 'fetch_resource');
+  if (!landing.ok) return refuse(landing.output.replace(/^fetch_resource: /, ''));
   try {
-    await mkdir(dirname(target.fullPath), { recursive: true });
-    await writeFile(target.fullPath, fetched.value.bytes);
+    await mkdir(dirname(landing.fullPath), { recursive: true });
+    await writeFile(landing.fullPath, fetched.value.bytes);
   } catch (err) {
     return refuse(`could not write "${path}" (${err instanceof Error ? err.message : String(err)})`);
   }
@@ -150,7 +153,7 @@ function isHtml(contentType: string | null): boolean {
 
 function isGitIgnored(root: string, path: string): boolean {
   try {
-    execFileSync('git', ['-C', root, 'check-ignore', '--quiet', '--', path], { stdio: 'ignore' });
+    runGit(root, ['check-ignore', '--quiet', '--', path]);
     return true;
   } catch {
     return false;

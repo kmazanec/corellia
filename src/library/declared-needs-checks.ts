@@ -10,7 +10,6 @@
  * judge's to catch.
  */
 
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -21,6 +20,7 @@ import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
 import { carriesValue } from './cited-values.js';
 import { declaredAssets, declaredFacts } from './external-needs.js';
+import { gitPaths } from './repo-git.js';
 
 /** Files larger than this are data, not a place a constant is written by hand. */
 const MAX_SEARCHED_BYTES = 1024 * 1024;
@@ -156,10 +156,7 @@ async function productCarries(
 
 function filesInScope(root: string, scope: string[]): string[] {
   try {
-    const args = ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...scope];
-    return execFileSync('git', args, { stdio: 'pipe', encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 })
-      .split('\0')
-      .filter(Boolean);
+    return gitPaths(root, 'ls-files', '--cached', '--others', '--exclude-standard', '--', ...scope);
   } catch {
     return [];
   }

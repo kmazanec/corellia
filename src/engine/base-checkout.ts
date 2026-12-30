@@ -5,10 +5,10 @@
  * removed as soon as it has run.
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ScriptResult } from '../contract/tool.js';
+import { runGit } from '../library/repo-git.js';
 import { createScriptRunner, type DeclaredScripts, type ScriptRunner } from '../library/script-runner.js';
 import { scrubEnv } from './scrub-env.js';
 import { holdArgs, releaseTree } from './tree-hold.js';
@@ -52,11 +52,7 @@ async function runAtBase(
   if (entryPoint === undefined) return null;
   const root = `${worktree.root}${SUFFIX}`;
   try {
-    execFileSync(
-      'git',
-      ['-C', worktree.repoRoot, 'worktree', 'add', ...holdArgs(now() + timeLimitMs), '--detach', root, worktree.baseSha],
-      { stdio: 'pipe' },
-    );
+    runGit(worktree.repoRoot, ['worktree', 'add', ...holdArgs(now() + timeLimitMs), '--detach', root, worktree.baseSha]);
   } catch {
     return null;
   }
@@ -97,7 +93,7 @@ function withTreePaths(result: ScriptResult, treeId: string): ScriptResult {
 function remove(repoRoot: string, root: string): void {
   releaseTree(repoRoot, root);
   try {
-    execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', '--force', root], { stdio: 'pipe' });
+    runGit(repoRoot, ['worktree', 'remove', '--force', root]);
   } catch {
     // The reaper removes it at the start of a later run.
   }

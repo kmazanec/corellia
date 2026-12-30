@@ -19,10 +19,10 @@ afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()!();
 });
 
-function makeTempRepo(): { root: string; baseSha: string } {
+function makeTempRepo(): { root: string; baseSha: string; branch: string } {
   const root = mkdtempSync(join(tmpdir(), 'corellia-root-gate-'));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  execFileSync('git', ['init'], { cwd: root, stdio: 'pipe' });
+  execFileSync('git', ['init', '-b', 'work'], { cwd: root, stdio: 'pipe' });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root, stdio: 'pipe' });
   execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: root, stdio: 'pipe' });
   writeFileSync(join(root, 'README.md'), '# test\n');
@@ -33,7 +33,7 @@ function makeTempRepo(): { root: string; baseSha: string } {
     stdio: 'pipe',
     encoding: 'utf-8',
   }).trim();
-  return { root, baseSha };
+  return { root, baseSha, branch: 'work' };
 }
 
 function report(overrides: Partial<Report> = {}): Report {
@@ -89,6 +89,22 @@ describe('root emission gate', () => {
       }),
     ).resolves.toBe(emitted);
     expect(await store.list({ type: 'blocked' })).toEqual([]);
+  });
+
+  it('blocks, and says git failed, when git cannot list what the tree changed', async () => {
+    const worktree = { ...makeTempRepo(), baseSha: 'f'.repeat(40) };
+    writeFileSync(join(worktree.root, 'index.ts'), 'export {};\n');
+
+    const gated = await applyRootEmissionGate({
+      goal: makeGoal({ id: 'g-root', type: 'implement', scope: ['src/'] }),
+      report: report(),
+      worktree,
+      registry: buildRegistry([leafTypeDef({ name: 'implement', kind: 'make' })]),
+      store: new MemoryEventStore(),
+      now: () => 123,
+    });
+
+    expect(gated.blockers).toEqual([expect.stringMatching(/git could not list what the tree changed \(fatal: .*nothing may ship/)]);
   });
 
   it('blocks root emission when the worktree diff exceeds declared scope', async () => {

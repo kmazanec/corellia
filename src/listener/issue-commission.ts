@@ -9,12 +9,12 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 
 import type { CommissionInput } from '../contract/brief.js';
 import type { Budget, Intent } from '../contract/goal.js';
 import { isIssueSlug, issueProvenance } from '../library/issue-provenance.js';
+import { readWorktreeFile } from '../library/worktree-files.js';
 import { readIssueSeed, type IssueSeed } from './issue-seed.js';
 
 export interface IssueCommissionRequest {
@@ -45,12 +45,8 @@ export async function commissionFromIssue(
   }
 
   const path = `docs/issues/${request.slug}.md`;
-  let content: string;
-  try {
-    content = await readFile(join(repoRoot, path), 'utf-8');
-  } catch {
-    return refuse(`there is no issue at ${path}`);
-  }
+  const content = readWorktreeFile(repoRoot, path);
+  if (content === null) return refuse(`there is no issue at ${path}`);
 
   const reading = readIssueSeed(request.slug, content);
   const scope = normalizeScope(request.scope ?? reading.scope);

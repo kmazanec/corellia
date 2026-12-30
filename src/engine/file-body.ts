@@ -8,7 +8,8 @@
 
 import { createHash } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { locateForWrite } from '../library/worktree-path.js';
 
 /** Past this a text file is data, and only its opening is quoted. */
 const MAX_TEXT_BYTES = 512 * 1024;
@@ -19,9 +20,16 @@ export function binaryNotice(bytes: Buffer): string | null {
   return !isUtf8(bytes) || bytes.includes(0) ? `[binary file: ${describe(bytes)}]` : null;
 }
 
-/** Read one file as the text that represents it. Throws when it cannot be read. */
-export function readFileBody(fullPath: string): string {
-  const bytes = readFileSync(fullPath);
+/**
+ * Read one worktree file as the text that represents it. A link is named by its
+ * target, which is what git commits for it; following it could copy a file from
+ * outside the repo into the log. Throws when there is nothing to read.
+ */
+export function readFileBody(root: string, path: string): string {
+  const located = locateForWrite(root, path, 'itself');
+  if (!located.ok) throw new Error(located.reason);
+  if (lstatSync(located.full).isSymbolicLink()) return `[link to ${readlinkSync(located.full)}]`;
+  const bytes = readFileSync(located.full);
   const binary = binaryNotice(bytes);
   if (binary !== null) return binary;
   const text = bytes.toString('utf-8');

@@ -5,15 +5,12 @@
  * state exists to go stale.
  */
 
-import { execFile } from 'node:child_process';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { promisify } from 'node:util';
+import { gitPaths } from '../repo-git.js';
 import { scanOptionsFor } from '../secret-diff.js';
 import { chunkFile, type Chunk } from './chunks.js';
 import { credentialSpans, isWithheldPath } from './withheld.js';
-
-const run = promisify(execFile);
 
 /** Which worktree a search reads, and how far into it. */
 export interface CorpusView {
@@ -37,12 +34,11 @@ export interface Corpus {
 const MAX_FILE_BYTES = 512 * 1024;
 const GENERATED =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|go\.sum)$|\.(?:lock|map|svg|snap)$|\.min\.(?:js|css)$/i;
-const GIT_OUTPUT_LIMIT = 64 * 1024 * 1024;
 const FILES_READ_AT_ONCE = 64;
 
 /** Every searchable region under `path` (default: the whole worktree). */
 export async function readCorpus(view: CorpusView, path?: string): Promise<Corpus> {
-  const listed = await listFiles(view);
+  const listed = listFiles(view);
   const wanted = path === undefined ? listed : listed.filter((file) => isUnder(file, path));
   const files = wanted.filter((file) => !isWithheldPath(file));
   const corpus: Corpus = { chunks: [], withheld: wanted.length - files.length };
@@ -83,21 +79,10 @@ function isUnder(file: string, path: string): boolean {
   return file === path || file.startsWith(`${path}/`);
 }
 
-async function listFiles(view: CorpusView): Promise<string[]> {
-  const [listed, ignoredYetTracked] = await Promise.all([
-    gitFiles(view.root, ['--cached', ...(view.includeUntracked ? ['--others', '--exclude-standard'] : [])]),
-    gitFiles(view.root, ['--cached', '--ignored', '--exclude-standard']),
-  ]);
-  const ignored = new Set(ignoredYetTracked);
+function listFiles(view: CorpusView): string[] {
+  const listed = gitPaths(view.root, 'ls-files', '--cached', ...(view.includeUntracked ? ['--others', '--exclude-standard'] : []));
+  const ignored = new Set(gitPaths(view.root, 'ls-files', '--cached', '--ignored', '--exclude-standard'));
   return [...new Set(listed)].filter((file) => !ignored.has(file) && !GENERATED.test(file)).sort();
-}
-
-async function gitFiles(root: string, flags: string[]): Promise<string[]> {
-  const { stdout } = await run('git', ['ls-files', '-z', ...flags], {
-    cwd: root,
-    maxBuffer: GIT_OUTPUT_LIMIT,
-  });
-  return stdout.split('\0').filter((file) => file.length > 0);
 }
 
 /**

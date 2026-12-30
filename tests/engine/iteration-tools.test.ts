@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -151,6 +151,16 @@ describe('recordDelivery', () => {
     const root = worktree({ 'README.md': '# Product\n' });
     recordDelivery(root, delivery());
     expect(readdirSync(root)).toEqual(['README.md']);
+  });
+
+  it('writes nothing when a document it keeps is a link out of the repo', () => {
+    const elsewhere = worktree({ 'log.md': '# Notes\n' });
+    const root = worktree();
+    rmSync(join(root, 'docs/log.md'));
+    symlinkSync(join(elsewhere, 'log.md'), join(root, 'docs/log.md'));
+    recordDelivery(root, delivery());
+    expect(read(elsewhere, 'log.md')).toBe('# Notes\n');
+    expect(existsSync(join(root, 'docs/issues/greet.md'))).toBe(true);
   });
 
   it('still moves the source issue of a repo that keeps only a backlog', () => {

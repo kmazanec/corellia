@@ -23,9 +23,9 @@
  * case is skipped and reported, never pruned.
  */
 
-import { execFileSync } from 'node:child_process';
 import { join, normalize } from 'node:path';
 import type { EventStore } from '../contract/events.js';
+import { runGit } from '../library/repo-git.js';
 import { isBaseCheckout } from './base-checkout.js';
 import { isHeld, releaseTree } from './tree-hold.js';
 
@@ -140,10 +140,7 @@ function decideReap(
 function listTreeWorktrees(repoRoot: string): TreeWorktreeEntry[] {
   let raw: string;
   try {
-    raw = execFileSync('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain'], {
-      stdio: 'pipe',
-      encoding: 'utf-8',
-    });
+    raw = runGit(repoRoot, ['worktree', 'list', '--porcelain']);
   } catch {
     return [];
   }
@@ -178,9 +175,7 @@ function listTreeWorktrees(repoRoot: string): TreeWorktreeEntry[] {
 /** True when the branch is fully merged into the current branch (HEAD). */
 function isBranchMerged(repoRoot: string, branch: string): boolean {
   try {
-    execFileSync('git', ['-C', repoRoot, 'merge-base', '--is-ancestor', branch, 'HEAD'], {
-      stdio: 'pipe',
-    });
+    runGit(repoRoot, ['merge-base', '--is-ancestor', branch, 'HEAD']);
     return true;
   } catch {
     return false;
@@ -190,11 +185,7 @@ function isBranchMerged(repoRoot: string, branch: string): boolean {
 /** True when the worktree has no staged/unstaged/untracked changes. */
 function isWorktreeClean(worktreePath: string): boolean {
   try {
-    const status = execFileSync('git', ['-C', worktreePath, 'status', '--porcelain'], {
-      stdio: 'pipe',
-      encoding: 'utf-8',
-    }).trim();
-    return status.length === 0;
+    return runGit(worktreePath, ['status', '--porcelain']).trim().length === 0;
   } catch {
     // Cannot determine cleanliness → treat as dirty (conservative: never reap).
     return false;
@@ -210,20 +201,18 @@ function isWorktreeClean(worktreePath: string): boolean {
 function pruneWorktree(repoRoot: string, entry: TreeWorktreeEntry): boolean {
   releaseTree(repoRoot, entry.path); // an expired hold still blocks removal
   try {
-    execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', '--force', entry.path], {
-      stdio: 'pipe',
-    });
+    runGit(repoRoot, ['worktree', 'remove', '--force', entry.path]);
   } catch {
     return false;
   }
   try {
-    execFileSync('git', ['-C', repoRoot, 'worktree', 'prune'], { stdio: 'pipe' });
+    runGit(repoRoot, ['worktree', 'prune']);
   } catch {
     /* best-effort */
   }
   if (entry.branch !== undefined) {
     try {
-      execFileSync('git', ['-C', repoRoot, 'branch', '-D', entry.branch], { stdio: 'pipe' });
+      runGit(repoRoot, ['branch', '-D', entry.branch]);
     } catch {
       /* branch already gone, or unmerged under default git -d — -D forces it */
     }

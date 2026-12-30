@@ -8,13 +8,15 @@
  * preservation recorded as an event. (ADR-016)
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, symlinkSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join, normalize, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { EventStore } from '../contract/events.js';
 import type { Artifact } from '../contract/report.js';
 import { readFileBody } from './file-body.js';
+import { pathsChangedSince, uncommittedPaths } from '../library/changed-paths.js';
+import { gitPaths, runGit } from '../library/repo-git.js';
+import { DEPENDENCY_DIRS } from '../library/worktree-path.js';
 import { isInScope } from './tools.js';
 import { nextAttemptName } from './tree-attempts.js';
 import { holdArgs, releaseTree } from './tree-hold.js';
@@ -85,18 +87,12 @@ const WORKTREES_PATTERN = '.corellia/worktrees/';
 // matches directories ONLY, so `.venv/` does NOT ignore a `.venv` symlink — and
 // AC-4 run #8 committed exactly that `.venv` symlink into a cats PR. The bare
 // name matches both a directory and a symlink of that name.
-const DEP_DIRS = ['node_modules', '.venv'];
-const EXCLUDE_PATTERNS = [WORKTREES_PATTERN, ...DEP_DIRS];
+const EXCLUDE_PATTERNS = [WORKTREES_PATTERN, ...DEPENDENCY_DIRS];
 
 /** Repo-relative directories holding a tracked package manifest; the root ('.') is always included. */
 function manifestDirs(repoRoot: string): string[] {
-  const listed = execFileSync(
-    'git',
-    ['-C', repoRoot, 'ls-files', '-z', '--', 'package.json', '*/package.json', 'pyproject.toml', '*/pyproject.toml'],
-    { stdio: 'pipe', encoding: 'utf-8' },
-  );
-  const dirs = listed.split('\0').filter((path) => path.length > 0).map((path) => dirname(path));
-  return [...new Set(['.', ...dirs])];
+  const manifests = gitPaths(repoRoot, 'ls-files', '--', 'package.json', '*/package.json', 'pyproject.toml', '*/pyproject.toml');
+  return [...new Set(['.', ...manifests.map((path) => dirname(path))])];
 }
 
 /**
@@ -158,11 +154,9 @@ function ensureGitignored(repoRoot: string): void {
 
 function headSha(repoRoot: string): string {
   try {
-    return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', 'HEAD'], {
-      stdio: 'pipe', encoding: 'utf-8',
-    }).trim();
+    return runGit(repoRoot, ['rev-parse', '--verify', 'HEAD']).trim();
   } catch (err) {
-    const reason = (err as { stderr?: string }).stderr?.trim() || String(err);
+    const reason = gitReason(err);
     throw new Error(
       `Cannot open a tree in "${repoRoot}": it has no commit to branch from (${reason}). ` +
         'To start a project in an empty directory, commission it with "greenfield": true.',
@@ -200,11 +194,8 @@ export async function openTreeWorktree(
   ensureGitignored(repoRoot);
 
   // Create the worktree on a new branch.
-  // execFileSync with args-array (no shell string).
   const hold = deadlineMs === undefined ? [] : holdArgs(deadlineMs);
-  execFileSync('git', ['-C', repoRoot, 'worktree', 'add', ...hold, '-b', branch, root], {
-    stdio: 'pipe',
-  });
+  runGit(repoRoot, ['worktree', 'add', ...hold, '-b', branch, root]);
 
   linkInstalledDependencies(repoRoot, root);
 
@@ -238,7 +229,7 @@ export function linkInstalledDependencies(repoRoot: string, root: string): void 
   // whose version conflicts is nested there), so every manifest's directory is
   // linked, not only the root.
   for (const packageDir of manifestDirs(repoRoot)) {
-    for (const depDir of DEP_DIRS) {
+    for (const depDir of DEPENDENCY_DIRS) {
       const installed = join(repoRoot, packageDir, depDir);
       const linked = join(root, packageDir, depDir);
       if (existsSync(installed) && existsSync(dirname(linked)) && !existsSync(linked)) {
@@ -246,6 +237,22 @@ export function linkInstalledDependencies(repoRoot: string, root: string): void 
       }
     }
   }
+}
+
+/**
+ * Why a worktree does not hold its own branch, or null when it does. The gates
+ * read what is checked out and delivery sends the branch, so the two must be one.
+ */
+export function offOwnBranch(worktreeRoot: string, branch: string): string | null {
+  let head = '';
+  try {
+    head = runGit(worktreeRoot, ['symbolic-ref', '--quiet', 'HEAD']).trim();
+  } catch {
+    // A commit is checked out, not a branch.
+  }
+  if (head === `refs/heads/${branch}`) return null;
+  const found = head === '' ? 'the worktree has a bare commit' : `the worktree has "${head.replace(/^refs\/heads\//, '')}"`;
+  return `${found} checked out instead of its own branch "${branch}". Put the work on that branch and check it out.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -295,32 +302,6 @@ export function outOfScopeChanges(worktreeRoot: string, scope: string[]): string
 }
 
 /**
- * Every uncommitted path in the worktree: tracked changes (staged + unstaged,
- * via `diff HEAD`, a strict superset of `diff --cached HEAD`) plus untracked
- * files. The dependency links the lifecycle itself creates are infrastructure,
- * not work — a symlink named node_modules or .venv evades a
- * `node_modules/`/`.venv/` gitignore rule (a link is not a directory), so they
- * are dropped explicitly. (AC-4 cats run #4: the .venv symlink surfaced as an
- * out-of-scope change and downgraded a green deliver to a spurious
- * scope-insufficiency block.)
- */
-function uncommittedPaths(worktreeRoot: string): string[] {
-  const lines = (args: string[]): string[] =>
-    execFileSync('git', ['-C', worktreeRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-      .trim()
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-  const isDepLink = (p: string): boolean =>
-    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
-  const all = new Set<string>();
-  for (const p of [...lines(['diff', '--name-only', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard'])]) {
-    if (!isDepLink(p)) all.add(p);
-  }
-  return [...all];
-}
-
-/**
  * Split changed paths into those within `scope` and those outside it. An
  * absolute path or a traversal is always outside; an empty scope admits
  * everything (consistent with isInScope).
@@ -340,14 +321,9 @@ function partitionByScope(paths: string[], scope: string[]): { inScope: string[]
 }
 
 /**
- * Count files changed within `scope` since the worktree's BASE commit — both
- * committed (`base..HEAD`, which captures milestone round commits) and
- * uncommitted (the single-pass case). This is the hollow-emit signal: a make root
- * that "succeeded" with 0 changes here delivered nothing. Distinct from
- * `diffWithinScope`, which checks the UNCOMMITTED diff against scope at emit and
- * would see nothing once round commits have advanced HEAD. Dep-link paths are
- * dropped (same as diffWithinScope). Any git error → returns a positive count
- * (fail-open: never block a real delivery on a git hiccup).
+ * Count files changed within `scope` since the worktree's BASE commit, committed
+ * or not: a make root that "succeeded" with 0 changes here delivered nothing.
+ * Distinct from `diffWithinScope`, which sees only what the round commits left.
  */
 export function treeChangedWithinScope(
   worktreeRoot: string,
@@ -355,6 +331,14 @@ export function treeChangedWithinScope(
   scope: string[],
 ): number {
   return treeDiffWithinScope(worktreeRoot, baseSha, scope).changedCount;
+}
+
+/** What a tree changed against its scope. `unreadable` says why git could not tell, and is never `ok`. */
+export interface TreeDiff {
+  ok: boolean;
+  changedCount: number;
+  scopeInsufficiency?: string;
+  unreadable?: string;
 }
 
 /**
@@ -368,55 +352,25 @@ export function treeDiffWithinScope(
   worktreeRoot: string,
   baseSha: string,
   scope: string[],
-): { ok: boolean; scopeInsufficiency?: string; changedCount: number } {
-  const gitLines = (args: string[]): string[] => {
-    try {
-      return execFileSync('git', ['-C', worktreeRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-        .trim().split('\n').map((s) => s.trim()).filter(Boolean);
-    } catch {
-      return [];
-    }
+): TreeDiff {
+  let changed: string[];
+  try {
+    changed = pathsChangedSince(worktreeRoot, baseSha);
+  } catch (err) {
+    return { ok: false, changedCount: 0, unreadable: `git could not list what the tree changed (${gitReason(err)})` };
+  }
+  const { inScope, offending } = partitionByScope(changed, scope);
+  return {
+    ok: offending.length === 0,
+    changedCount: inScope.length,
+    ...(offending.length > 0 ? { scopeInsufficiency: `File(s) outside declared scope: ${offending.join(', ')}` } : {}),
   };
-  const isDepLink = (p: string): boolean =>
-    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
+}
 
-  const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
-  const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
-  const untracked = gitLines(['ls-files', '--others', '--exclude-standard']);
-
-  const all = new Set<string>();
-  for (const p of [...committed, ...uncommittedTracked, ...untracked]) {
-    if (!isDepLink(p)) all.add(p);
-  }
-  if (all.size === 0) {
-    // Genuinely no change. (If git errored on EVERY query we'd also land here;
-    // that is acceptable — the gate treats 0 as hollow only for a make root that
-    // ALSO reported success, and a totally broken git would have failed earlier.)
-    return { ok: true, changedCount: 0 };
-  }
-  if (scope.length === 0) return { ok: true, changedCount: all.size };
-
-  const offending: string[] = [];
-  let inScope = 0;
-  for (const p of all) {
-    if (isAbsolute(p) || normalize(p).startsWith('..')) {
-      offending.push(p);
-    } else if (isInScope(p, scope)) {
-      inScope++;
-    } else {
-      offending.push(p);
-    }
-  }
-
-  if (offending.length > 0) {
-    return {
-      ok: false,
-      scopeInsufficiency: `File(s) outside declared scope: ${offending.join(', ')}`,
-      changedCount: inScope,
-    };
-  }
-
-  return { ok: true, changedCount: inScope };
+/** The line in which git says what went wrong. */
+function gitReason(err: unknown): string {
+  const said = String((err as { stderr?: unknown }).stderr ?? '').trim();
+  return (said || (err instanceof Error ? err.message : String(err))).split('\n')[0]!;
 }
 
 /** One file the tree touched since base, marked in- or out-of-declared-scope. */
@@ -430,44 +384,17 @@ export interface TouchedFile {
  * uncommitted edits, untracked files), each marked in- or out-of-scope against
  * the declared scope — the surface a reviewer needs to catch an out-of-scope edit
  * (issue C1: the tiutni run silently altered tax math under a `public/`-scoped
- * job, found only by reading `git show`). Dependency links are dropped, as in
- * {@link treeDiffWithinScope}. Absolute paths and traversals are marked
- * out-of-scope. An empty scope means everything is in scope (consistent with
- * {@link isInScope}). Any git error yields an empty list (fail-open, like the
- * sibling diff helpers).
+ * job, found only by reading `git show`). An empty scope means everything is in
+ * scope (consistent with {@link isInScope}). Throws when git cannot say.
  */
 export function treeFilesTouchedVsScope(
   worktreeRoot: string,
   baseSha: string,
   scope: string[],
 ): TouchedFile[] {
-  const gitLines = (args: string[]): string[] => {
-    try {
-      return execFileSync('git', ['-C', worktreeRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-        .trim().split('\n').map((s) => s.trim()).filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const isDepLink = (p: string): boolean =>
-    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
-
-  const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
-  const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
-  const untracked = gitLines(['ls-files', '--others', '--exclude-standard']);
-
-  const paths = new Set<string>();
-  for (const p of [...committed, ...uncommittedTracked, ...untracked]) {
-    if (!isDepLink(p)) paths.add(p);
-  }
-
-  const classify = (p: string): boolean => {
-    if (isAbsolute(p) || normalize(p).startsWith('..')) return false;
-    if (scope.length === 0) return true;
-    return isInScope(p, scope);
-  };
-
-  return [...paths].sort().map((path) => ({ path, inScope: classify(path) }));
+  const changed = pathsChangedSince(worktreeRoot, baseSha);
+  const inScope = new Set(partitionByScope(changed, scope).inScope);
+  return changed.sort().map((path) => ({ path, inScope: inScope.has(path) }));
 }
 
 /**
@@ -483,35 +410,15 @@ export function treeFilesTouchedVsScope(
  * a naive concatenation of child emissions ships conflicting versions of the
  * same path. One content per path, from the working tree, is authoritative.
  *
- * Deleted files cannot be represented in a `files` artifact and are skipped;
- * dependency links are excluded as in `treeDiffWithinScope`. Returns null when
- * nothing changed since base (callers fall back to the emission-derived merge).
+ * Deleted files cannot be represented in a `files` artifact and are skipped.
+ * Returns null when nothing changed since base (callers fall back to the
+ * emission-derived merge), and throws when git cannot say what changed.
  */
 export function worktreeFilesArtifact(worktreeRoot: string, baseSha: string): Artifact | null {
-  const gitLines = (args: string[]): string[] => {
-    try {
-      return execFileSync('git', ['-C', worktreeRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-        .trim().split('\n').map((s) => s.trim()).filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const isDepLink = (p: string): boolean =>
-    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
-
-  const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
-  const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
-  const untracked = gitLines(['ls-files', '--others', '--exclude-standard']);
-
-  const paths = new Set<string>();
-  for (const p of [...committed, ...uncommittedTracked, ...untracked]) {
-    if (!isDepLink(p) && !isAbsolute(p) && !normalize(p).startsWith('..')) paths.add(p);
-  }
-
   const files: { path: string; content: string }[] = [];
-  for (const path of [...paths].sort()) {
+  for (const path of pathsChangedSince(worktreeRoot, baseSha).sort()) {
     try {
-      files.push({ path, content: readFileBody(join(worktreeRoot, path)) });
+      files.push({ path, content: readFileBody(worktreeRoot, path) });
     } catch {
       // Deleted (or unreadable) since base — a files artifact cannot carry a
       // deletion; the scope gate polices the diff itself.
@@ -549,27 +456,31 @@ export function commitRound(
   scope?: string[],
 ): string | null {
   const { root } = worktree;
-  const git = (args: string[]): string =>
-    execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', encoding: 'utf-8' }).trim();
 
   // Stage the round's work (respects .git/info/exclude, same trust posture as
   // collectTree): everything when unscoped, only in-scope paths otherwise.
   if (scope === undefined) {
-    git(['add', '--all']);
+    runGit(root, ['add', '--all']);
   } else {
     // Unstage first: a shell call may have staged out-of-scope paths itself.
-    git(['reset', '--quiet']);
+    runGit(root, ['reset', '--quiet']);
     const { inScope } = partitionByScope(uncommittedPaths(root), scope);
-    if (inScope.length > 0) git(['add', '--all', '--', ...inScope]);
+    if (inScope.length > 0) {
+      // Names go in on stdin and are taken literally: there can be more than an
+      // argument list holds, and one can look like a pattern.
+      runGit(root, ['--literal-pathspecs', 'add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+        input: inScope.join('\0'),
+      });
+    }
   }
 
   // Nothing staged → HEAD does not advance this round.
-  if (git(['diff', '--cached', '--name-only']).length === 0) {
+  if (gitPaths(root, 'diff', '--cached', '--name-only').length === 0) {
     return null;
   }
 
-  git(['commit', '-m', `feat(round ${roundIndex}): ${title}`]);
-  return git(['rev-parse', 'HEAD']);
+  runGit(root, ['commit', '-m', `feat(round ${roundIndex}): ${title}`]);
+  return runGit(root, ['rev-parse', 'HEAD']).trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -593,60 +504,29 @@ export interface ChangedBody {
 }
 
 /**
- * Sibling of {@link diffWithinScope}: the same `git diff --name-only` +
- * `ls-files` machinery, restricted to `sinceRef..HEAD` (plus any working-tree
- * changes since), returning the capped/truncated BODIES of in-scope changed
+ * Sibling of {@link diffWithinScope}, restricted to what changed since `sinceRef`
+ * (committed or not), returning the capped/truncated BODIES of in-scope changed
  * paths. This is the real cross-round read path (ADR-032 §6): it reads the
  * working tree + commits, which actually contain round N-1's built files, not a
  * function returning a count.
  *
- * Reuses {@link isInScope} and the same DEP_LINKS drop as diffWithinScope. The
- * total body output is capped so a fat round yields a truncated digest, not an
- * unbounded context blow-up.
+ * The total body output is capped so a fat round yields a truncated digest, not
+ * an unbounded context blow-up.
  */
 export function diffBodiesWithinScope(
   worktreeRoot: string,
   scope: string[],
   sinceRef: string,
 ): ChangedBody[] {
-  // Tracked changes since the ref (committed across rounds AND working-tree).
-  const diffOutput = execFileSync(
-    'git',
-    ['-C', worktreeRoot, 'diff', '--name-only', sinceRef],
-    { stdio: 'pipe', encoding: 'utf-8' },
-  ).trim();
-
-  // Untracked files (newly written this round, not yet committed).
-  const untrackedOutput = execFileSync(
-    'git',
-    ['-C', worktreeRoot, 'ls-files', '--others', '--exclude-standard'],
-    { stdio: 'pipe', encoding: 'utf-8' },
-  ).trim();
-
-  // Same dependency-link drop as diffWithinScope: a node_modules/.venv symlink is
-  // infrastructure, never a tree's deliverable.
-  const isDepLink = (p: string): boolean =>
-    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
-
-  const paths: string[] = [];
-  const seen = new Set<string>();
-  for (const line of [...diffOutput.split('\n'), ...untrackedOutput.split('\n')]) {
-    const p = line.trim();
-    if (p.length === 0 || isDepLink(p) || seen.has(p)) continue;
-    if (isAbsolute(p) || normalize(p).startsWith('..')) continue;
-    if (!isInScope(p, scope)) continue;
-    seen.add(p);
-    paths.push(p);
-  }
+  const paths = partitionByScope(pathsChangedSince(worktreeRoot, sinceRef), scope).inScope;
 
   const bodies: ChangedBody[] = [];
   let total = 0;
   for (const p of paths) {
     if (total >= DIFF_BODY_TOTAL_CAP) break;
-    const abs = join(worktreeRoot, p);
     let raw: string;
     try {
-      raw = readFileBody(abs);
+      raw = readFileBody(worktreeRoot, p);
     } catch {
       // File was deleted this round (in the diff, gone on disk) — skip its body.
       continue;
@@ -678,7 +558,7 @@ export interface CollectCommitMessage {
  * branch, remove the worktree, and append a worktree-collected event.
  * `onCommitted` runs in between, while the worktree still holds the final tree.
  *
- * Uses synchronous execFileSync for metadata-mutating git ops so concurrent
+ * Runs git synchronously for metadata-mutating ops so concurrent
  * trees serialize on the shared .git.
  */
 export async function collectTree(
@@ -692,14 +572,10 @@ export async function collectTree(
   // Stage all changes in the worktree. Relies on the target repo's own ignore
   // rules (git add --all respects .git/info/exclude) per ADR-016's trust posture:
   // the operator controls the sandbox root and its contents.
-  execFileSync('git', ['-C', root, 'add', '--all'], { stdio: 'pipe' });
+  runGit(root, ['add', '--all']);
 
   // Check if there's anything to commit.
-  const statusOutput = execFileSync(
-    'git',
-    ['-C', root, 'status', '--porcelain'],
-    { stdio: 'pipe', encoding: 'utf-8' },
-  ).trim();
+  const statusOutput = runGit(root, ['status', '--porcelain']).trim();
 
   const commits: string[] = [];
 
@@ -711,26 +587,15 @@ export async function collectTree(
       commitMessage !== undefined
         ? ['-m', commitMessage.subject, '-m', commitMessage.body]
         : ['-m', `feat(tree): collect worktree ${treeId}`];
-    execFileSync(
-      'git',
-      ['-C', root, 'commit', '--allow-empty', ...commitArgs],
-      { stdio: 'pipe' },
-    );
-
-    // Get the commit SHA.
-    const sha = execFileSync(
-      'git',
-      ['-C', root, 'rev-parse', 'HEAD'],
-      { stdio: 'pipe', encoding: 'utf-8' },
-    ).trim();
-    commits.push(sha);
+    runGit(root, ['commit', '--allow-empty', ...commitArgs]);
+    commits.push(runGit(root, ['rev-parse', 'HEAD']).trim());
   }
 
   await onCommitted?.();
 
   // Remove the worktree.
   releaseTree(repoRoot, root);
-  execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', root], { stdio: 'pipe' });
+  runGit(repoRoot, ['worktree', 'remove', root]);
 
   await store.append({
     type: 'worktree-collected',

@@ -8,8 +8,9 @@
  *   - Declared targets only. Every capture is looked up by name from a map the
  *     operator authored; the model never supplies an address, path, or command.
  *     Render/start scripts are declared-script NAMES, run through the ScriptRunner.
- *   - Worktree-pinned. Output paths and rendered files are resolved under the
- *     worktree root and rejected if they escape it.
+ *   - Worktree-pinned. Output paths, rendered files and the served directory go
+ *     through the path guard (worktree-path.ts), outputs again just before they
+ *     are written, because the repo's own script has run by then.
  *   - No ambient secrets. The server/render subprocesses run through the same
  *     scrubbed-env ScriptRunner the rest of the sandbox uses.
  *   - Time-bounded. Every capture has a wall-clock ceiling; server startup waits
@@ -18,7 +19,7 @@
  *     port only; there is no code path to a non-loopback host.
  */
 
-import { join, normalize, isAbsolute } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 import { stat, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type {
@@ -29,6 +30,7 @@ import type {
 } from '../contract/capture.js';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
 import type { ScriptRunner } from './script-runner.js';
+import { locateForWrite } from './worktree-path.js';
 import {
   resolvePlaywrightLauncher,
   startStaticServer,
@@ -38,6 +40,7 @@ import {
 
 const DEFAULT_CAPTURE_TIMEOUT_MS = 30_000;
 const READINESS_POLL_INTERVAL_MS = 250;
+const OUTPUT_MOVED_OUT = 'the output path leads out of the worktree now that the start script has run; nothing was written';
 
 /**
  * How the built-in `screenshot-ui` path obtains a headless browser. Production
@@ -48,17 +51,18 @@ const READINESS_POLL_INTERVAL_MS = 250;
  */
 export type BrowserLauncherResolver = () => Promise<BrowserLauncher | null>;
 
-/** A worktree-relative path that does not escape the worktree, or null. */
+/** Where a declared worktree-relative path really is, or null when that is not in the worktree. */
 function safeWorktreePath(worktreeRoot: string, rel: string): string | null {
-  if (rel.length === 0 || isAbsolute(rel)) return null;
-  const normalized = normalize(rel);
-  if (normalized === '..' || normalized.startsWith('../')) return null;
-  return join(worktreeRoot, normalized);
+  if (rel.length === 0) return null;
+  const located = locateForWrite(worktreeRoot, rel);
+  return located.ok ? located.full : null;
 }
 
-async function producedNonEmpty(absPath: string): Promise<boolean> {
+async function producedNonEmpty(worktreeRoot: string, outputPath: string): Promise<boolean> {
+  const located = safeWorktreePath(worktreeRoot, outputPath);
+  if (located === null) return false;
   try {
-    const s = await stat(absPath);
+    const s = await stat(located);
     return s.isFile() && s.size > 0;
   } catch {
     return false;
@@ -117,9 +121,7 @@ async function runRenderDocument(
   started: number,
 ): Promise<CaptureResult> {
   const kind = 'render-document' as const;
-  const outAbs = safeWorktreePath(worktreeRoot, def.outputPath);
-  const fileAbs = safeWorktreePath(worktreeRoot, def.file);
-  if (outAbs === null || fileAbs === null) {
+  if (safeWorktreePath(worktreeRoot, def.outputPath) === null || safeWorktreePath(worktreeRoot, def.file) === null) {
     return { ok: false, kind, detail: 'render-document paths must be worktree-relative and in-bounds', durationMs: Date.now() - started };
   }
   const result = await scriptRunner.run(def.renderScript, undefined, timeoutMs);
@@ -127,7 +129,7 @@ async function runRenderDocument(
     const reason = result.timedOut ? 'timed out' : result.exitStatus === null ? 'error' : `exit ${result.exitStatus}`;
     return { ok: false, kind, detail: `render script "${def.renderScript}" failed (${reason}): ${result.output}`, durationMs: Date.now() - started };
   }
-  if (!(await producedNonEmpty(outAbs))) {
+  if (!(await producedNonEmpty(worktreeRoot, def.outputPath))) {
     return { ok: false, kind, detail: `render script produced no output at ${def.outputPath}`, durationMs: Date.now() - started };
   }
   return { ok: true, kind, outputRef: def.outputPath, detail: `rendered ${def.file} → ${def.outputPath}`, durationMs: Date.now() - started };
@@ -142,21 +144,20 @@ async function runScreenshotUi(
   started: number,
 ): Promise<CaptureResult> {
   const kind = 'screenshot-ui' as const;
-  const outAbs = safeWorktreePath(worktreeRoot, def.outputPath);
-  if (outAbs === null) {
+  if (safeWorktreePath(worktreeRoot, def.outputPath) === null) {
     return { ok: false, kind, detail: 'screenshot output path must be worktree-relative and in-bounds', durationMs: Date.now() - started };
   }
   // A repo-declared screenshot script always wins (ADR-042); the built-in browser
   // is only the FLOOR for repos that ship none. `screenshotMode` fixes which path
   // runs — default 'script' keeps every existing declaration byte-identical.
   return (def.screenshotMode ?? 'script') === 'built-in'
-    ? runBuiltInScreenshot(def, worktreeRoot, outAbs, scriptRunner, resolveBrowserLauncher, timeoutMs, started)
-    : runScriptScreenshot(def, outAbs, scriptRunner, timeoutMs, started);
+    ? runBuiltInScreenshot(def, worktreeRoot, scriptRunner, resolveBrowserLauncher, timeoutMs, started)
+    : runScriptScreenshot(def, worktreeRoot, scriptRunner, timeoutMs, started);
 }
 
 async function runScriptScreenshot(
   def: Extract<CaptureDef, { kind: 'screenshot-ui' }>,
-  outAbs: string,
+  worktreeRoot: string,
   scriptRunner: ScriptRunner,
   timeoutMs: number,
   started: number,
@@ -174,7 +175,7 @@ async function runScriptScreenshot(
     const reason = result.timedOut ? 'timed out' : result.exitStatus === null ? 'error' : `exit ${result.exitStatus}`;
     return { ok: false, kind, detail: `screenshot script "${def.startScript}" failed (${reason}): ${result.output}`, durationMs: Date.now() - started };
   }
-  if (!(await producedNonEmpty(outAbs))) {
+  if (!(await producedNonEmpty(worktreeRoot, def.outputPath))) {
     return { ok: false, kind, detail: `screenshot script produced no image at ${def.outputPath}`, durationMs: Date.now() - started };
   }
   return { ok: true, kind, outputRef: def.outputPath, detail: `screenshot of ${def.route} → ${def.outputPath}`, durationMs: Date.now() - started };
@@ -189,7 +190,6 @@ async function runScriptScreenshot(
 async function runBuiltInScreenshot(
   def: Extract<CaptureDef, { kind: 'screenshot-ui' }>,
   worktreeRoot: string,
-  outAbs: string,
   scriptRunner: ScriptRunner,
   resolveBrowserLauncher: BrowserLauncherResolver,
   timeoutMs: number,
@@ -209,6 +209,8 @@ async function runBuiltInScreenshot(
     if (!ready) {
       return { ok: false, kind, detail: `server did not become ready on 127.0.0.1:${server.port} within ${timeoutMs}ms`, durationMs: Date.now() - started };
     }
+    const outAbs = safeWorktreePath(worktreeRoot, def.outputPath);
+    if (outAbs === null) return { ok: false, kind, detail: OUTPUT_MOVED_OUT, durationMs: Date.now() - started };
     await launcher({
       url: `http://127.0.0.1:${server.port}${normalizeRoute(def.route)}`,
       outputAbsPath: outAbs,
@@ -221,7 +223,7 @@ async function runBuiltInScreenshot(
     await server.stop();
   }
 
-  if (!(await producedNonEmpty(outAbs))) {
+  if (!(await producedNonEmpty(worktreeRoot, def.outputPath))) {
     return { ok: false, kind, detail: `built-in screenshot produced no image at ${def.outputPath}`, durationMs: Date.now() - started };
   }
   return { ok: true, kind, outputRef: def.outputPath, detail: `built-in screenshot of ${def.route} → ${def.outputPath}`, durationMs: Date.now() - started };
@@ -250,13 +252,12 @@ async function startCaptureServer(
     return { ok: true, port: def.port, stop: async () => {} };
   }
   const staticDir = def.staticDir ?? '.';
-  const dirAbs = safeWorktreePath(worktreeRoot, staticDir);
-  if (dirAbs === null) {
+  if (safeWorktreePath(worktreeRoot, staticDir) === null) {
     return { ok: false, detail: 'built-in screenshot staticDir must be worktree-relative and in-bounds' };
   }
   let server: RunningServer;
   try {
-    server = await startStaticServer(dirAbs);
+    server = await startStaticServer(worktreeRoot, staticDir);
   } catch (err) {
     return { ok: false, detail: `built-in static server failed to start: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -277,8 +278,7 @@ async function runDriveEndpoint(
   started: number,
 ): Promise<CaptureResult> {
   const kind = 'drive-endpoint' as const;
-  const outAbs = safeWorktreePath(worktreeRoot, def.outputPath);
-  if (outAbs === null) {
+  if (safeWorktreePath(worktreeRoot, def.outputPath) === null) {
     return { ok: false, kind, detail: 'response output path must be worktree-relative and in-bounds', durationMs: Date.now() - started };
   }
   // Start the server in the background; the declared start script blocks while the
@@ -295,8 +295,10 @@ async function runDriveEndpoint(
   if (body === null) {
     return { ok: false, kind, detail: `no response from 127.0.0.1:${def.port}${def.path}`, durationMs: Date.now() - started };
   }
+  const outAbs = safeWorktreePath(worktreeRoot, def.outputPath);
+  if (outAbs === null) return { ok: false, kind, detail: OUTPUT_MOVED_OUT, durationMs: Date.now() - started };
   await writeFile(outAbs, body, 'utf8');
-  if (!(await producedNonEmpty(outAbs))) {
+  if (!(await producedNonEmpty(worktreeRoot, def.outputPath))) {
     return { ok: false, kind, detail: `endpoint returned empty body`, durationMs: Date.now() - started };
   }
   return { ok: true, kind, outputRef: def.outputPath, detail: `drove ${def.method} ${def.path} → ${def.outputPath}`, durationMs: Date.now() - started };
