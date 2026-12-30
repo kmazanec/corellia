@@ -1,4 +1,4 @@
-/** The pull requests the factory opened, whoever's turn it is first (ADR-066). */
+/** The pull requests the factory opened, those that need a person first (ADR-066). */
 
 import { useFloor } from '../api/live';
 import { usePullRequests, type PullRequest } from '../api/pull-requests';
