@@ -16,6 +16,7 @@ import {
   type JobHold,
   type JobHoldReason,
   type JobRecord,
+  type JobResume,
   type WorkerRecord,
 } from '../contract/jobs.js';
 import { scopesOverlap } from '../listener/scope-overlap.js';
@@ -35,6 +36,8 @@ export interface ClaimFacts {
   /** Standing envelopes by repo, each in the window open at `now`. */
   envelopes: ReadonlyMap<string, Envelope>;
   workers: readonly WorkerRecord[];
+  /** When each job put off by an outage may be tried again, by job id. */
+  deferredUntil: ReadonlyMap<string, number>;
 }
 
 type Claimer = Pick<WorkerRecord, 'id' | 'repos'>;
@@ -56,6 +59,13 @@ export function explainHolds(facts: ClaimFacts): JobHold[] {
 export function boundByEnvelope(job: JobRecord, facts: ClaimFacts): JobRecord {
   if (job.kind !== 'improvement') return job;
   return { ...job, input: { ...job.input, spendCeilingUsd: improvementAllowance(job, facts) } };
+}
+
+/** What an answered job is resumed with, or null for a job that is not coming back from a park. */
+export function resumeOf(job: JobRecord): JobResume | null {
+  if (job.brief === null || job.answer === null) return null;
+  const parkedOn = job.affinityWorkerId;
+  return { question: job.brief.question, answer: job.answer, ...(parkedOn !== null ? { parkedOn } : {}) };
 }
 
 /** Why `origin` may not mint improvement work for the factory's repo, or null when it may. */
@@ -98,7 +108,13 @@ type Hold = Omit<JobHold, 'jobId'>;
 const hold = (reason: JobHoldReason, detail: string): Hold => ({ reason, detail });
 
 function holdOn(job: JobRecord, facts: ClaimFacts): Hold | null {
-  return registryHold(job, facts) ?? productHold(job, facts) ?? envelopeHold(job, facts) ?? scopeHold(job, facts);
+  return (
+    registryHold(job, facts) ??
+    deferralHold(job, facts) ??
+    productHold(job, facts) ??
+    envelopeHold(job, facts) ??
+    scopeHold(job, facts)
+  );
 }
 
 /** A registered repo must be ready. An unregistered one runs only jobs no org owns: a fleet pinned to its own checkout. */
@@ -110,6 +126,12 @@ function registryHold(job: JobRecord, facts: ClaimFacts): Hold | null {
     return hold('repo-not-ready', `${job.repo} is not registered to the org that owns this job.`);
   }
   return null;
+}
+
+function deferralHold(job: JobRecord, facts: ClaimFacts): Hold | null {
+  const until = facts.deferredUntil.get(job.id);
+  if (until === undefined || until <= facts.now) return null;
+  return hold('deferred', `${job.detail ?? 'A service this job needs was down'}. Trying again at ${new Date(until).toISOString()}.`);
 }
 
 /**

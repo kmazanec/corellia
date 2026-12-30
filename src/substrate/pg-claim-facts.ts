@@ -24,7 +24,7 @@ export async function readClaimFacts(c: pg.ClientBase | pg.Pool, now: number, re
   );
   const active = jobs.rows.map(jobFromRow);
   if (!active.some((j) => j.state === 'queued')) {
-    return { now, active, registry: new Map(), envelopes: new Map(), workers: [] };
+    return { now, active, registry: new Map(), envelopes: new Map(), workers: [], deferredUntil: new Map() };
   }
   const slugs = [...new Set(active.map((j) => j.repo))];
   return {
@@ -33,6 +33,7 @@ export async function readClaimFacts(c: pg.ClientBase | pg.Pool, now: number, re
     registry: await readRegistry(c, slugs),
     envelopes: await openEnvelopes(c, slugs, now),
     workers: await readWorkers(c),
+    deferredUntil: new Map(jobs.rows.flatMap((r) => (r.not_before === null ? [] : [[r.id, Number(r.not_before)]]))),
   };
 }
 

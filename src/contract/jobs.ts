@@ -95,7 +95,7 @@ export interface JobRecord {
   brief: JobBrief | null;
   /** The operator's answer to {@link brief}, waiting to be resumed with. */
   answer: string | null;
-  /** A one-line reason for a terminal state other than `done`. */
+  /** A one-line reason for a terminal state other than `done`, or for what a queued job was put off by. */
   detail: string | null;
   kind: JobKind;
   orgId: string | null;
@@ -117,10 +117,22 @@ export interface WorkerRecord {
   currentJobId: string | null;
 }
 
-/** A job handed to a worker. `resume` is set when it is picking up an answered park. */
+/** The answered question a job is resumed with. */
+export interface JobResume {
+  question: string;
+  answer: string;
+  /** The worker the job parked on, whose disk its worktree is on. Absent when the queue does not know. */
+  parkedOn?: string;
+}
+
+/**
+ * A job handed to a worker. `resume` is set when it is picking up an answered
+ * park, and stays with the job until it parks again or finishes: a worker lost
+ * mid-run does not take the operator's answer with it.
+ */
 export interface ClaimedJob {
   job: JobRecord;
-  resume: { question: string; answer: string } | null;
+  resume: JobResume | null;
   /** Credentials resolved for this job; absent when the worker runs on its own environment. */
   credentials?: JobCredentials;
 }
@@ -146,6 +158,14 @@ export interface WorkerLink {
   park(jobId: string, workerId: string, brief: JobBrief): Promise<void>;
   /** Record that the held job finished. The worker is free again. */
   finish(jobId: string, workerId: string, outcome: JobOutcome, detail?: string): Promise<void>;
+  /**
+   * Put the held job back in the queue because something outside it was down, to
+   * be claimed again after a pause (`src/substrate/deferral.ts`). The claim does
+   * not count against the job, and an answer it was claimed with stays with it.
+   * A job put off too many times in a row ends `blocked` instead. The worker is
+   * free again either way.
+   */
+  defer(jobId: string, workerId: string, reason: string): Promise<'deferred' | 'blocked'>;
   /** Move parked jobs past their deadline to `blocked`; returns the jobs moved. */
   sweepExpiredParks(now: number): Promise<JobRecord[]>;
 }
@@ -160,8 +180,10 @@ export interface WorkerLink {
  * - `envelope-empty`     — the repo's standing envelope cannot fund the job, or
  *                          the repo has none.
  * - `scope-busy`         — a running job on the repo holds overlapping scope.
+ * - `deferred`           — a service the job needs was down when it was last
+ *                          claimed, and the pause before its next try is not over.
  */
-export type JobHoldReason = 'repo-not-ready' | 'no-worker' | 'waiting-on-product' | 'envelope-empty' | 'scope-busy';
+export type JobHoldReason = 'repo-not-ready' | 'no-worker' | 'waiting-on-product' | 'envelope-empty' | 'scope-busy' | 'deferred';
 
 export interface JobHold {
   jobId: string;

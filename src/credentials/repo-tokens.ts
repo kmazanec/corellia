@@ -4,7 +4,7 @@
  */
 
 import type { GitCredential } from '../contract/credentials.js';
-import { GitHubApiError, mintRepoToken, type GitHubAppKey } from './github-app.js';
+import { GitHubApiError, isRateLimited, mintRepoToken, type GitHubAppKey } from './github-app.js';
 
 /**
  * How long before expiry a token counts as spent. Longer than any single push
@@ -73,8 +73,4 @@ export class RepoTokens {
 /** Suspended (403), uninstalled (404), or a repo or permission outside the grant (422). */
 function isNotGranted(err: unknown): boolean {
   return err instanceof GitHubApiError && [403, 404, 422].includes(err.status) && !isRateLimited(err);
-}
-
-function isRateLimited(err: GitHubApiError): boolean {
-  return err.status === 429 || (err.status === 403 && /rate limit/i.test(err.message));
 }

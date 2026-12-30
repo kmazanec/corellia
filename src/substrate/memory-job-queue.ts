@@ -24,10 +24,21 @@ import {
   type JobOutcome,
   type JobQueue,
   type JobRecord,
+  type JobResume,
   type WorkerLink,
   type WorkerRecord,
 } from '../contract/jobs.js';
-import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor, serves, type ClaimFacts, type RepoRegistration } from './claim-rules.js';
+import {
+  boundByEnvelope,
+  explainHolds,
+  mintRefusal,
+  nextJobFor,
+  resumeOf,
+  serves,
+  type ClaimFacts,
+  type RepoRegistration,
+} from './claim-rules.js';
+import { nextTryAt, outOfTries } from './deferral.js';
 import { charge, newEnvelope, openWindow, withTerms, type Envelope } from './standing-envelope.js';
 
 export interface MemoryJobQueueOptions {
@@ -43,6 +54,10 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   readonly #envelopes = new Map<string, Envelope>();
   /** What each improvement job has been charged to its envelope so far. */
   readonly #chargedUsd = new Map<string, number>();
+  /** The answer each running job was claimed with, kept until it parks or finishes. */
+  readonly #resumes = new Map<string, JobResume>();
+  /** How many times in a row an outage has put each job off, and when it may be tried again. */
+  readonly #deferrals = new Map<string, { count: number; until: number }>();
   readonly #now: () => number;
   readonly #spentUsd: (jobId: string) => Promise<number>;
   /** Settles when the last change to the running set has. */
@@ -156,7 +171,8 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       const job = pick && this.#jobs.get(pick.id);
       if (!job) return null;
 
-      const resume = job.brief && job.answer !== null ? { question: job.brief.question, answer: job.answer } : null;
+      const resume = resumeOf(job);
+      if (resume) this.#resumes.set(job.id, resume);
       this.#update(job, {
         state: 'running',
         workerId,
@@ -165,6 +181,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
         attempts: job.attempts + 1,
         brief: null,
         answer: null,
+        detail: null,
       });
       const worker = this.#workers.get(workerId);
       if (worker) {
@@ -176,11 +193,35 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   }
 
   park(jobId: string, workerId: string, brief: JobBrief): Promise<void> {
-    return this.#stopHeld(jobId, workerId, { state: 'parked', brief, affinityWorkerId: workerId });
+    return this.#stopHeld(jobId, workerId, () => {
+      this.#resumes.delete(jobId);
+      this.#deferrals.delete(jobId);
+      return { state: 'parked', brief, affinityWorkerId: workerId };
+    });
   }
 
   finish(jobId: string, workerId: string, outcome: JobOutcome, detail?: string): Promise<void> {
-    return this.#stopHeld(jobId, workerId, { state: outcome, affinityWorkerId: null, detail: detail ?? null });
+    return this.#stopHeld(jobId, workerId, () => {
+      this.#resumes.delete(jobId);
+      this.#deferrals.delete(jobId);
+      return { state: outcome, affinityWorkerId: null, detail: detail ?? null };
+    });
+  }
+
+  async defer(jobId: string, workerId: string, reason: string): Promise<'deferred' | 'blocked'> {
+    const held = this.#jobs.get(jobId);
+    if (held?.state !== 'running' || held.workerId !== workerId) return 'deferred'; // no longer this worker's to put off
+    const count = this.#deferrals.get(jobId)?.count ?? 0;
+    const until = nextTryAt(count, this.#now());
+    if (until === null) {
+      await this.finish(jobId, workerId, 'blocked', outOfTries(reason));
+      return 'blocked';
+    }
+    await this.#stopHeld(jobId, workerId, (job) => {
+      this.#deferrals.set(jobId, { count: count + 1, until });
+      return { state: 'queued', ...this.#answerRestored(jobId), detail: reason, attempts: job.attempts - 1 };
+    });
+    return 'deferred';
   }
 
   async sweepExpiredParks(now: number): Promise<JobRecord[]> {
@@ -227,7 +268,17 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       registry: this.#registry,
       envelopes: new Map([...this.#envelopes].map(([repo, e]) => [repo, openWindow(e, now)])),
       workers: [...this.#workers.values()],
+      deferredUntil: new Map([...this.#deferrals].map(([id, { until }]) => [id, until])),
     };
+  }
+
+  /** Give a job that goes back to the queue the answer it was claimed with, and its preference for the worker it parked on. */
+  #answerRestored(jobId: string): Partial<JobRecord> {
+    const resume = this.#resumes.get(jobId);
+    this.#resumes.delete(jobId);
+    if (!resume) return {};
+    const { question, answer, parkedOn } = resume;
+    return { brief: { question, options: [], deadline: 0 }, answer, affinityWorkerId: parkedOn ?? null };
   }
 
   /** Put jobs whose worker went silent back in the queue, or fail them once they are out of claims. */
@@ -236,9 +287,10 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     for (const job of this.#jobs.values()) {
       if (job.state !== 'running' || job.leaseUntil === null || job.leaseUntil >= now) continue;
       if (job.attempts >= MAX_JOB_ATTEMPTS) {
+        this.#resumes.delete(job.id);
         this.#update(job, { state: 'failed', leaseUntil: null, detail: `lease lost after ${job.attempts} claims` });
       } else if (serves(repos, job.repo, this.#registry)) {
-        this.#update(job, { state: 'queued', leaseUntil: null });
+        this.#update(job, { state: 'queued', leaseUntil: null, ...this.#answerRestored(job.id) });
       } else {
         continue;
       }
@@ -246,12 +298,12 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     }
   }
 
-  /** Apply `stopped` to a job its worker still holds: charge what it spent and free the worker. */
-  #stopHeld(jobId: string, workerId: string, stopped: Partial<JobRecord>): Promise<void> {
+  /** Apply `stop` to a job its worker still holds: charge what it spent and free the worker. */
+  #stopHeld(jobId: string, workerId: string, stop: (job: JobRecord) => Partial<JobRecord>): Promise<void> {
     return this.#inTurn(async () => {
       const job = this.#jobs.get(jobId);
       if (!job || job.state !== 'running' || job.workerId !== workerId) return;
-      this.#update(job, { ...stopped, leaseUntil: null });
+      this.#update(job, { ...stop(job), leaseUntil: null });
       const worker = this.#workers.get(workerId);
       if (worker) worker.currentJobId = null;
       await this.#settle(job);

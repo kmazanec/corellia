@@ -36,6 +36,11 @@ export class GitHubApiError extends Error {
   }
 }
 
+/** Whether GitHub turned the call down for its rate, which passes on its own. */
+export function isRateLimited(err: GitHubApiError): boolean {
+  return err.status === 429 || (err.status === 403 && /rate limit/i.test(err.message));
+}
+
 /** The App's own JWT, valid ten minutes; backdated a minute for clock drift. */
 export function signAppJwt(key: GitHubAppKey, nowMs: number = Date.now()): string {
   const now = Math.floor(nowMs / 1000);

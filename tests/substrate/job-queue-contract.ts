@@ -19,6 +19,7 @@ import {
   type JobQueue,
   type WorkerLink,
 } from '../../src/contract/jobs.js';
+import { DEFERRAL_DELAYS_MS } from '../../src/substrate/deferral.js';
 import type { Envelope } from '../../src/substrate/standing-envelope.js';
 
 export interface QueueHarness {
@@ -174,6 +175,66 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       expect(await h.link.claim(`w3-${R}`, [R])).toBeNull();
       await h.link.deregister(w1());
       expect((await h.link.claim(`w3-${R}`, [R]))?.job.id).toBe(silent.id);
+    });
+
+    it("keeps the operator's answer with a job whose worker is lost, or puts it off, after claiming it", async () => {
+      const c = commission(['src/kept']);
+      await h.queue.enqueue(c, R);
+      await h.link.claim(w1(), [R]);
+      await h.link.park(c.id, w1(), { question: 'q?', options: ['a', 'b'], deadline: t + 100 * JOB_LEASE_MS });
+      await h.queue.answer(c.id, 'a');
+      await h.link.deregister(w1());
+      const resume = { question: 'q?', answer: 'a', parkedOn: w1() };
+      expect((await h.link.claim(w2(), [R]))?.resume).toEqual(resume);
+
+      at(t + JOB_LEASE_MS + 1);
+      expect((await h.link.claim(w2(), [R]))?.resume).toEqual(resume);
+
+      expect(await h.link.defer(c.id, w2(), 'GitHub is down')).toBe('deferred');
+      expect(await h.queue.get(c.id)).toMatchObject({ state: 'queued', answer: 'a', affinityWorkerId: w1() });
+      at(t + DEFERRAL_DELAYS_MS[0]!);
+      expect((await h.link.claim(w2(), [R]))?.resume).toEqual(resume);
+
+      await h.link.finish(c.id, w2(), 'done');
+      expect(await h.queue.get(c.id)).toMatchObject({ state: 'done', answer: null, brief: null });
+    });
+
+    it('puts off a job an outage stopped, longer each time, and blocks it when the tries run out', async () => {
+      const c = commission(['src/off'], 'put off');
+      await h.queue.enqueue(c, R);
+      for (const delay of DEFERRAL_DELAYS_MS) {
+        expect((await h.link.claim(w1(), [R]))?.job).toMatchObject({ id: c.id, attempts: 1, detail: null });
+        expect(await h.link.defer(c.id, w1(), 'GitHub is down')).toBe('deferred');
+        expect(await h.queue.get(c.id)).toMatchObject({ state: 'queued', attempts: 0, detail: 'GitHub is down', leaseUntil: null });
+        expect((await h.queue.workers()).find((w) => w.id === w1())?.currentJobId).toBeNull();
+
+        at(t + delay - 1);
+        await h.link.heartbeat(w1());
+        expect(await h.link.claim(w1(), [R])).toBeNull();
+        expect((await h.link.holds()).find((x) => x.jobId === c.id)).toMatchObject({
+          reason: 'deferred',
+          detail: `GitHub is down. Trying again at ${new Date(t + 1).toISOString()}.`,
+        });
+        at(t + 1);
+      }
+      await h.link.claim(w1(), [R]);
+      expect(await h.link.defer(c.id, w1(), 'GitHub is down')).toBe('blocked');
+      expect(await h.queue.get(c.id)).toMatchObject({ state: 'blocked', detail: expect.stringMatching(/^GitHub is down \(still failing after 7 tries/) as string });
+    });
+
+    it('counts only outages in a row: a job that ran far enough to park starts over', async () => {
+      const c = commission(['src/row']);
+      await h.queue.enqueue(c, R);
+      for (const delay of DEFERRAL_DELAYS_MS) {
+        await h.link.claim(w1(), [R]);
+        await h.link.defer(c.id, w1(), 'down');
+        at(t + delay);
+      }
+      await h.link.claim(w1(), [R]);
+      await h.link.park(c.id, w1(), { question: 'q?', options: [], deadline: t + JOB_LEASE_MS });
+      await h.queue.answer(c.id, 'a');
+      await h.link.claim(w1(), [R]);
+      expect(await h.link.defer(c.id, w1(), 'down')).toBe('deferred');
     });
 
     it('refuses answers and cancels that do not fit the state', async () => {

@@ -9,6 +9,10 @@
  * already-configured Pool directly — useful for connection-pooler setups where
  * the caller controls pool sizing.
  *
+ * One log holds every repo's runs, while the engine reads it for what this repo
+ * has taught it. A worker therefore narrows the store's reads to one repo's jobs
+ * while it runs one ({@link PgEventStore.scopeReads}, ADR-064).
+ *
  * Two additions serve the control plane (ADR-051):
  * - `job_id` / `worker_id` columns, stamped from the store's {@link EventContext}.
  *   A worker runs one job at a time, so it sets the context when it takes a job
@@ -19,11 +23,10 @@
  *   control planes pick new events up without polling.
  */
 
-import pg from 'pg';
+import type pg from 'pg';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
 import { parseFactoryEvent } from '../contract/event-parser.js';
-
-const { Pool } = pg;
+import { openPool } from './pg-pool.js';
 
 const CREATE_TABLE = `
   CREATE TABLE IF NOT EXISTS corellia_events (
@@ -59,14 +62,23 @@ export interface EventContext {
   workerId: string;
 }
 
+/** Which events a read may return. */
+export interface ReadScope {
+  /** Those of jobs on this repo, as the queue keys it. */
+  repo: string;
+  /** Whether also those no job is stamped on, which do not say what repo they are about. */
+  unstamped: boolean;
+}
+
 export class PgEventStore implements EventStore {
   readonly #pool: pg.Pool;
   readonly #ownsPool: boolean;
   #context: EventContext | null = null;
+  #readScope: ReadScope | null = null;
 
   constructor(connectionStringOrPool: string | pg.Pool) {
     if (typeof connectionStringOrPool === 'string') {
-      this.#pool = new Pool({ connectionString: connectionStringOrPool });
+      this.#pool = openPool(connectionStringOrPool);
       this.#ownsPool = true;
     } else {
       this.#pool = connectionStringOrPool;
@@ -96,6 +108,11 @@ export class PgEventStore implements EventStore {
     this.#context = context;
   }
 
+  /** Narrow every read to `scope`, or widen them to the whole log again with null. Reads by repo need the queue's tables. */
+  scopeReads(scope: ReadScope | null): void {
+    this.#readScope = scope;
+  }
+
   async append(e: FactoryEvent): Promise<void> {
     await this.#pool.query(
       `WITH ins AS (
@@ -123,6 +140,12 @@ export class PgEventStore implements EventStore {
     if (filter?.type !== undefined) {
       params.push(filter.type);
       conditions.push(`type = $${params.length}`);
+    }
+
+    if (this.#readScope !== null) {
+      params.push(this.#readScope.repo);
+      const ofRepo = `job_id IN (SELECT id FROM corellia_jobs WHERE repo = $${params.length})`;
+      conditions.push(this.#readScope.unstamped ? `(job_id IS NULL OR ${ofRepo})` : ofRepo);
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

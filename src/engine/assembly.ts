@@ -128,6 +128,8 @@ export interface SandboxConfig {
      * has a `github` mirror remote the PR is opened against (the AC-4 cats case).
      */
     remote?: string;
+    /** The repo's default branch: what PRs are opened against and what is never pushed to. PRs default to `main` when absent. */
+    defaultBranch?: string;
     /** Injectable fetch transport for tests; omit for live runs (global fetch). */
     fetchTransport?: FetchTransport;
     /**
@@ -299,6 +301,9 @@ export async function openSandboxAssembly(
           ...(config.prBoundary.gitToken !== undefined
             ? { gitToken: config.prBoundary.gitToken }
             : {}),
+          ...(config.prBoundary.defaultBranch !== undefined
+            ? { defaultBranch: config.prBoundary.defaultBranch }
+            : {}),
         }),
         openPrTool({
           branch,
@@ -310,6 +315,9 @@ export async function openSandboxAssembly(
             : {}),
           ...(config.prBoundary.gitToken !== undefined
             ? { gitToken: config.prBoundary.gitToken }
+            : {}),
+          ...(config.prBoundary.defaultBranch !== undefined
+            ? { defaultBranch: config.prBoundary.defaultBranch }
             : {}),
         }),
       ]

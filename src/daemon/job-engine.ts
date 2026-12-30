@@ -27,6 +27,12 @@ import { buildLiveBrain, buildLiveEngine } from './live-engine.js';
 /** Where a job's repo is on this worker's disk. */
 export interface JobWorkspace {
   repoRoot: string;
+  /**
+   * The repo's registered default branch, for a clone the worker manages. PRs go
+   * to it and pushes never do, and pushes go to the job's repo on GitHub whatever
+   * the clone's remote says. Absent for a checkout the operator made.
+   */
+  defaultBranch?: string;
 }
 
 export interface JobEngine {
@@ -39,6 +45,8 @@ export interface JobEngine {
    * there is no model key to run on.
    */
   bind(claimed: ClaimedJob, workspace: JobWorkspace): () => void;
+  /** The token to clone the job's repo with, or null when neither the job nor the operator has one. */
+  cloneToken(claimed: ClaimedJob): Promise<string | null>;
 }
 
 export interface JobEngineOptions {
@@ -50,8 +58,8 @@ export interface JobEngineOptions {
   host: Readonly<NodeJS.ProcessEnv>;
   /** Renews a job's GitHub token when it outlives the one it was claimed with. */
   gitFor: CredentialProvider['gitFor'];
-  /** The checkout the engine is described with at start; every job names its own. */
-  workspace: JobWorkspace;
+  /** The checkout the engine is described with at start, or null for a worker with none until it has a job. Every job names its own. */
+  workspace: JobWorkspace | null;
   /** Model calls; defaults to the global fetch. */
   modelFetch?: typeof fetch;
   /** GitHub REST calls from `open_pr`; defaults to the global fetch. */
@@ -60,11 +68,12 @@ export interface JobEngineOptions {
 
 export function selectJobEngine(opts: JobEngineOptions): JobEngine {
   const simulated = selectSimulatedEngine(opts.store);
-  return simulated ? { engine: simulated, usesCredentials: false, bind: () => () => {} } : buildJobEngine(opts);
+  if (simulated === null) return buildJobEngine(opts);
+  return { engine: simulated, usesCredentials: false, bind: () => () => {}, cloneToken: async () => null };
 }
 
 export function buildJobEngine(opts: JobEngineOptions): JobEngine {
-  const sandbox = liveSandbox(opts.workspace.repoRoot);
+  const sandbox = opts.workspace === null ? liveSandbox(process.cwd(), null) : liveSandbox(opts.workspace.repoRoot);
   const engine = buildLiveEngine({
     store: opts.store,
     ...(opts.sharedStore !== undefined ? { sharedStore: opts.sharedStore } : {}),
@@ -73,7 +82,7 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
     brain: UNBOUND_BRAIN,
   });
   console.log('[engine]: live engine — each job runs on its own model keys and GitHub token');
-  logSandbox(sandbox);
+  if (opts.workspace !== null) logSandbox(sandbox);
 
   return {
     engine,
@@ -82,6 +91,10 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
       const { brain, refusal } = jobBrain(claimed, opts);
       engine.bindJob({ brain, refusal, sandbox: jobSandbox(claimed, workspace, opts) });
       return () => engine.bindJob(null);
+    },
+    async cloneToken(claimed) {
+      const answer = await tokenSource(claimed, opts).token();
+      return answer.ok ? answer.token : null;
     },
   };
 }
@@ -112,13 +125,14 @@ function hostModelCredential(host: Readonly<NodeJS.ProcessEnv>): ModelCredential
 }
 
 /** The sandbox for the job's checkout, pushing with the job's own token when it has one. */
-function jobSandbox({ job, credentials }: ClaimedJob, { repoRoot }: JobWorkspace, opts: JobEngineOptions): SandboxConfig {
-  const git = credentials?.git ?? null;
-  const sandbox = git === null ? liveSandbox(repoRoot) : liveSandbox(repoRoot, job.repo);
+function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspace, opts: JobEngineOptions): SandboxConfig {
+  const isJobsOwnRepo = claimed.credentials?.git != null || defaultBranch !== undefined;
+  const sandbox = isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot);
   if (sandbox.prBoundary === undefined) return { ...sandbox, knowledge: true };
 
-  const gitToken: GitTokenSource =
-    git === null ? operatorGitToken(opts.host) : jobGitToken({ repo: job.repo, claimed: git, refresh: () => opts.gitFor(job) });
+  const gitToken: GitTokenSource = isJobsOwnRepo
+    ? { ...tokenSource(claimed, opts), repo: claimed.job.repo }
+    : tokenSource(claimed, opts);
   return {
     ...sandbox,
     // The read-only retrieval tools, as buildLiveEngine registers for its own sandbox.
@@ -126,9 +140,16 @@ function jobSandbox({ job, credentials }: ClaimedJob, { repoRoot }: JobWorkspace
     prBoundary: {
       ...sandbox.prBoundary,
       gitToken,
+      ...(defaultBranch !== undefined ? { defaultBranch } : {}),
       ...(opts.githubFetch !== undefined ? { fetchTransport: opts.githubFetch } : {}),
     },
   };
+}
+
+/** The job's own GitHub token, or the operator's for a job that brings none. */
+function tokenSource({ job, credentials }: ClaimedJob, opts: JobEngineOptions): GitTokenSource {
+  const git = credentials?.git ?? null;
+  return git === null ? operatorGitToken(opts.host) : jobGitToken({ repo: job.repo, claimed: git, refresh: () => opts.gitFor(job) });
 }
 
 function orgKeyReason(job: JobRecord, keyName: string, fault: KeyFault): string {

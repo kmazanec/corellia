@@ -19,11 +19,12 @@ import type { CredentialProvider, JobCredentials } from '../../src/contract/cred
 import { CredentialedLink } from '../../src/credentials/credentialed-link.js';
 import { withholdSecrets } from '../../src/daemon/host-secrets.js';
 import { buildJobEngine } from '../../src/daemon/job-engine.js';
+import { pinnedRuns } from '../../src/daemon/job-runs.js';
 import { WorkerLoop } from '../../src/daemon/worker-loop.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
-import { Listener } from '../../src/listener/listener.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
 import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
+import { scriptedModel, type ModelCall } from './scripted-model.js';
 
 const REPO = 'acme/widgets';
 const ORG_KEY = 'sk-or-ORGSECRET';
@@ -75,56 +76,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-interface ModelCall {
-  key: string;
-  body: string;
-}
-
-/** A provider that builds one file, dumps its shell's environment, pushes, and opens a PR. */
-function scriptedModel(calls: ModelCall[]): typeof fetch {
-  return (async (_url: unknown, init: RequestInit) => {
-    const body = String(init.body);
-    calls.push({ key: (init.headers as Record<string, string>)['Authorization'] ?? '', body });
-    return new Response(JSON.stringify({ choices: [{ message: reply(body), finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
-  }) as typeof fetch;
-}
-
-function reply(body: string): Record<string, unknown> {
-  const request = JSON.parse(body) as {
-    messages: Array<{ role: string }>;
-    tools?: Array<{ function: { name: string } }>;
-    response_format?: { json_schema?: { name: string } };
-  };
-  const schema = request.response_format?.json_schema?.name;
-  const tools = (request.tools ?? []).map((t) => t.function.name);
-  const turn = request.messages.filter((m) => m.role === 'tool').length;
-  if (tools.includes('push_branch')) {
-    return [call('push_branch'), call('open_pr', { title: 'Add a feature', body: 'It adds a feature.' })][turn] ?? { content: 'Opened the PR.' };
-  }
-  if (tools.includes('run_command')) {
-    return (
-      [call('run_command', { command: `env > ${join(dir, 'child-env')}` }), call('write_file', { path: 'src/feature.ts', content: 'export const x = 1;\n' })][turn] ?? {
-        content: '```src/feature.ts\nexport const x = 1;\n```',
-      }
-    );
-  }
-  if (schema === 'decision') return { content: JSON.stringify({ kind: 'split', children: CHILDREN }) };
-  if (schema === 'verdict') return { content: JSON.stringify({ pass: true, findings: [] }) };
-  return { content: 'ok' };
-}
-
-const CHILDREN = [
-  { localId: 'build', type: 'implement', title: 'Add the feature', spec: {}, dependsOn: [], scope: ['src/'], budgetShare: 0.6 },
-  { localId: 'ship', type: 'open-pr', title: 'Open the PR', spec: {}, dependsOn: ['build'], scope: ['src/'], budgetShare: 0.4 },
-];
-
-function call(name: string, args: Record<string, unknown> = {}): Record<string, unknown> {
-  return { content: null, tool_calls: [{ id: `c-${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] };
-}
-
 /** The scripted model until a leaf starts working, then a provider that turns the key down. */
 function refusingFrom(step: 'start' | 'build', status: number, message: string, calls: ModelCall[]): typeof fetch {
-  const model = scriptedModel(calls);
+  const model = scriptedModel(calls, 'true');
   return (async (url: string, init: RequestInit) => {
     const answer = await model(url, init);
     const refuses = step === 'start' || String(init.body).includes('"run_command"');
@@ -140,13 +94,12 @@ async function startWorker(opts: { credentialsOf: (jobId: string) => JobCredenti
   const queue = new MemoryJobQueue();
   const githubAuth: string[] = [];
   const provider: CredentialProvider = { forJob: async (job) => opts.credentialsOf(job.id), gitFor: async () => null };
-  const workspace = { repoRoot: checkout };
   const jobs = buildJobEngine({
     store,
     sharedStore: new InMemoryEventStore(),
     patterns: new InMemoryPatternStore(),
     host,
-    workspace,
+    workspace: { repoRoot: checkout },
     gitFor: provider.gitFor,
     modelFetch: opts.modelFetch,
     githubFetch: async (_url, init) => {
@@ -160,9 +113,8 @@ async function startWorker(opts: { credentialsOf: (jobId: string) => JobCredenti
     repos: [REPO],
     host: 'test',
     link: new CredentialedLink({ link: queue, provider, recordKeySource: async () => {} }),
-    listener: new Listener({ engine: jobs.engine, store, repoRoot: checkout }),
+    openJob: pinnedRuns(checkout, { jobs, store, log: { scopeReads: () => {} } }),
     store,
-    bindJob: (claimed) => jobs.bind(claimed, workspace),
     log: (line) => lines.push(line),
   });
   await queue.register({ id: 'w1', repos: [REPO], host: 'test' });
@@ -199,7 +151,7 @@ describe('what a job runs on', () => {
     ["the worker's own when it brings none", onHost, HOUSE_KEY, HOUSE_TOKEN],
   ])('is %s, and no secret can be read back', async (_name, credentials, key, token) => {
     const calls: ModelCall[] = [];
-    const { run, store, githubAuth, lines } = await startWorker({ credentialsOf: () => credentials, modelFetch: scriptedModel(calls) });
+    const { run, store, githubAuth, lines } = await startWorker({ credentialsOf: () => credentials, modelFetch: scriptedModel(calls, `env > ${join(dir, 'child-env')}`) });
     const job = await run('job-1');
 
     expect(job.state).toBe('done');
@@ -223,7 +175,7 @@ describe('what a job runs on', () => {
     const calls: ModelCall[] = [];
     const { run } = await startWorker({
       credentialsOf: (id) => (id === 'job-org' ? onOrgKey : onHouseKey),
-      modelFetch: scriptedModel(calls),
+      modelFetch: scriptedModel(calls, 'true'),
     });
     await run('job-org');
     expect(keysUsed(calls.splice(0))).toEqual([`Bearer ${ORG_KEY}`]);
@@ -232,7 +184,7 @@ describe('what a job runs on', () => {
   });
 
   it('must be something: with no key at all the job is blocked, saying which to set', async () => {
-    const { run } = await startWorker({ credentialsOf: () => onHost, modelFetch: scriptedModel([]), host: {} });
+    const { run } = await startWorker({ credentialsOf: () => onHost, modelFetch: scriptedModel([], 'true'), host: {} });
     expect(await run('job-1')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('OPENROUTER_API_KEY') as string });
   });
 });
