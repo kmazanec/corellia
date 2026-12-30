@@ -6,7 +6,7 @@
  */
 
 import type { Budget, MemoryPointer, Tier, Goal, Usage } from './goal.js';
-import type { Decision, DecisionBrief } from './decision.js';
+import type { ChildPlan, Decision, DecisionBrief } from './decision.js';
 import type { Report } from './report.js';
 import type { Verdict } from './verdict.js';
 import type { RiskClass } from './risk.js';
@@ -31,8 +31,12 @@ export type FactoryEvent =
   | { type: 'child-spawned'; at: number; goalId: string; childId: string; childType: string; dependsOn: string[] }
   /** The deterministic gate ran (compile, lint, types, impacted tests, scope, secret scan). */
   | { type: 'deterministic-checked'; at: number; goalId: string; verdict: Verdict }
-  /** A judge rendered a verdict at the parent's integrate edge, at a given tier. */
-  | { type: 'judge-verdict'; at: number; goalId: string; judgeType: string; verdict: Verdict; tier: Tier; usage?: Usage }
+  /**
+   * A judge rendered a verdict at the parent's integrate edge, at a given tier.
+   * `proposal` is the split a failing split verdict sent back. The log holds it
+   * nowhere else: `decided` carries only the split that was accepted.
+   */
+  | { type: 'judge-verdict'; at: number; goalId: string; judgeType: string; verdict: Verdict; tier: Tier; usage?: Usage; proposal?: ChildPlan[] }
   /** A cheap fixer applied the judge's prescriptions — the repair rung. */
   | { type: 'repair-applied'; at: number; goalId: string; prescriptions: string[]; usage?: Usage }
   /** The control loop escalated to a higher model tier, carrying the failed attempt. */
@@ -148,9 +152,10 @@ export type FactoryEvent =
   /**
    * An exogenous ground-truth outcome attached to a captured golden candidate
    * (golden-outcome-labels): the operator's merge/rejection of the eventual PR,
-   * or a human verdict confirming/refuting a judged criterion. Joined to
-   * `golden-candidate` events by `goalId` (the tree/candidate reference), so the
-   * `goldenCandidates` projection can report labeled pairs ready for curation.
+   * or a human verdict confirming/refuting a judged criterion. `goalId` is the
+   * goal the outcome is about, usually a tree's root; it covers every
+   * `golden-candidate` recorded in that goal's subtree, so the `goldenCandidates`
+   * projection can report labeled pairs ready for curation.
    *
    * Labels are exogenous BY CONSTRUCTION — never produced by any eval. This is
    * the justification regress terminating outside the system (DESIGN.md): the

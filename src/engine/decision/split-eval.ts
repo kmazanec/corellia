@@ -83,6 +83,7 @@ export async function judgeSplitDecision(params: {
     verdict,
     tier: params.tier,
     usage: judgeResult.usage,
+    ...(verdict.pass ? {} : { proposal: [...params.children] }),
   });
   await appendGoldenCandidate({
     enabled: params.goldenCapture,

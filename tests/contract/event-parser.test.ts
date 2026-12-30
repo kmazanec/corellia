@@ -45,6 +45,20 @@ describe('parseFactoryEvent pattern trust event', () => {
   });
 });
 
+describe('parseFactoryEvent judge verdict', () => {
+  const verdict = {
+    type: 'judge-verdict', at: 1, goalId: 'g1', judgeType: 'judge-split', tier: 'mid',
+    verdict: { pass: false, findings: [] },
+  };
+
+  it('keeps the split proposal a failing verdict sent back, which is optional', () => {
+    const proposal = [{ localId: 'a', type: 'implement', title: 'a', spec: {}, dependsOn: [], scope: [], budgetShare: 1 }];
+    expect(parseFactoryEvent({ ...verdict, proposal })).toEqual({ ...verdict, proposal });
+    expect(parseFactoryEvent(verdict)).toEqual(verdict);
+    expect(parseFactoryEvent({ ...verdict, proposal: 'a' })).toBeNull();
+  });
+});
+
 describe('parseFactoryEvent — front-door and external-world events', () => {
   const base = { at: 1, goalId: 'g1' };
   const proposal = {

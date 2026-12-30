@@ -18,6 +18,7 @@ import {
 } from './milestone/loop.js';
 import {
   assessMilestoneRound,
+  type RoundChecks,
   type RoundAssessment,
 } from './milestone/round-assessment.js';
 import { reDecideMilestoneRound } from './milestone/redecide-round.js';
@@ -63,6 +64,8 @@ export function createSplitRunner(deps: {
   checkpointShaMemo: CheckpointShaMemo;
   regionScanner: RegionScanner | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
+  /** How a round's acceptance criteria are run; omit to run them in the sandbox. */
+  roundChecks?: RoundChecks | undefined;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
   decideSkillBlock: (goalType: string) => string | undefined;
@@ -142,6 +145,7 @@ export function createSplitRunner(deps: {
       store: deps.store,
       now: deps.now,
       checkContext: deps.checkContextFor(goal.id),
+      roundChecks: deps.roundChecks,
       goldenCapture: deps.goldenCapture,
       ...(worktree !== undefined ? { amendable: { worktree, moved: movedAnchors } } : {}),
       ...(brainConfig !== undefined ? { brainConfig } : {}),

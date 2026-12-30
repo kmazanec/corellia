@@ -31,6 +31,26 @@ export interface RoundAssessment {
   diffDigest: string[];
 }
 
+/** Runs one acceptance criterion against the round's merged artifact. */
+export type CriterionRunner = (
+  criterion: AcceptanceCriterion,
+  goal: Goal,
+  artifact: Artifact | null,
+  checkContext: CheckContext | undefined,
+) => Promise<{ ok: boolean; detail: string }>;
+
+/** How a round's checks are run. */
+export interface RoundChecks {
+  criterion: CriterionRunner;
+  /** Whether the round holds what the commission declared it needs from outside. */
+  needs: (goal: Goal, artifact: Artifact | null, checkContext: CheckContext | undefined) => Promise<CheckResult[]>;
+}
+
+const IN_SANDBOX: RoundChecks = {
+  criterion: (criterion, goal, artifact, checkContext) => criterionToCheck(criterion).run(goal, artifact, checkContext),
+  needs: commissionNeedResults,
+};
+
 export async function assessMilestoneRound(params: {
   goal: Goal;
   criteriaArtifact: Artifact | null;
@@ -40,6 +60,8 @@ export async function assessMilestoneRound(params: {
   store: EventStore;
   now: () => number;
   checkContext: CheckContext | undefined;
+  /** Omit to run the checks in the sandbox. */
+  roundChecks?: RoundChecks | undefined;
   goldenCapture: boolean;
   /** Lets a stale anchor move (ADR-062). Absent when the goal has no worktree. */
   amendable?: AnchorAmendmentState;
@@ -48,13 +70,14 @@ export async function assessMilestoneRound(params: {
 }): Promise<RoundAssessment> {
   const parsed = parseAcceptanceCriteria(params.criteriaArtifact);
   const minted = parsed.ok ? parsed.criteria : [];
-  const { amendable } = params;
+  const { amendable, roundChecks = IN_SANDBOX } = params;
   let criteria = amendable === undefined ? minted : withMovedAnchors(minted, amendable.moved);
   const criteriaResults = await runCriteriaChecks({
     goal: params.goal,
     artifact: params.mergedArtifact,
     criteria,
     checkContext: params.checkContext,
+    runCriterion: roundChecks.criterion,
   });
   // What the commission declared it needs from outside is held to every round,
   // whether or not the author of the criteria mentioned it. It never stands in for
@@ -62,7 +85,7 @@ export async function assessMilestoneRound(params: {
   const needResults =
     criteria.length === 0
       ? []
-      : await commissionNeedResults(params.goal, params.mergedArtifact, params.checkContext);
+      : await roundChecks.needs(params.goal, params.mergedArtifact, params.checkContext);
   let checkResults = [...criteriaResults, ...needResults];
   const proposed = amendable === undefined ? [] : supportedAmendments(params.goal, criteria, checkResults, amendable);
 
@@ -76,7 +99,7 @@ export async function assessMilestoneRound(params: {
   if (amendable !== undefined && proposed.length > 0 && judgeVerdict.pass) {
     await acceptAmendments(params, proposed, amendable.moved);
     criteria = withMovedAnchors(criteria, amendable.moved);
-    checkResults = await rerunAmended(params, criteria, checkResults, proposed);
+    checkResults = await rerunAmended({ ...params, runCriterion: roundChecks.criterion }, criteria, checkResults, proposed);
   }
   const passingCount = checkResults.filter((result) => result.ok).length;
   const diffDigest = checkResults
@@ -129,7 +152,12 @@ async function acceptAmendments(
 
 /** Run each moved probe, so the round counts a check that ran and not an assumption. */
 async function rerunAmended(
-  params: { goal: Goal; mergedArtifact: Artifact | null; checkContext: CheckContext | undefined },
+  params: {
+    goal: Goal;
+    mergedArtifact: Artifact | null;
+    checkContext: CheckContext | undefined;
+    runCriterion: CriterionRunner;
+  },
   criteria: AcceptanceCriterion[],
   checkResults: CheckResult[],
   amended: AnchorAmendment[],
@@ -140,6 +168,7 @@ async function rerunAmended(
     artifact: params.mergedArtifact,
     criteria: criteria.filter((criterion) => ids.has(criterion.id)),
     checkContext: params.checkContext,
+    runCriterion: params.runCriterion,
   });
   return checkResults.map((result) => rerun.find((fresh) => fresh.id === result.id) ?? result);
 }
@@ -149,10 +178,12 @@ async function runCriteriaChecks(params: {
   artifact: Artifact | null;
   criteria: AcceptanceCriterion[];
   checkContext: CheckContext | undefined;
+  runCriterion: CriterionRunner;
 }): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   for (const criterion of params.criteria) {
-    const result = await criterionToCheck(criterion).run(
+    const result = await params.runCriterion(
+      criterion,
       params.goal,
       params.artifact,
       params.checkContext,

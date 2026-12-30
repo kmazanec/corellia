@@ -192,6 +192,8 @@ describe('split acceptance policy', () => {
     expect(evt.judgeType).toBe('split-structure');
     expect(evt.verdict.pass).toBe(false);
     expect(evt.verdict.failureSignature).toContain('requires a non-empty scope');
+    // The proposal it sent back is in no other event: `decided` holds only the accepted split.
+    expect(evt.proposal).toEqual(invalid.children);
   });
 
   it('blocks when a must-decompose goal answers satisfy twice (once corrected) after a rejected split', async () => {

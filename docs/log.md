@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Observability and replay** landed. A LangSmith trace adapter shares one projection
+  with OTLP. `corellia replay` re-runs today's engine over a recorded run and reports
+  the first difference. Outcome labels reach the Postgres log and cover the whole tree.
+  Issue `observability-pluggable-tracing` awaits a trace sent to a real backend.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/09-observability-and-replay.md).
 - **Memory governance** landed (ADR-060, live proof pending). Leaves state lessons and
   name the memories they used, and only those are credited. Every write is checked
   for contradiction, and a trusted memory is never displaced by a new claim.

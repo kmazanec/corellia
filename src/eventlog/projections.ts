@@ -9,6 +9,7 @@ import type { Decision } from '../contract/decision.js';
 import type { Tier, Usage } from '../contract/goal.js';
 import type { SplitMemo } from '../contract/pattern.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
+import { labelsBySubtree, type GoldenLabel } from './golden-labels.js';
 
 export { projectMemory } from '../memory/ledger.js';
 
@@ -696,22 +697,14 @@ export { renderTree } from './goal-tree.js';
 // goldenCandidates
 // ──────────────────────────────────────────────
 
-/**
- * The exogenous ground-truth outcome joined to a candidate from a `golden-label`
- * event: the label itself, who/what delivered it, and optional context.
- */
-export interface GoldenLabel {
-  outcome: 'merged' | 'rejected' | 'confirmed' | 'refuted';
-  source: string;
-  note?: string;
-  at: number;
-}
+export type { GoldenLabel } from './golden-labels.js';
 
 /**
  * One captured golden-set candidate: a reference to a judge run (by digest)
  * plus provenance fields (verdict, tier, model when available). When an
- * exogenous `golden-label` for the same tree (goalId) exists, `label` carries
- * the ground truth the candidate can be curated and calibrated against.
+ * exogenous `golden-label` covers the goal, on the goal itself or on an ancestor,
+ * `label` carries the ground truth the candidate can be curated and calibrated
+ * against.
  */
 export interface GoldenCandidate {
   goalId: string;
@@ -722,40 +715,30 @@ export interface GoldenCandidate {
   tier: import('../contract/goal.js').Tier;
   model?: string;
   at: number;
-  /** The exogenous outcome, joined by goalId. Absent until a label arrives. */
+  /** The exogenous outcome covering this goal. Absent until a label arrives. */
   label?: GoldenLabel;
 }
 
 /**
  * Fold `golden-candidate` events into a per-judgeType index, joining each
- * candidate to its exogenous `golden-label` (by `goalId`) when one exists.
+ * candidate to the exogenous `golden-label` that covers its goal, when one does.
  *
  * A tree's golden candidates and its outcome label are separate append-only
  * events (the label arrives later, from a merge/rejection or a human verdict —
- * ADR-024). This projection is the join: every candidate for a labeled tree
- * carries the label; the LAST label appended for a tree wins (a re-label
- * corrects an earlier one). Latest-appended order within each judgeType group
- * is preserved. Only `golden-candidate` and `golden-label` events contribute.
+ * ADR-024). This projection is the join: labelling a tree's root labels every
+ * verdict recorded anywhere in the tree, a label nearer to a verdict overrides
+ * the root's, and the last label appended to a goal wins (see
+ * {@link labelsBySubtree}). Latest-appended order within each judgeType group is
+ * preserved.
  */
 export function goldenCandidates(events: FactoryEvent[]): Record<string, GoldenCandidate[]> {
-  const labelByGoal = new Map<string, GoldenLabel>();
-  for (const e of events) {
-    if (e.type === 'golden-label') {
-      labelByGoal.set(e.goalId, {
-        outcome: e.outcome,
-        source: e.source,
-        at: e.at,
-        ...(e.note !== undefined ? { note: e.note } : {}),
-      });
-    }
-  }
-
+  const labelFor = labelsBySubtree(events);
   const result: Record<string, GoldenCandidate[]> = {};
 
   for (const e of events) {
     if (e.type === 'golden-candidate') {
       const bucket = result[e.judgeType];
-      const label = labelByGoal.get(e.goalId);
+      const label = labelFor(e.goalId);
       const candidate: GoldenCandidate = {
         goalId: e.goalId,
         judgeType: e.judgeType,

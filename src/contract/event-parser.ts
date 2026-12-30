@@ -114,7 +114,8 @@ const EVENT_VALIDATORS = {
     hasString(event, 'judgeType') &&
     hasObject(event, 'verdict') &&
     hasSetValue(event, 'tier', TIERS) &&
-    hasOptionalObject(event, 'usage'),
+    hasOptionalObject(event, 'usage') &&
+    (event['proposal'] === undefined || Array.isArray(event['proposal'])),
   'repair-applied': (event) => hasStringArray(event, 'prescriptions') && hasOptionalObject(event, 'usage'),
   'tier-escalated': (event) => hasSetValue(event, 'from', TIERS) && hasSetValue(event, 'to', TIERS),
   blocked: (event) => hasObject(event, 'brief') && hasSetValue(event, 'resolution', BRIEF_RESOLUTIONS),

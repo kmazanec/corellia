@@ -96,6 +96,7 @@ export async function acceptSplitDecision(params: {
         judgeType: SPLIT_STRUCTURE_CHECK,
         verdict: failVerdict,
         tier: params.tier,
+        proposal: decision.children,
       });
 
       if (isomorphicSplitFailure(priorVerdict, failVerdict)) {

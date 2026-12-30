@@ -1222,6 +1222,48 @@ describe('goldenCandidates projection', () => {
     expect(result['judge-impl']![0]!.label!.outcome).toBe('rejected');
     expect(result['judge-impl']![0]!.label!.note).toBe('reverted');
   });
+
+  describe('a label covers the labelled goal\'s subtree', () => {
+    const receivedUnder = (goalId: string, parentId: string | null): FactoryEvent => {
+      const event = baseGoal() as Extract<FactoryEvent, { type: 'goal-received' }>;
+      return { ...event, goalId, goal: { ...event.goal, id: goalId, parentId } };
+    };
+    const outcomes = (events: FactoryEvent[]) =>
+      Object.fromEntries((goldenCandidates(events)['judge-impl'] ?? []).map((c) => [c.goalId, c.label?.outcome]));
+
+    // Ids carry no path, so only the recorded parentage can relate these goals.
+    const tree: FactoryEvent[] = [
+      receivedUnder('top', null),
+      receivedUnder('module', 'top'),
+      receivedUnder('leaf', 'module'),
+      receivedUnder('other', 'top'),
+      ...['top', 'module', 'leaf', 'other'].map((id) => goldenEventForTree(id, 'judge-impl', true)),
+    ];
+
+    it('labels every descendant\'s verdicts from the root', () => {
+      expect(outcomes([...tree, labelEvent('top', 'merged')])).toEqual({
+        top: 'merged', module: 'merged', leaf: 'merged', other: 'merged',
+      });
+    });
+
+    it('lets a nearer label override the root, whichever arrived first', () => {
+      const expected = { top: 'merged', module: 'refuted', leaf: 'refuted', other: 'merged' };
+      expect(outcomes([...tree, labelEvent('top', 'merged'), labelEvent('module', 'refuted')])).toEqual(expected);
+      expect(outcomes([...tree, labelEvent('module', 'refuted'), labelEvent('top', 'merged')])).toEqual(expected);
+    });
+
+    it('never labels upwards or across trees', () => {
+      const elsewhere = [receivedUnder('elsewhere', null), goldenEventForTree('elsewhere', 'judge-impl', true)];
+      expect(outcomes([...tree, ...elsewhere, labelEvent('module', 'rejected')])).toEqual({
+        top: undefined, module: 'rejected', leaf: 'rejected', other: undefined, elsewhere: undefined,
+      });
+    });
+
+    it('ends the walk on a log whose recorded parentage loops', () => {
+      const loop = [receivedUnder('a', 'b'), receivedUnder('b', 'a'), goldenEventForTree('a', 'judge-impl', true)];
+      expect(outcomes([...loop, labelEvent('unrelated', 'merged')])).toEqual({ a: undefined });
+    });
+  });
 });
 
 describe('labeledGoldenCandidates projection', () => {

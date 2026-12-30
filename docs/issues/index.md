@@ -92,7 +92,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [live-model-ci-smoke](live-model-ci-smoke.md) | future-work | fixed-pending-live-proof | tests, ci, brain, live-proof, smoke |
 | [maintenance-schedule](maintenance-schedule.md) | future-work | open | listener, jobs, scheduler, consolidation, calibration, knowledge-refresh |
 | [milestone-loop-step-8-slice-nesting](milestone-loop-step-8-slice-nesting.md) | future-work | open | milestone-loop, engine |
-| [observability-pluggable-tracing](observability-pluggable-tracing.md) | idea | partially-fixed | observability, eventlog, daemon, cli, tracing, langsmith, otel, dx |
+| [observability-pluggable-tracing](observability-pluggable-tracing.md) | idea | fixed-pending-live-proof | observability, eventlog, daemon, cli, tracing, langsmith, otel, dx |
 | [operator-checks-are-optional](operator-checks-are-optional.md) | bug | open | acceptance-criteria, declared-scripts, milestone-loop, commission |
 | [partial-delivery-on-blocked-dependency](partial-delivery-on-blocked-dependency.md) | idea | fixed-pending-live-proof | in-run-stall, engine, partial-delivery, collect |
 | [pattern-trust-promotion-unwired](pattern-trust-promotion-unwired.md) | bug | fixed-pending-live-proof | engine, flywheel, split-memo, pattern-trust, human-gate |
@@ -120,7 +120,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | fixed-pending-live-proof | engine, memory, governance, consolidation |
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | open | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
-| [ride-along-items](ride-along-items.md) | future-work | partially-fixed | ride-along, future-work, roadmap |
+| [ride-along-items](ride-along-items.md) | future-work | fixed-pending-live-proof | ride-along, future-work, roadmap |
 | [roadmap-non-goals](roadmap-non-goals.md) | idea | open | roadmap, non-goals, deferred |
 | [tier-band-semantics](tier-band-semantics.md) | idea | fixed-pending-live-proof | brain, model-catalog, tiers, docs, adr-needed |
 | [vision-needs-wiring](vision-needs-wiring.md) | bug | fixed-pending-live-proof | brain, model-catalog, vision, critique-ui, judge |

@@ -25,7 +25,6 @@
  */
 
 import { loadDotEnv } from '../env.js';
-import { PgEventStore } from '../substrate/pg-event-store.js';
 import { Listener } from '../listener/listener.js';
 import { preserveInFlight } from './preserve.js';
 import { FrontDoorServer } from './http-server.js';
@@ -52,7 +51,7 @@ const token: string = tokenEnv;
 
 // ── Substrate selection (AC 7) ────────────────────────────────────────────────
 
-const { store, close: closeStore } = buildStore();
+const { store, close: closeStore, pg: pgStore } = buildStore();
 
 // ── Standing envelope ─────────────────────────────────────────────────────────
 
@@ -193,9 +192,7 @@ process.on('SIGTERM', () => {
 
 async function start(): Promise<void> {
   // Ensure schema exists for Pg (no-op for JSONL).
-  if (store instanceof PgEventStore) {
-    await store.ensureSchema();
-  }
+  await pgStore?.ensureSchema();
 
   // Build the split-memo pattern store (async: Pg schema or event-log rehydration),
   // then wire the engine + listener + server on top of it.
