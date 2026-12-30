@@ -4,13 +4,14 @@
  * them. It checks what GitHub checks (the client secret, PKCE, one-time codes and
  * refresh tokens, the App's JWT signature, an installation token's repo and
  * permissions), so a flow that would fail there fails here. What a repo holds is
- * in `fake-github-repos.ts`.
+ * in `fake-github-repos.ts`, and its pull requests in `fake-pull-requests.ts`.
  */
 
 import { createHash, createHmac, createVerify, generateKeyPairSync, randomBytes } from 'node:crypto';
 
 import type { GitHubApp } from '../src/identity/app-registry.js';
-import { FakeRepos } from './fake-github-repos.js';
+import { FakeRepos, type RepoAnswer } from './fake-github-repos.js';
+import { FakePullRequests } from './fake-pull-requests.js';
 
 export type Permission = 'pull' | 'triage' | 'push' | 'maintain' | 'admin';
 
@@ -46,11 +47,23 @@ interface MintRequest {
 /** What an installation token reaches. */
 interface InstallationToken {
   repos: Repo[];
-  permissions: string[];
+  permissions: Installation['permissions'];
   expiresAt: number;
 }
 
-const GRANTED = { contents: 'write', pull_requests: 'write', metadata: 'read', checks: 'read', issues: 'read', members: 'read' } as const;
+const GRANTED = {
+  contents: 'write',
+  pull_requests: 'write',
+  metadata: 'read',
+  checks: 'read',
+  actions: 'read',
+  statuses: 'read',
+  issues: 'read',
+  members: 'read',
+} as const;
+
+/** How the endpoint about one collaborator names what they were given. */
+const LEGACY_ROLES = { pull: 'read', triage: 'read', push: 'write', maintain: 'write', admin: 'admin' } as const;
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -81,6 +94,7 @@ export class FakeGitHub {
   readonly manifestCodes = new Set<string>();
   /** Branches, commits, checks, and issues. */
   readonly repos = new FakeRepos();
+  readonly pulls: FakePullRequests;
 
   readonly #now: () => number;
   readonly #accounts = new Map<string, Account>();
@@ -96,6 +110,13 @@ export class FakeGitHub {
 
   constructor(now: () => number) {
     this.#now = now;
+    this.pulls = new FakePullRequests({
+      now,
+      repos: this.repos,
+      repoId: (slug) => this.repo(slug).id,
+      account: (login) => this.#person(login),
+      permission: (login, slug) => this.#collaborator(login, slug),
+    });
   }
 
   user(login: string): Account {
@@ -210,10 +231,14 @@ export class FakeGitHub {
     const url = new URL(String(input));
     this.calls.push(url.pathname);
     if (this.down) throw new TypeError('fetch failed');
-    const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
-    const answer = url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : this.#api(url, token, init?.body);
+    const headers = new Headers(init?.headers);
+    const token = headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+    const answer =
+      url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : (this.pulls.download(url, headers) ?? this.#api(url, token, init));
     await this.onAnswer?.(url.pathname);
-    return answer;
+    // Redirects are followed for whoever does not ask to see them, with the headers they sent.
+    const next = answer.headers.get('location');
+    return next === null || init?.redirect === 'manual' ? answer : this.fetch(next, init);
   };
 
   #account(login: string, type: Account['type']): Account {
@@ -248,13 +273,13 @@ export class FakeGitHub {
     return json({ access_token: access, refresh_token: refresh, expires_in: 28_800, token_type: 'bearer', scope: '' });
   }
 
-  #api(url: URL, token: string, body: unknown): Response {
+  #api(url: URL, token: string, { method = 'GET', body }: RequestInit = {}): Response {
     const path = url.pathname;
     const conversion = /^\/app-manifests\/([^/]+)\/conversions$/.exec(path);
     if (conversion) return this.#convert(decodeURIComponent(conversion[1]!));
     if (path.startsWith('/app/') || path.endsWith('/installation')) return isAppJwt(token) ? this.#asApp(path, body) : json({ message: 'Bad credentials' }, 401);
     const installed = this.#installationTokens.get(token);
-    if (installed) return this.#asInstallation(url, installed);
+    if (installed) return this.#asInstallation(url, installed, method, body === undefined ? undefined : JSON.parse(String(body)));
     const session = this.#access.get(token);
     if (!session || session.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
     return this.#asUser(path, url, [...this.#accounts.values()].find((a) => a.id === session.userId)!);
@@ -293,17 +318,44 @@ export class FakeGitHub {
     if (!granted || repos.length < asked.length) return json({ message: 'The permissions or repositories requested are not granted to this installation.' }, 422);
     const token = secret('ghs');
     const expiresAt = this.#now() + 3_600_000;
-    this.#installationTokens.set(token, { repos, permissions: Object.keys(permissions), expiresAt });
+    this.#installationTokens.set(token, { repos, permissions, expiresAt });
     return json({ token, expires_at: new Date(expiresAt).toISOString() }, 201);
   }
 
-  #asInstallation(url: URL, token: InstallationToken): Response {
+  #asInstallation(url: URL, token: InstallationToken, method: string, body: unknown): Response {
     if (token.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
     if (url.pathname === '/installation/repositories') return json({ total_count: token.repos.length, repositories: token.repos });
-    const answer = this.repos.answer(url);
+    const answer = url.pathname === '/graphql' ? this.#graphql(body) : this.#aboutRepo(url, method, body);
     if (answer === null || !token.repos.some((r) => r.full_name === answer.repo)) return json({ message: 'Not Found' }, 404);
-    if (!token.permissions.includes(answer.needs)) return json({ message: 'Resource not accessible by integration' }, 403);
-    return json(answer.body, answer.status);
+    const held = token.permissions[answer.needs];
+    if (held === undefined || (answer.write !== undefined && held !== 'write')) return json({ message: 'Resource not accessible by integration' }, 403);
+    if (answer.location !== undefined) return new Response(null, { status: answer.status, headers: { location: answer.location } });
+    if (answer.paged && answer.status === 200) return page(url, answer.member ?? null, answer.body as unknown[]);
+    return json(answer.write?.() ?? answer.body, answer.status);
+  }
+
+  #aboutRepo(url: URL, method: string, body: unknown): RepoAnswer | null {
+    const [, slug, path = ''] = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname) ?? [];
+    return slug === undefined ? null : (this.pulls.answer({ method, slug, path, body }) ?? this.repos.answer(url));
+  }
+
+  #graphql(body: unknown): RepoAnswer {
+    const { variables } = body as { variables: { owner: string; name: string; number: number } };
+    const repo = `${variables.owner}/${variables.name}`;
+    return { repo, needs: 'pull_requests', status: 200, body: this.pulls.graphql(repo, { variables }) };
+  }
+
+  #collaborator(login: string, slug: string) {
+    if (!this.#accounts.has(login)) return null;
+    const user = this.#person(login);
+    const held = this.#permissions.get(`${user.id}:${slug}`);
+    return { permission: held === undefined ? ('none' as const) : LEGACY_ROLES[held], user };
+  }
+
+  /** Whoever writes on GitHub: a person, or the bot an App acts as. */
+  #person(login: string) {
+    const { id } = this.#account(login, 'User');
+    return { id, login, type: login.endsWith('[bot]') ? ('Bot' as const) : ('User' as const) };
   }
 
   #asUser(path: string, url: URL, user: Account): Response {
@@ -334,10 +386,11 @@ function flags(permission: Permission): Record<string, boolean> {
   return Object.fromEntries(order.map((p, i) => [p, i <= order.indexOf(permission)]));
 }
 
-function page(url: URL, member: string, all: unknown[]): Response {
+function page(url: URL, member: string | null, all: unknown[]): Response {
   const size = Number(url.searchParams.get('per_page') ?? 30);
   const start = (Number(url.searchParams.get('page') ?? 1) - 1) * size;
-  return json({ total_count: all.length, [member]: all.slice(start, start + size) });
+  const shown = all.slice(start, start + size);
+  return json(member === null ? shown : { total_count: all.length, [member]: shown });
 }
 
 function isAppJwt(token: string): boolean {

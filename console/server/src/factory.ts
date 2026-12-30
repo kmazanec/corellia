@@ -76,6 +76,9 @@ export {
   type Triage,
   type TriagePolicy,
 } from '../../../src/triage/triage.js';
+export { FACTORY_COMMENT_MARKER, isFactoryComment } from '../../../src/pull-requests/comment-marker.js';
+export type { CheckSnapshot, Direction, Feedback, PullRequestRecord, PullRequestSnapshot } from '../../../src/pull-requests/types.js';
+export { maskSecretValues } from '../../../src/library/secret-values.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema } from '../../../src/substrate/job-schema.js';

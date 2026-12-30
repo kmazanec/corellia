@@ -60,11 +60,7 @@ export class GitHubReader {
 
   constructor({ apps, fetchImpl, now }: { apps: AppRegistry; fetchImpl: typeof fetch; now: () => number }) {
     this.#fetch = fetchImpl;
-    const appKey = async () => {
-      const app = await apps.current();
-      if (app === null) throw new Error('no GitHub App is configured');
-      return app;
-    };
+    const appKey = () => apps.required();
     this.#code = new RepoTokens({ appKey, fetchImpl, now, permissions: { contents: 'read', checks: 'read', metadata: 'read' } });
     this.#issues = new RepoTokens({ appKey, fetchImpl, now, permissions: { issues: 'read', metadata: 'read' } });
   }

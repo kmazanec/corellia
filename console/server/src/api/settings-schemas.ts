@@ -121,6 +121,7 @@ export const ConfigureRepoRequest = z
     ceilingUsd: z.number().positive().max(1000).nullable().openapi({ description: "The most one job may spend; null for the factory's default" }),
     declaredScripts: DeclaredScripts.openapi({ description: 'Replaces every declared script' }),
     declaredCaptures: DeclaredCaptures.openapi({ description: 'Replaces every declared capture' }),
+    followPullRequests: z.boolean().openapi({ description: 'Whether the factory answers reviews and fixes failing checks on the pull requests it opens here. How they end is recorded either way' }),
   })
   .partial()
   .openapi('ConfigureRepoRequest');
@@ -144,6 +145,7 @@ export const RegisteredRepo = z
     stackWarning: z.string().nullable().openapi({ description: 'Why the workers may not be able to run its scripts' }),
     declaredScripts: DeclaredScripts,
     declaredCaptures: DeclaredCaptures,
+    followPullRequests: z.boolean(),
     configuredBy: z.string().nullable(),
     configuredAt: z.number().int().nullable(),
     lastSyncedAt: z.number().int().nullable(),

@@ -16,12 +16,18 @@ export const CONSOLE_PATHS = {
   webhook: '/api/github/webhook',
 } as const;
 
-/** The App's permissions: what a job needs on a repo, reading issues people label for the factory, and reading org membership. Nothing writes at the org level. */
+/**
+ * The App's permissions: what a job needs on a repo, reading the issues people label
+ * for the factory and what CI says of its pull requests, and reading org membership.
+ * Nothing writes at the org level.
+ */
 const PERMISSIONS = {
   contents: 'write',
   pull_requests: 'write',
   metadata: 'read',
   checks: 'read',
+  actions: 'read',
+  statuses: 'read',
   issues: 'read',
   members: 'read',
 } as const;
@@ -42,7 +48,18 @@ export function appManifest(origin: string): Record<string, unknown> {
     setup_on_update: true,
     public: true,
     // Installation and authorization events reach every App without a subscription.
-    default_events: ['organization', 'repository', 'push', 'check_suite', 'issues'],
+    default_events: [
+      'organization',
+      'repository',
+      'push',
+      'check_suite',
+      'status',
+      'issues',
+      'issue_comment',
+      'pull_request',
+      'pull_request_review',
+      'pull_request_review_comment',
+    ],
     default_permissions: PERMISSIONS,
   };
 }

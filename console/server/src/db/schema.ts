@@ -196,6 +196,7 @@ export const corelliaRepos = pgTable('corellia_repos', {
   declaredCaptures: jsonb('declared_captures').$type<DeclaredCaptures>().notNull().default({}),
   configuredBy: text('configured_by'),
   configuredAt: bigint('configured_at', { mode: 'number' }),
+  followPullRequests: boolean('follow_pull_requests').notNull().default(true),
 });
 
 /** Repos an admin removed, by GitHub's id. Written by the factory's `removeRepo`; workers delete clones by it. */
