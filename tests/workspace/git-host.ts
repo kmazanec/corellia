@@ -21,7 +21,7 @@ export interface GitHost {
   stalled: boolean;
   /** How many requests have come in. */
   requests: number;
-  /** Write files to a branch of a repo, making both as needed. A new branch starts at the last commit made, one that exists at its own head when `from` names it. Returns the new commit. */
+  /** Write files to a branch of a repo, making both as needed. The commit goes on top of `from`, or of the last one made here. Returns the new commit. */
   commit(repo: string, files: Record<string, string>, branch?: string, from?: string): string;
   /** Run git in the hosted repo. */
   git(repo: string, ...args: string[]): string;

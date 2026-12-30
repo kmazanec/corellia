@@ -110,7 +110,7 @@ function placeOf(item: ReviewItem): string {
     case 'check':
       return `the failing check ${JSON.stringify(item.name)}`;
     case 'conflict':
-      return 'a conflict with the base branch';
+      return "a conflict with the base branch, in the factory's own words except where they are quoted";
   }
 }
 
