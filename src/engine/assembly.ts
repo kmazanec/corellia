@@ -39,6 +39,8 @@ import { join, isAbsolute } from 'node:path';
 import { openTreeWorktree, type TreeWorktree } from './worktree.js';
 import { reapTreeWorktrees } from './worktree-reaper.js';
 import { retrievalTools, type RetrievalDeps } from '../library/retrieval.js';
+import type { SemanticIndex } from '../library/semantic-search/semantic-index.js';
+import { semanticSearchTools } from '../library/semantic-search/tool.js';
 import { scanImports } from '../library/imports.js';
 import { projectKnowledge } from '../eventlog/projections.js';
 import {
@@ -87,6 +89,12 @@ export interface SandboxConfig {
    * governs the retrieval tools the broker exposes.
    */
   knowledge?: boolean;
+  /**
+   * The repo's embedding index (ADR-057). When present, the broker carries
+   * `semantic_search`; absent (no embedding provider configured), no leaf is
+   * offered the tool.
+   */
+  semanticIndex?: SemanticIndex;
   /**
    * Optional PR-boundary wiring (ADR-025). When present, registers `push_branch`
    * and `open_pr` ToolImpls in the broker for trees whose goal type holds
@@ -369,6 +377,7 @@ export async function openSandboxAssembly(
       runScriptImpl,
       runCommandImpl,
       ...knowledgeTools,
+      ...semanticSearchTools(config.semanticIndex, { root, repoRoot: config.repoRoot }),
       ...prTools,
       ...issueTools,
       ...webToolImpls,
@@ -456,7 +465,9 @@ export function openLearnAssembly(
       fileTools.readFile,
       fileTools.listDir,
       fileTools.search,
+      fileTools.headSha,
       ...knowledgeTools,
+      ...semanticSearchTools(config.semanticIndex, { root, repoRoot: config.repoRoot }),
       ...webToolImpls,
     ],
   });

@@ -27,6 +27,10 @@ export function isToolGranted(grants: string[]): boolean {
 /**
  * Derive the ToolDef array the brain receives for a step, from the intersection
  * of the type's grants and GRANT_TOOL_MAP. The broker remains the executor.
+ *
+ * A broker that lists its tools offers only those: a granted tool it does not
+ * carry (one whose provider is not configured, say) would refuse every call, so
+ * the brain never sees it.
  */
 export function deriveToolDefs(
   grants: string[],
@@ -34,14 +38,15 @@ export function deriveToolDefs(
 ): ToolDef[] {
   const brokerDefMap = broker?.defs !== undefined
     ? new Map(broker.defs().map((def) => [def.name, def] as const))
-    : new Map<string, ToolDef>();
+    : undefined;
 
   const defs: ToolDef[] = [];
   for (const [toolName, toolGrants] of Object.entries(GRANT_TOOL_MAP)) {
     if (!toolGrants.some((grant) => grants.includes(grant))) {
       continue;
     }
-    defs.push(brokerDefMap.get(toolName) ?? fallbackToolDef(toolName));
+    const def = brokerDefMap === undefined ? fallbackToolDef(toolName) : brokerDefMap.get(toolName);
+    if (def !== undefined) defs.push(def);
   }
   return defs;
 }

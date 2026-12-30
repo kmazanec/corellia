@@ -65,9 +65,10 @@ export type FactoryEvent =
    * The broker mediated a tool call: it ran, or it was refused with a reason.
    * `args` is a bounded, structured summary of the salient call arguments (path,
    * pattern, target, offset, …) for observability — never the bulk payload, which
-   * is reduced to a length attribute (e.g. `content_len`).
+   * is reduced to a length attribute (e.g. `content_len`). `usage` is what the
+   * tool itself spent with a provider, for the few tools that call one.
    */
-  | { type: 'tool-call'; at: number; goalId: string; tool: string; callId: string; outcome: 'ran' | 'refused'; reason?: string; args?: Record<string, string | number> }
+  | { type: 'tool-call'; at: number; goalId: string; tool: string; callId: string; outcome: 'ran' | 'refused'; reason?: string; args?: Record<string, string | number>; usage?: Usage }
   /** One step of the engine-owned tool loop resolved to tool calls or an artifact. */
   | { type: 'step'; at: number; goalId: string; index: number; outputKind: 'tool-calls' | 'artifact'; usage?: Usage }
   /** A repo-declared script ran in the tree's sandbox; output retained by ref. */

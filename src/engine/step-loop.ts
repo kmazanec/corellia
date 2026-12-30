@@ -255,6 +255,7 @@ export async function runStepLoop(params: {
       seenCalls,
       callKeyByCallId,
       readOutputCache,
+      debitUsage: params.debitUsage,
       state: {
         remainingToolCalls,
         toolCallsMade,

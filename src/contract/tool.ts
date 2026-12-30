@@ -10,7 +10,7 @@
  * record it, so the leaf sees why it was denied and so does the human.
  */
 
-import type { Goal } from './goal.js';
+import type { Goal, Usage } from './goal.js';
 
 /**
  * A tool the broker can execute, described as data. The `parameters` field is a
@@ -51,6 +51,8 @@ export interface ToolResult {
   ok: boolean;
   /** The tool output on success, or the refusal/error reason on failure. */
   output: string;
+  /** What the call spent with a provider, when it made one; debited like a model call. */
+  usage?: Usage;
 }
 
 /**
@@ -66,9 +68,10 @@ export interface ToolImpl {
   /**
    * Perform the tool's effect for a goal with already-validated args, reporting
    * success or a tool-level failure. The broker has already checked grant and
-   * scope and debited the budget before calling this.
+   * scope and debited the budget before calling this. A tool that pays a provider
+   * reports what it spent as `usage`, whether or not the call succeeded.
    */
-  execute(goal: Goal, args: Record<string, unknown>): Promise<{ ok: boolean; output: string }>;
+  execute(goal: Goal, args: Record<string, unknown>): Promise<{ ok: boolean; output: string; usage?: Usage }>;
 }
 
 /**

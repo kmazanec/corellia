@@ -567,7 +567,8 @@ function finalise(acc: Accumulator): UsageTotals {
  * Fold usage-bearing events into per-goal and per-tree token/dollar totals.
  *
  * Events that carry usage: produced (required), decided (optional),
- * judge-verdict (optional), repair-applied (optional), step (optional).
+ * judge-verdict (optional), repair-applied (optional), step (optional),
+ * tool-call (optional: a tool that itself paid a provider).
  * All other event members are visited but do not contribute to cost totals.
  * Satisfies the exhaustive-switch discipline from ADR-003.
  */
@@ -620,7 +621,8 @@ export function costSummary(events: FactoryEvent[]): CostSummary {
         break;
       }
 
-      case 'step': {
+      case 'step':
+      case 'tool-call': {
         if (e.usage !== undefined) {
           const t = ensure(e.goalId);
           addUsage(t, e.usage);
@@ -646,7 +648,6 @@ export function costSummary(events: FactoryEvent[]): CostSummary {
       case 'pattern-consulted':
       case 'pattern-recorded':
       case 'pattern-trust-signed':
-      case 'tool-call':
       case 'script-ran':
       case 'capture-ran':
       case 'worktree-created':

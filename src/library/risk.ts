@@ -47,17 +47,8 @@ function pathMatchesPattern(path: string, pattern: string): boolean {
   return path.startsWith(pattern) || path.includes(pattern);
 }
 
-/**
- * Sensible project-agnostic defaults covering the surfaces most likely to carry
- * authority-gap risk. Projects supply their own facts on top of these; these
- * cover the common cases that every project inherits unless overridden.
- */
-export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
-  {
-    pattern: 'auth',
-    reason: 'Authentication paths carry identity and session risk.',
-    risk: 'high',
-  },
+/** Paths presumed to hold live credentials, whatever else they hold. */
+const CREDENTIAL_PATHS: SensitivityFact[] = [
   {
     pattern: '.env',
     reason: 'Environment files routinely contain live secrets.',
@@ -78,6 +69,30 @@ export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
     reason: 'Paths containing "key" may hold API keys or private keys.',
     risk: 'high',
   },
+];
+
+/**
+ * Whether a path is presumed to hold credentials, ignoring case. For callers
+ * that would send file content somewhere, so it errs toward yes: `monkey.ts`
+ * is flagged, and that costs less than missing `Keystore/prod.json`.
+ */
+export function isCredentialPath(path: string): boolean {
+  const lowered = path.toLowerCase();
+  return CREDENTIAL_PATHS.some((fact) => pathMatchesPattern(lowered, fact.pattern));
+}
+
+/**
+ * Sensible project-agnostic defaults covering the surfaces most likely to carry
+ * authority-gap risk. Projects supply their own facts on top of these; these
+ * cover the common cases that every project inherits unless overridden.
+ */
+export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
+  {
+    pattern: 'auth',
+    reason: 'Authentication paths carry identity and session risk.',
+    risk: 'high',
+  },
+  ...CREDENTIAL_PATHS,
   {
     pattern: 'migration',
     reason: 'Database migrations are irreversible and affect shared data.',

@@ -137,7 +137,8 @@ const EVENT_VALIDATORS = {
     hasString(event, 'callId') &&
     hasSetValue(event, 'outcome', TOOL_OUTCOMES) &&
     hasOptionalString(event, 'reason') &&
-    hasOptionalObject(event, 'args'),
+    hasOptionalObject(event, 'args') &&
+    hasOptionalObject(event, 'usage'),
   step: (event) =>
     hasFiniteNumber(event, 'index') &&
     hasSetValue(event, 'outputKind', STEP_OUTPUT_KINDS) &&
