@@ -45,6 +45,7 @@ import { originResolver } from './identity/public-origin.js';
 import { PgNotifier } from './jobs/notifier.js';
 import { PgJobQueue } from './jobs/pg-job-queue.js';
 import { policyFromEnv } from './proposals/policy.js';
+import { lookThrough, PullRequestDirections } from './pull-requests/pull-request-directions.js';
 import { ReadModel } from './read-model/read-model.js';
 import { openProposals } from './signals/open-proposals.js';
 import { keepProposalsCurrent } from './signals/schedule.js';
@@ -79,7 +80,8 @@ if (identity) keepCurrentWithGitHub(identity);
 const stopStanding = standing ? keepProposalsCurrent(standing) : undefined;
 if (identity?.billing) keepBillingCurrent(identity);
 
-const server = new Hono().route('/', createApp({ model, token, identity, proposals: standing?.proposals, signals: standing?.github, pullRequests: standing?.pullRequests, ...(queue ? { queue } : {}) }));
+const directions = pool && queue ? new PullRequestDirections({ pool, queue, lookAgain: lookThrough(standing?.pullRequests) }) : undefined;
+const server = new Hono().route('/', createApp({ model, token, identity, proposals: standing?.proposals, signals: standing?.github, pullRequests: standing?.pullRequests, directions, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 if (existsSync(webDist)) {
   server.use('/*', serveStatic({ root: webDist }));

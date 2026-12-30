@@ -15,6 +15,7 @@
 
 import {
   costSummary,
+  debitedUsd,
   goalRuns,
   projectGoalTree,
   type FactoryEvent,
@@ -58,6 +59,7 @@ interface Job {
   summary?: JobSummary;
   tree?: GoalTreeNode;
   runs?: GoalRun[];
+  debitedUsd?: number;
 }
 
 export class JobIndex {
@@ -81,6 +83,7 @@ export class JobIndex {
     delete job.summary;
     delete job.tree;
     delete job.runs;
+    delete job.debitedUsd;
     return jobId;
   }
 
@@ -107,6 +110,14 @@ export class JobIndex {
     if (!job) return [];
     job.runs ??= goalRuns(job.events.map((s) => s.event));
     return job.runs;
+  }
+
+  /** What a job has used of its ceiling. Unlike the cost in its summary, it counts calls whose price nobody reported. */
+  debitedUsd(jobId: string): number {
+    const job = this.#jobs.get(jobId);
+    if (!job) return 0;
+    job.debitedUsd ??= debitedUsd(job.events.map((s) => s.event));
+    return job.debitedUsd;
   }
 
   /** A job's events with `seq > after`, oldest first, at most `limit`. */
