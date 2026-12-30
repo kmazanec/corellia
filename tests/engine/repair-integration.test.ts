@@ -158,7 +158,7 @@ describe('repair-integration rung through runSplitRound', () => {
         ],
         async runChild(childGoal: Goal) {
           ranGoals.push(childGoal);
-          return report();
+          return report({ artifact: { kind: 'files', files: [{ path: `${childGoal.scope[0]}/rules.ts`, content: '' }] } });
         },
       }),
     );
@@ -170,13 +170,14 @@ describe('repair-integration rung through runSplitRound', () => {
     const repairSpawn = spawned.find((e) => (e as { childId: string }).childId === 'root/repair-integration');
     expect(repairSpawn).toMatchObject({ childType: 'implement', dependsOn: [] });
 
-    // Its scope is the union of the failing children's scopes, and the findings
-    // (with prescription) reached its spec verbatim.
+    // Its scope is the union of the failing children's scopes, and its spec holds the
+    // findings (with prescription) verbatim and the files they are about.
     expect(repairGoal.type).toBe('implement');
     expect(repairGoal.scope).toEqual(['src/guardrails', 'src/orchestrator']);
     const description = (repairGoal.spec as { description: string }).description;
     expect(description).toContain('guardrails reject core inputs');
     expect(description).toContain('accept single/MFJ/MFS/HoH');
+    expect(description).toContain('- src/guardrails/rules.ts\n- src/orchestrator/rules.ts');
 
     // A repair-applied event records the prescriptions used.
     const repairApplied = await store.list({ type: 'repair-applied' });

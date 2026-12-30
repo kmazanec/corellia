@@ -12,7 +12,7 @@ status: fixed pending live proof
 Issues: [factory-manages-issues](../../issues/factory-manages-issues.md),
 [factory-authors-iterations](../../issues/factory-authors-iterations.md),
 [factory-okf-discipline](../../issues/factory-okf-discipline.md),
-[tier-band-semantics](../../issues/tier-band-semantics.md).
+tier-band-semantics.
 
 ## What landed
 

@@ -31,7 +31,7 @@ it never reaches the engine's sandbox, which is fixed at daemon boot.
 ## Evidence
 
 Found while diagnosing
-[greenfield-criteria-grounding](greenfield-criteria-grounding.md) (iteration 22):
+greenfield-criteria-grounding (iteration 22):
 the proof-word-count runs went through the daemon, so their criteria leaf could
 only ever have emitted file checks. The live-tail commission (runs 18-22) minted
 `{ script }` criteria because it ran through `commission:run`, which declares

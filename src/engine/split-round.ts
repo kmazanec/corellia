@@ -222,6 +222,7 @@ async function integrateWithRepair(params: {
     goal: params.goal,
     verdict: first.integration.verdict,
     children: params.children,
+    assembled: first.mergedArtifact,
     memory: params.memory,
     store: params.store,
     now: params.now,
