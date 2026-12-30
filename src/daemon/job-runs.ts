@@ -8,6 +8,8 @@
  */
 
 import type { EventStore } from '../contract/events.js';
+import type { ClaimedJob } from '../contract/jobs.js';
+import { pullRequestOf } from '../engine/job-pull-request.js';
 import { Listener, type ImprovementMinter } from '../listener/listener.js';
 import type { ReadScope } from '../substrate/pg-read-scope.js';
 import { WorkspaceRefusal } from '../workspace/failures.js';
@@ -31,6 +33,16 @@ export interface ManagedRunDeps extends JobRunDeps {
 
 type Undo = () => void | Promise<void>;
 
+/** A job that has its pull request has nothing left to deliver, whatever its last run did not get to say. */
+async function refuseDelivered({ job }: ClaimedJob, store: EventStore): Promise<void> {
+  const url = await pullRequestOf(job.id, store);
+  if (url === null) return;
+  throw new WorkspaceRefusal(
+    `an earlier run of this job opened ${url}, and a job opens one pull request, so it was not run again: ` +
+      'review that one, and commission what it still lacks',
+  );
+}
+
 /** Every job runs in the one checkout at `repoRoot`. */
 export function pinnedRuns(repoRoot: string, deps: JobRunDeps): OpenJob {
   const listener = listenerFor(repoRoot, deps);
@@ -40,6 +52,7 @@ export function pinnedRuns(repoRoot: string, deps: JobRunDeps): OpenJob {
       // The operator's daemon and CLIs stamp no job on what they log; an org's job has no business reading it.
       deps.log.scopeReads({ repo, unstamped: orgId === null });
       undo(() => deps.log.scopeReads(null));
+      await refuseDelivered(claimed, deps.store);
       undo(deps.jobs.bind(claimed, { repoRoot }));
       return { listener, repoRoot };
     });
@@ -52,6 +65,7 @@ export function managedRuns(deps: ManagedRunDeps): OpenJob {
       const { id, repo } = claimed.job;
       deps.log.scopeReads({ repo, unstamped: false });
       undo(() => deps.log.scopeReads(null));
+      await refuseDelivered(claimed, deps.store);
 
       const defaultBranch = await deps.defaultBranchOf(repo);
       if (defaultBranch === null) throw new WorkspaceRefusal(`${repo} is not registered: enable it in the console`);

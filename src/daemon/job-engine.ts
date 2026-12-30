@@ -158,7 +158,10 @@ function hostModelCredential(host: Readonly<NodeJS.ProcessEnv>): ModelCredential
 /** The sandbox for the job's checkout, pushing with the job's own token when it has one. */
 function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspace, opts: JobEngineOptions): SandboxConfig {
   const isJobsOwnRepo = claimed.credentials?.git != null || defaultBranch !== undefined;
-  const sandbox = isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot);
+  const sandbox: SandboxConfig = {
+    ...(isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot)),
+    queueAttempt: claimed.job.attempts,
+  };
   if (sandbox.prBoundary === undefined) return sandbox;
 
   const gitToken: GitTokenSource = isJobsOwnRepo

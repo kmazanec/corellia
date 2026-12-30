@@ -94,6 +94,19 @@ default branch with the answer, and the question it is given, in the log and to
 the model, says which worker's files are out of reach. The answer also survives a
 worker lost after claiming it.
 
+**Each run of a job has a branch of its own, and the job has one pull request.**
+The runs of a job can be in different clones, which do not see each other's
+branches. So the queue's count of the job's claims is part of the name:
+`tree/<job>`, then `tree/<job>-2`. A run with no queue counts what its own
+checkout holds. A run starts from the default branch, so its work could reach an
+earlier run's pull request only by force, over commits people may have reviewed.
+So once any run of a job has opened one, the job is not run again. It is
+`blocked`, before a clone is made or a model is called, with the address of the
+pull request (`src/engine/job-pull-request.ts`). `open_pr` checks this again, for
+the run that was at work when the other one opened it. The log is what says that
+a pull request exists: one that was opened while the log could not be written is
+not known of.
+
 **Whose repos share a worker is said, not assumed.** A managed worker serving
 every repo does not start without `CORELLIA_WORKER_ORGS`: a list of GitHub
 owners, or `*` to accept the exposure below for every org.
