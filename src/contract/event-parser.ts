@@ -54,6 +54,7 @@ const EVENT_TYPES = new Set([
   'round-assessed',
   'criterion-amended',
   'review-manifest',
+  'diff-recorded',
   'asset-acquired',
   'fact-grounded',
   'fact-checked',
@@ -213,6 +214,7 @@ const EVENT_VALIDATORS = {
   'criterion-amended': (event) =>
     hasString(event, 'criterionId') && hasString(event, 'from') && hasString(event, 'to') && hasString(event, 'evidence'),
   'review-manifest': (event) => hasString(event, 'treeId') && hasReviewManifest(event),
+  'diff-recorded': (event) => hasString(event, 'treeId') && hasChangeDiff(event),
   'asset-acquired': (event) => hasAsset(event),
   'fact-grounded': (event) => hasExternalFact(event),
   'fact-checked': (event) =>
@@ -289,6 +291,16 @@ function hasReviewManifest(event: JsonObject): boolean {
     Array.isArray(m['symbols']) &&
     hasStringArray(m, 'contracts') &&
     hasObject(m, 'tests')
+  );
+}
+
+function hasChangeDiff(event: JsonObject): boolean {
+  const d = event['diff'];
+  return (
+    isObject(d) &&
+    hasFiniteNumber(d, 'total') &&
+    Array.isArray(d['files']) &&
+    d['files'].every((f) => isObject(f) && hasString(f, 'path') && hasOptionalString(f, 'patch') && hasOptionalString(f, 'omitted'))
   );
 }
 

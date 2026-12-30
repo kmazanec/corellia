@@ -4,17 +4,13 @@
  */
 
 import type { ReviewFile, ReviewManifest, SymbolDelta, TestDelta } from '../contract/review.js';
+import { changedFiles, type ChangedFile } from '../library/changed-files.js';
 import { isInScope } from '../library/checks.js';
 import { exportedSymbols } from '../library/exported-symbols.js';
 import { isContractFile, isJsSource, isTestFile } from '../library/file-kinds.js';
-import { PLAIN_DIFF, snapshotWorkingTree } from '../library/git-snapshot.js';
+import { snapshotWorkingTree } from '../library/git-snapshot.js';
 import { runGit } from '../library/repo-git.js';
 import { testCases } from '../library/test-cases.js';
-
-interface ChangedFile extends ReviewFile {
-  /** Where the file was at the base. Differs from `path` for a rename. */
-  basePath: string;
-}
 
 /** Source text of a changed file on both sides, empty where the file does not exist. */
 interface Sides {
@@ -33,7 +29,8 @@ export function buildReviewManifest(params: {
 }): ReviewManifest {
   const { root, baseSha } = params.worktree;
   const head = params.head ?? snapshotWorkingTree(root);
-  const files = changedFiles(root, baseSha, head, params.scope);
+  const files = changedFiles(root, baseSha, head);
+  const reviewed = files.map((file) => reviewFile(file, params.scope));
 
   const symbols: SymbolDelta[] = [];
   const tests: Required<TestDelta> = { files: [], casesAdded: 0, casesRemoved: 0, removedCases: [] };
@@ -49,48 +46,18 @@ export function buildReviewManifest(params: {
 
   return {
     scope: params.scope,
-    scopeConforms: files.every((file) => file.inScope),
-    files: files.map(({ basePath: _basePath, ...file }) => file),
+    scopeConforms: reviewed.every((file) => file.inScope),
+    files: reviewed,
     symbols,
     contracts: files.filter((file) => isContractFile(file.path) || isContractFile(file.basePath)).map((file) => file.path),
     tests,
   };
 }
 
-const STATUS: Record<string, ReviewFile['status']> = { A: 'added', D: 'deleted', R: 'renamed' };
-
-function changedFiles(root: string, base: string, head: string, scope: string[]): ChangedFile[] {
-  const counts = lineCounts(root, base, head);
-  const fields = runGit(root, ['diff', '--name-status', '-z', ...PLAIN_DIFF, base, head]).split('\0');
-  const files: ChangedFile[] = [];
-  for (let i = 0; i + 1 < fields.length; ) {
-    const letter = fields[i++]!.charAt(0);
-    const basePath = fields[i++]!;
-    const path = letter === 'R' ? fields[i++]! : basePath;
-    files.push({
-      path,
-      basePath,
-      status: STATUS[letter] ?? 'modified',
-      additions: counts.get(path)?.additions ?? 0,
-      deletions: counts.get(path)?.deletions ?? 0,
-      // A rename touches both places, so both must be in scope.
-      inScope: isInScope(path, scope) && isInScope(basePath, scope),
-    });
-  }
-  return files;
-}
-
-/** Added and deleted lines by path. Git reports `-` for a binary file, which counts as zero. */
-function lineCounts(root: string, base: string, head: string): Map<string, { additions: number; deletions: number }> {
-  const fields = runGit(root, ['diff', '--numstat', '-z', ...PLAIN_DIFF, base, head]).split('\0');
-  const counts = new Map<string, { additions: number; deletions: number }>();
-  for (let i = 0; i + 1 < fields.length; ) {
-    const [additions, deletions, inline] = fields[i++]!.split('\t');
-    // A rename leaves the path empty here and lists the old and new paths after it.
-    const path = inline !== undefined && inline !== '' ? inline : fields[(i += 2) - 1]!;
-    counts.set(path, { additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
-  }
-  return counts;
+/** One changed file against the scope the work was given. */
+export function reviewFile({ path, basePath, status, additions, deletions }: ChangedFile, scope: string[]): ReviewFile {
+  // A rename touches both places, so both must be in scope.
+  return { path, status, additions, deletions, inScope: isInScope(path, scope) && isInScope(basePath, scope) };
 }
 
 function readSides(root: string, base: string, head: string, file: ChangedFile): Sides {

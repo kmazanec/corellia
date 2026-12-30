@@ -55,18 +55,26 @@ export interface CredentialSpan {
  * region cut from the middle of a value no longer looks like one.
  */
 export function credentialSpans(content: string, options: SecretScanOptions = {}): CredentialSpan[] {
+  const lineAt = lineFinder(content);
   const byShape = CREDENTIAL_VALUES.flatMap((shape) =>
-    [...content.matchAll(new RegExp(shape.source, `${shape.flags}g`))].map((match) => {
-      const startLine = lineBreaksIn(content.slice(0, match.index)) + 1;
-      return { startLine, endLine: startLine + lineBreaksIn(match[0]) };
-    }),
+    [...content.matchAll(new RegExp(shape.source, `${shape.flags}g`))].map((match) => ({ start: match.index, end: match.index + match[0].length })),
   );
-  const scanned = findSecretValues(content, options)
-    .filter((match) => match.plausible)
-    .map((match) => ({ startLine: match.line, endLine: match.line + lineBreaksIn(content.slice(match.start, match.end)) }));
-  return [...byShape, ...scanned];
+  const scanned = findSecretValues(content, options).filter((match) => match.plausible);
+  return [...byShape, ...scanned].map(({ start, end }) => ({ startLine: lineAt(start), endLine: lineAt(end) }));
 }
 
-function lineBreaksIn(text: string): number {
-  return text.split('\n').length - 1;
+/** Gives the 1-based line of a character. The line breaks are found once, however many characters are asked about. */
+function lineFinder(content: string): (at: number) => number {
+  const breaks: number[] = [];
+  for (let at = content.indexOf('\n'); at !== -1; at = content.indexOf('\n', at + 1)) breaks.push(at);
+  return (at) => {
+    let low = 0;
+    let high = breaks.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (breaks[middle]! < at) low = middle + 1;
+      else high = middle;
+    }
+    return low + 1;
+  };
 }

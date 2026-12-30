@@ -91,6 +91,7 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
   const accepted = [
     { type: 'criterion-amended', criterionId: 'c1', from: 'a', to: 'b', evidence: 'src/a.ts' },
     { type: 'review-manifest', treeId: 't1', manifest },
+    { type: 'diff-recorded', treeId: 't1', diff: { files: [{ path: 'a', patch: '' }, { path: 'b', omitted: 'binary' }], total: 3 } },
     { type: 'asset-acquired', asset },
     { type: 'fact-grounded', fact },
     { type: 'fact-checked', factId: 'rate', outcome: 'changed', detail: 'the excerpt is gone' },
@@ -120,6 +121,7 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
     ['an unknown fact-check outcome', { type: 'fact-checked', factId: 'rate', outcome: 'fine', detail: '' }],
     ['an asset with no digest', { type: 'asset-acquired', asset: { ...asset, sha256: undefined } }],
     ['an unknown knowledge category', { type: 'merge-observed', repo: 'o/r', sha: 'abc', paths: [], categories: ['vibes'] }],
+    ['a diff whose lines are not text', { type: 'diff-recorded', treeId: 't1', diff: { files: [{ path: 'a', patch: ['+a'] }], total: 1 } }],
     ['an unknown repo status', { type: 'repo-status-changed', repo: 'o/r', status: 'paused', actor: 'keith' }],
   ];
 

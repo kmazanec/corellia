@@ -7,6 +7,7 @@ import type { Report } from '../contract/report.js';
 import { projectRunEvidence } from '../eventlog/run-evidence.js';
 import { sourceIssueOf } from '../library/issue-provenance.js';
 import type { SandboxAssembly } from './assembly.js';
+import { recordChangeDiff } from './change-diff.js';
 import {
   deriveCollectCommitMessage,
   type ContributingGoal,
@@ -35,7 +36,7 @@ export async function finalizeSandboxedRun(params: {
 }): Promise<void> {
   const { report, worktree, store, goal, now, pushBranch } = params;
   if (report === undefined) {
-    await preserveTree(worktree, store, preservationReason(report));
+    await preserveWithDiff(params);
     return;
   }
 
@@ -51,12 +52,24 @@ export async function finalizeSandboxedRun(params: {
       scope: goal.scope,
     });
     if (!decision.shipGreen) {
-      await preserveTree(worktree, store, preservationReason(report));
+      await preserveWithDiff(params);
       return;
     }
   }
 
   await collectGreenSubtree({ goal, report, worktree, store, now, pushBranch });
+}
+
+/** Leave the worktree where it is. Its diff is recorded, so what stopped can be read without going to the host. */
+async function preserveWithDiff(params: {
+  goal: Goal;
+  report: Report | undefined;
+  worktree: TreeWorktree;
+  store: EventStore;
+  now: () => number;
+}): Promise<void> {
+  await recordChangeDiff(params);
+  await preserveTree(params.worktree, params.store, preservationReason(params.report));
 }
 
 /**
@@ -89,6 +102,7 @@ async function collectGreenSubtree(params: {
   // is what the tree's goals changed.
   await recordFilesTouched(params);
   await recordReviewManifest(params);
+  await recordChangeDiff(params);
   await recordDeliveredIntent(params);
   const contributing = await gatherContributingGoals(params.store, params.goal.id);
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);

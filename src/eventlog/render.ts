@@ -137,6 +137,8 @@ export function describeEvent(e: FactoryEvent): string | null {
         `${scopeConforms ? '' : ', OUT OF SCOPE'}`
       );
     }
+    case 'diff-recorded':
+      return `diff-recorded: ${e.diff.total} file(s)`;
     case 'asset-acquired':
       return `asset-acquired: ${e.asset.path} ← ${e.asset.url} (${e.asset.bytes} bytes, sha256 ${e.asset.sha256.slice(0, 12)})`;
     case 'fact-grounded':

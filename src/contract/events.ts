@@ -13,7 +13,7 @@ import type { RiskClass } from './risk.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from './knowledge.js';
 import type { AcquiredAsset, ExternalFact } from './external-fact.js';
 import type { Proposal, ProposalDecision } from './proposal.js';
-import type { ReviewManifest } from './review.js';
+import type { ChangeDiff, ReviewManifest } from './review.js';
 
 /** A process that takes up the parks it left when it starts again. */
 export type ParkHolder = 'daemon';
@@ -210,6 +210,11 @@ export type FactoryEvent =
   | { type: 'criterion-amended'; at: number; goalId: string; criterionId: string; from: string; to: string; evidence: string }
   /** What a collected tree changed, summarized for review without raw diff lines. */
   | { type: 'review-manifest'; at: number; goalId: string; treeId: string; manifest: ReviewManifest }
+  /**
+   * The lines a tree changed, bounded and with credentials withheld, recorded when
+   * its run ends, whether its worktree is then collected or preserved.
+   */
+  | { type: 'diff-recorded'; at: number; goalId: string; treeId: string; diff: ChangeDiff }
   /** An external file was fetched from an allow-listed host and vendored into the worktree. */
   | { type: 'asset-acquired'; at: number; goalId: string; asset: AcquiredAsset }
   /** A load-bearing external value was looked up and recorded with its cited source. */
