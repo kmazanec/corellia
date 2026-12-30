@@ -46,8 +46,8 @@ smoke → down**.
    - `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` (optional) — the
      improvement-loop envelope (ADR-027).
 
-   `.env` is **gitignored** — never commit real secrets. compose injects it via
-   `env_file:`; no secret is ever written into `compose.yaml` or baked into the
+   `.env` is **gitignored** — never commit real secrets. compose injects it at
+   run time; no secret is ever written into `compose.yaml` or baked into the
    image (ADR-012).
 
 ## Target-repo toolchain constraint (v1 — read this)
@@ -154,4 +154,6 @@ docker compose --profile fleet stop worker      # workers drain on SIGTERM
 For a model-free trial set `CORELLIA_ENGINE=simulated` in `.env`: workers play
 sample trees into the log (a commission can ask to park, to exercise
 answering) instead of calling a model. Set `CORELLIA_WORKER_REPOS` to the repo
-key the console should offer. Remote hosts: [`deploy.md` §9](deploy.md).
+key the console should offer. To sign in with GitHub, also set
+`CORELLIA_SECRET_KEY` and `CORELLIA_PUBLIC_URL=http://localhost:8090`. Remote hosts:
+[`deploy.md` §9 and §10](deploy.md).

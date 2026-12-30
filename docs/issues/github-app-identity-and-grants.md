@@ -4,7 +4,7 @@ title: "GitHub App — operator sign-in and per-repo grants for the console"
 description: Replace the console's single shared bearer token and the process-wide GITHUB_TOKEN with one GitHub App per factory deployment. Operators sign in with GitHub; any account can install the public App on the repos it chooses; orgs and memberships mirror GitHub and are re-verified; the control plane mints short-lived per-repo installation tokens for jobs. This is the identity-and-credential foundation the repo registry builds on.
 tags: [operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051]
 timestamp: 2026-09-24
-status: open
+status: partially-fixed
 kind: future-work
 severity: high
 ---
@@ -228,3 +228,33 @@ A second GitHub user who is a member of that org but has no access to the repo
 cannot see its jobs. Removing a user from the GitHub org removes their access in
 the console within the re-verification window, or immediately when the webhook
 arrives.
+
+## Resolution
+
+**2026-12-30 — slices (a) to (d) landed; not yet run against GitHub.** The design
+is [ADR-052](../adrs/ADR-052-github-app-identity.md), the build
+[iteration 28, slice 01](../iterations/2026-12-30-02-roadmap-wave/01-github-app-identity.md),
+the setup [deploy.md §10](../deploy.md).
+
+- **(a)** The deploy stack publishes on loopback only. `CORELLIA_PUBLIC_URL`,
+  proxy-aware cookies and redirects, and a sample Caddy site block.
+- **(b)** App creation from the console by the holder of `FRONT_DOOR_TOKEN`, and
+  through `GITHUB_APP_*`. Secrets are sealed under `CORELLIA_SECRET_KEY`.
+- **(c)** Sign in with GitHub, server-side sessions, refresh, and sign-out. The
+  bearer token stays for machines.
+- **(c2)** Orgs, memberships, and repo permissions as dated copies of GitHub's
+  answers. Every route and stream is filtered by them, and jobs record their org
+  and commissioner.
+- **(d)** The install link, setup redirect, webhooks, and listing on demand.
+
+The open questions were settled so: there is no `pending` state, because a
+commission needs a worker that serves its repo, and the house-key gate in
+[org-model-api-keys](org-model-api-keys.md) covers the rest (1); whoever creates the
+App may name an organization to own it (2); webhooks are optional (3).
+
+**Remains:**
+
+- **(e)** per-job installation tokens through `WorkerLink` into the PR tools.
+- **The live proof** in the acceptance hint. It needs a public HTTPS host and a
+  person at GitHub's confirmation pages. The target host's Caddyfile location, how
+  its Caddy runs, and the hostname are still to be recorded.
