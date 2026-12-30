@@ -1,7 +1,7 @@
 # Corellia — Goal-Type Library
 
 Companion to `DESIGN.md`, which defines the architecture; this document defines
-the **starter set of goal-types** — the factory's instruction set. Four
+the **starter set of goal-types** — the factory's instruction set. Five
 decisions shape it:
 
 1. **Four locked kinds** — `make / learn / judge / evolve` — are architecture
@@ -10,7 +10,7 @@ decisions shape it:
    types speciate when traces bifurcate.
 3. **Families with exact grants** — static per-type tool grants; families share
    contract skeletons and skills through the factory repo, never through memory.
-4. **Full-stack thin** — nineteen types covering intent → PR end to end, one or
+4. **Full-stack thin** — a starter set covering intent → PR end to end, one or
    two per family, deepened where traces demand it.
 5. **Seeded, not blank** — the hand-built kmaz pipeline is this design's working
    prototype; its hardened skills are imported as the starter skill bundles
@@ -81,7 +81,7 @@ type: implement
 kind: make
 family: build
 core: false                            # core types cannot be removed by improvement PRs
-leaf_only: false
+leaf_only: true                        # a build too large for one leaf is split by its parent
 # types are factory code: they ride the factory repo's version
 
 input:
@@ -105,7 +105,7 @@ proof:
 
 tools:                                 # exact, static — lintable
   - fs.read, fs.write                  # worktree only
-  - test.run_impacted
+  - test.run_impacted, repo.command
   - knowledge.find_symbol, knowledge.find_exemplar
   - knowledge.impact, knowledge.conventions_for, knowledge.stack_versions
   # never: deploy, spend, merge, memory.write
@@ -124,28 +124,43 @@ eval:
   judge: critique-code                 # delegated; intent modulates the bar
   calibration: golden pairs pinned at the SHA they shipped against
 
-tier:
-  default: sonnet
-  escalation: opus                     # then human, via the control loop
+tier:                                  # demand bands, never model names (ADR-061)
+  default: mid
+  ladder: [mid, high]                  # then human, via the control loop
 
 human:
   touchpoints: none                    # competence-gap escalation only
   # any declared touchpoint MUST carry on_timeout: deny | park | bounce
 ```
 
-## The starter set — twenty-two types, ten families
+## The starter set
 
-### make — eight types
+One table per kind, one row per registered type. `npm run lint` compares each
+row with the type's definition in `src/library/types/` and fails when they
+disagree, or when a type has no row; the message gives the row or the cell to
+write. Three columns are exact:
 
-| Type (family) | Input → output | Proof | Grant (summary) | Eval | Tier | leaf_only |
+- **Grants** — every backticked token is one of the type's grants, and every
+  grant is there. A type with none says `none`. Unquoted words are commentary.
+- **Tier** — the escalation ladder in demand bands, default first, joined by
+  ` → `. After the last rung comes a human, so the cell does not say so. See
+  [Tier bands](#tier-bands).
+- **leaf_only** — `yes` or `no`.
+
+To add a type, add its row under its kind. Cells after the ones above are prose.
+
+### make
+
+| Type (family) | Input → output | Proof | Grants | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- | --- |
-| **`deliver-intent`** (deliver) · **core** | commissioned intent (the *only* type that accepts free text) → integrated product increment as PR(s) + typed completion report | PR-View projection; full suite green at root | retrieval API, `classify_risk`, spawn — **no code tools**: the root literally cannot satisfy directly; the grant enforces it | `judge-integration` against the parsed intent | opus → human | no |
-| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | retrieval API | `criteriaWellFormed` (deterministic; no judge) | opus → human | yes |
-| **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | doc read/write in workspace; retrieval API | schema/completeness lints → `critique-doc` (testability, no solutioning) | sonnet → opus | yes |
-| **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | doc read/write; retrieval API | **terraced scan by default**: k candidate architectures at a cheap tier, `critique-doc` ranks, winner deepened at full tier; then coverage lints (every requirement addressed) → `critique-doc` | opus → human | yes |
-| **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | see exemplar above | deterministic gate → `critique-code` | sonnet → opus | no |
-| **`freeze-contract`** (build) | reconciled shared-shape spec (signature + every sibling's additive extension + exhaustive consumers) → the landed minimum-viable shape, committed **before any sibling fan-out** | scoped contract tests green; the diff contains **no feature behavior** — shapes and their exhaustive consumers only | fs read/write (worktree); scoped test runner | deterministic (scoped tests green; no-feature-behavior check; every consumer exhaustive over every case) → `critique-code` | opus → human | yes |
-| **`characterize`** (build) | thinly-covered region + coverage facts → baseline tests pinning current behavior (`intent: characterization`, fixed) | new tests run green against *unmodified* code; zero production-code diff (its scope is test dirs) | fs read; test-dir write; test runner | deterministic (green on untouched code) → `critique-code` judged on capture fidelity, not mimicry | sonnet → opus | yes |
+| **`deliver-intent`** (deliver) · **core** | commissioned intent (the *only* type that accepts free text) → integrated product increment as PR(s) + typed completion report | PR-View projection; full suite green at root | `retrieval.api`, `classify_risk`, `spawn` — **no code tools**: the root literally cannot satisfy directly; the grant enforces it | `judge-integration` against the parsed intent | high | no |
+| **`open-pr`** (deliver) | the tree's finished, verified branch → that branch pushed and exactly one PR opened | the PR's URL, recorded as an event | `repo.branch`, `repo.pr` | deterministic (a report is present) | high | yes |
+| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | `fs.read`, `retrieval.api` | `criteriaWellFormed` (deterministic; no judge) | high | yes |
+| **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | `fs.read`, `fs.write`, `retrieval.api` | schema/completeness lints → `critique-doc` (testability, no solutioning) | mid → high | yes |
+| **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | `fs.read`, `fs.write`, `retrieval.api` | coverage lints (every requirement addressed) → **terraced scan by default**: k candidate architectures, one per lens and all at the type's band, ranked by `critique-doc`; the best goes on | high | yes |
+| **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | `fs.read`, `fs.write`, `test.run_impacted`, `repo.command`, `knowledge.find_symbol`, `knowledge.find_exemplar`, `knowledge.impact`, `knowledge.conventions_for`, `knowledge.stack_versions` | deterministic gate → `critique-code` | mid → high | yes |
+| **`freeze-contract`** (build) | reconciled shared-shape spec (signature + every sibling's additive extension + exhaustive consumers) → the landed minimum-viable shape, committed **before any sibling fan-out** | scoped contract tests green; the diff contains **no feature behavior** — shapes and their exhaustive consumers only | `fs.read`, `fs.write`, `test.run_scoped`, `repo.command` | deterministic (scoped tests green; no-feature-behavior check; every consumer exhaustive over every case) → `critique-code` | high | yes |
+| **`characterize`** (build) | thinly-covered region + coverage facts → baseline tests pinning current behavior (`intent: characterization`, fixed) | new tests run green against *unmodified* code; zero production-code diff (its scope is test dirs) | `fs.read`, `fs.write_test_dirs`, `test.run_impacted`, `repo.command` | deterministic (green on untouched code) → `critique-code` judged on capture fidelity, not mimicry | mid → high | yes |
 
 > **`deliver-intent` iterates (ADR-031).** It carries the `iterative` trait, so its
 > SPLIT dispatch routes through the milestone loop (`runMilestone`): it mints an
@@ -157,29 +172,29 @@ human:
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits
 > the worktree so verify-on-read anchors across rounds (ADR-032).
 
-### learn — four types
+### learn
 
-| Type (family) | Input → output | Proof | Grant (summary) | Eval | Tier | leaf_only |
+| Type (family) | Input → output | Proof | Grants | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- | --- |
-| **`map-repo`** (comprehend) | repo + category (`architecture \| stack \| conventions \| design-system \| deps \| test-scaffold \| credentials`) → that category's knowledge artifact `{generated_at_sha, confidence, status, pointers}` | per-category self-validation: spot queries pass, scaffold runs green, versions match the build | read-only repo; sandboxed run rights for validation | deterministic self-validation | sonnet → opus *(bumped from haiku → sonnet on live traces, 2026-06-11)* | yes |
-| **`deep-dive-region`** (comprehend) | region + question ("how does auth work / how guarded is it") → region facts (provisional) + coverage signal | every fact carries file:line anchors at SHA — self-checkable on read | read-only repo; retrieval API | facts verifiable-on-read; question answered | sonnet → opus | yes |
-| **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | web search/fetch; docs | sources present → optional adversarial spot-check (judge delegation) | sonnet → opus | yes |
-| **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | spawn (its probes are children: `deep-dive-region`, `research-external`, `implement` with `intent: spike` for repros) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | sonnet → opus | no |
+| **`map-repo`** (comprehend) | repo + category (`architecture \| stack \| conventions \| design-system \| deps \| test-scaffold \| credentials`) → that category's knowledge artifact `{generated_at_sha, confidence, status, pointers}` | per-category self-validation: spot queries pass, scaffold runs green, versions match the build | `fs.read`, `retrieval.api`, `test.run_scoped` (sandboxed, to validate the scaffold) | deterministic self-validation | mid → high | no |
+| **`deep-dive-region`** (comprehend) | region + question ("how does auth work / how guarded is it") → region facts (provisional) + coverage signal | every fact carries file:line anchors at SHA — self-checkable on read | `fs.read`, `retrieval.api` | facts verifiable-on-read; question answered | mid → high | no |
+| **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | `web.search`, `web.fetch`, `retrieval.api` | sources present → optional adversarial spot-check (judge delegation) | mid → high | yes |
+| **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | `fs.read`, `retrieval.api`, `spawn` (its probes are children: a region dive, external research, or a spike build for a repro), `docs.issues.write` (to file follow-on work it finds) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | mid → high | no |
 
 `map-repo` is also the refresh type: merge-triggered refresh mints `map-repo`
 goals for drift-fired categories. There is no separate bootstrap type —
 discovery is just-in-time, and the split gate spawns these as dependencies.
 
-### judge — six types
+### judge
 
-| Type (family) | Input → output | Grant (summary) | Calibration | Tier | leaf_only |
+| Type (family) | Input → output | Grants | Calibration | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- |
-| **`judge-split`** (arbiter) · **core** | parent goal + proposed children + dependency structure (+ split-memo if consulted) → verdict `{sound, complete, dependency-correct}` + rationale | read-only: retrieval API | golden replays — where decomposition diverged from the human PR | sonnet → opus | yes |
-| **`judge-integration`** (arbiter) · **core** | original parent goal + assembled result + children reports → verdict + rationale | read-only: worktree, retrieval API | golden replays at pinned SHA | sonnet → opus | yes |
-| **`judge-acceptance`** (critique) | cumulative merged artifact + frozen acceptance criteria + this round's deterministic check RESULTS → gating verdict (its `pass` is load-bearing in the milestone ship gate, ADR-031) + quality findings that become next-round decide hints | read-only; no write grant | acceptance golden sets | sonnet → opus | yes |
-| **`critique-code`** (critique) | diff + spec + convention/exemplar pointers → verdict + findings (the mimicry bar: *could a team member have written this?*) | read code; `find_symbol`, `find_exemplar` | code golden sets | sonnet → opus | yes |
-| **`critique-ui`** (critique) | running UI / screenshots + spec + design-system pointers → verdict + findings | drive browser; screenshot; read token files | UI golden sets | sonnet → opus | yes |
-| **`critique-doc`** (critique) | PRD/ADR + upstream contract → verdict + findings | read docs; retrieval API | doc golden sets | sonnet → opus | yes |
+| **`judge-split`** (arbiter) · **core** | parent goal + proposed children + dependency structure (+ split-memo if consulted) → verdict `{sound, complete, dependency-correct}` + rationale | none — judges what it is handed | golden replays — where decomposition diverged from the human PR | mid → high | yes |
+| **`judge-integration`** (arbiter) · **core** | original parent goal + assembled result + children reports → verdict + rationale | none — judges what it is handed | golden replays at pinned SHA | mid → high | yes |
+| **`judge-acceptance`** (critique) | cumulative merged artifact + frozen acceptance criteria + this round's deterministic check RESULTS → gating verdict (its `pass` is load-bearing in the milestone ship gate, ADR-031) + quality findings that become next-round decide hints | none — judges what it is handed | acceptance golden sets | high | yes |
+| **`critique-code`** (critique) | diff + spec + convention/exemplar pointers → verdict + findings (the mimicry bar: *could a team member have written this?*) | none — judges what it is handed | code golden sets | mid → high | yes |
+| **`critique-ui`** (critique) | running UI / screenshots + spec + design-system pointers → verdict + findings | `fs.read`, `retrieval.api` | UI golden sets | mid → high | yes |
+| **`critique-doc`** (critique) | PRD/ADR + upstream contract → verdict + findings | `fs.read`, `retrieval.api` | doc golden sets | mid → high | yes |
 
 The split and integration evals are themselves library types — that is what
 "the parent may delegate judging" requires. `intent` modulates every critique's
@@ -194,14 +209,14 @@ a per-type policy, with k and the novelty trigger tuned from traces.
 losing candidates become the ADR's "alternatives considered" — the proof
 artifact falls out of the scan for free.
 
-### evolve — four types
+### evolve
 
-| Type (family) | Input → output | Grant (summary) | Eval | Tier | leaf_only |
+| Type (family) | Input → output | Grants | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- |
-| **`promote-memory`** (curate) | candidate lesson from a child's report + target layer → governed memory write (provisional) or rejection | memory-store write — the curate family holds the only memory-write grants in the library | "general, true, non-harmful beyond this project?" + contradiction-check | sonnet → opus | yes |
-| **`consolidate-memory`** (curate, scheduled) | a namespace + its event history → distilled semantic memories; eviction proposals ("dreaming") | memory-store write; event-log read | distillations verifiable against the episodes they summarize | sonnet → opus | yes |
-| **`propose-pattern`** (improve) | recurrence cluster from the event log (same spec-shape, similar runtime splits) → split-memo draft, **provisional** | event-log read; pattern-store write (provisional only — **trusted requires the human signoff**: the authority gap) | the split eval run against the memo's history of shapes | opus → human | yes |
-| **`improve-factory`** (improve) | blocker reports + stated rejection reasons implicating the harness → **factory-repo PR** (prompts, skills, scripts, eval sets, new type definitions), routed by generality | factory-repo branch + PR; spawn (may investigate, draft, test); repo-specific lessons re-route to `promote-memory` | constitution lint (deterministic) → factory-maintainer review (the human gate) | opus → human | no |
+| **`promote-memory`** (curate) | candidate lesson from a child's report + target layer → governed memory write (provisional) or rejection | `memory.write` — the curate family holds the only memory-write grants in the library | "general, true, non-harmful beyond this project?" + contradiction-check | mid | yes |
+| **`consolidate-memory`** (curate, scheduled) | a namespace + its event history → distilled semantic memories; eviction proposals ("dreaming") | `memory.write`, `event-log.read` | distillations verifiable against the episodes they summarize | mid → high | yes |
+| **`propose-pattern`** (improve) | recurrence cluster from the event log (same spec-shape, similar runtime splits) → split-memo draft, **provisional** | `event-log.read`, `pattern-store.write-provisional` — provisional only; **trusted requires the human signoff**: the authority gap | the split eval run against the memo's history of shapes | high | yes |
+| **`improve-factory`** (improve) | blocker reports + stated rejection reasons implicating the harness → **factory-repo PR** (prompts, skills, scripts, eval sets, new type definitions), routed by generality | `event-log.read`, `repo.branch`, `repo.pr` on the factory's own repo; repo-specific lessons re-route to memory promotion | constitution lint (deterministic) → factory-maintainer review (the human gate) | high | no |
 
 The `improve` family's shared skill is **generalize, don't cache** — both
 members do abstraction work: take the specific recurrence or failure and
@@ -209,25 +224,40 @@ propose the most general artifact that covers it. `improve-factory` runs inside
 the standing budget envelope; both terminate at a governed promotion or a
 human-reviewed PR — the improvement loop never touches a product repo.
 
-## Tier map
+## Tier bands
 
-| Tier | Types | Why |
+A tier is a **demand band**: how much capability the work asks for, not which
+model does it (ADR-061). A type declares bands; the model catalog
+(`src/brains/model-catalog.ts`, ADR-044) places each model in one band by its
+capability rating and serves a call with the cheapest model in the demanded band
+that meets the call's needs. It looks upward when that band has none, and never
+downward. Models can change without a single type changing.
+
+| Band | The question that picks it | What it buys |
 | --- | --- | --- |
-| **haiku** | `map-repo` | mechanical extraction with deterministic self-validation |
-| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
-| **opus** | `deliver-intent`, `design-arch`, `freeze-contract`, `propose-pattern`, `improve-factory` | the five places a bad output poisons everything beneath or after it: the root split, the design, the shared shape, the structure, the harness |
+| **low** | *Is there nothing to decide?* | mechanical extraction and reformatting that a deterministic check can fully verify |
+| **mid** | *Is it specified well enough that the answer is determined?* | the working band: following a spec, a rubric, or evidence to the answer it implies |
+| **high** | *Does this step require weighing alternatives?* | judgment where several answers are defensible and a bad one poisons what is built on it |
 
-The assignment rule, position-free: *does this step require weighing
-alternatives?* → opus. *Is it specified well enough that the answer is
-determined?* → sonnet. *Is there nothing to decide?* → haiku. When unsure,
-pick the lower tier unless a wrong answer is expensive and hard to reverse.
-The corollary that matters: **specification quality, not stakes, picks the
-tier** — a high-stakes goal with a detailed approved plan runs sonnet because
-the spec carries it; the same goal under-specified runs opus, because someone
+When unsure, pick the lower band unless a wrong answer is expensive and hard to
+reverse. The corollary that matters: **specification quality, not stakes, picks
+the band** — a high-stakes goal with a detailed approved plan runs mid because
+the spec carries it; the same goal under-specified runs high, because someone
 must weigh the alternatives.
 
-Defaults, not decrees: ladder policies are instrumented per type — traces
-showing a type's escalations always rescue (or never do) re-tier it.
+**The ladder** starts at the type's default band and climbs one rung when an
+attempt fails its eval and cannot be repaired in place. Every rung is a higher
+band than the one before; the same band twice is not an escalation. After the
+last rung the goal blocks to a human. A one-rung
+ladder says a stronger model is not the answer: at high there is none, and
+`promote-memory` stops at mid because a lesson that does not clearly pass its
+gates should be rejected, which costs nothing, rather than argued for by a
+stronger model.
+
+No type runs at low today. `map-repo` did, until live runs showed its first
+attempts burning the tree's budget on exploration before the mid retry started.
+Assignments are defaults, not decrees: traces showing that a type's escalations
+always rescue it, or never do, re-tier it.
 
 ## Constitution lints for the library
 
@@ -245,6 +275,10 @@ definition, existing or proposed by an improvement PR:
    be removed or have their kind changed by improvement PRs; their prompts,
    skills, and eval sets may be refined.
 8. Free text is accepted only by `deliver-intent`'s input contract.
+9. A tier ladder starts at the default band and every rung is a higher band than
+   the one before.
+10. This document's tables match the registered types on kind, family, grants,
+    ladder, and `leaf_only`.
 
 ## Seed harness content — imported field data
 
