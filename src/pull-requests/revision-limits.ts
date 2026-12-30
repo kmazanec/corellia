@@ -35,7 +35,7 @@ export function countedRounds(record: PullRequestRecord, snapshot: PullRequestSn
 /** Why `open` may not be given to another revision, or null when it may. */
 export function whyNotRevise(open: readonly Outstanding[], rounds: readonly Round[], { leftUsd, lastRevision }: RevisionTerms): string | null {
   if (rounds.length >= MAX_REVISIONS) {
-    return `This pull request has been revised ${rounds.length} times, which is as often as the factory does unless it is told to go on.`;
+    return `The factory has made ${rounds.length} revisions here without being told to go on, which is as many as it may.`;
   }
   const last = rounds.at(-1);
   if (last !== undefined && !open.some((i) => i.kind === 'words' && !i.tried)) {

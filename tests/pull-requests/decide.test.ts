@@ -85,7 +85,7 @@ describe('what a revision is given', () => {
     const checks = [check('test', 'failed', { finishedAt: firstAt }), check('lint', 'failed', { finishedAt: NOW }), check('build', 'running')];
     const waiting = decide(recordOf(), snapshot({ checks }), terms());
     expect(standing(waiting)).toEqual(['settling', firstAt + OTHER_CHECKS_MS]);
-    expect(waiting.reason).toBe('Other checks are still running beside the failing checks “test” and “lint”.');
+    expect(waiting.reason).toBe('Other checks have not finished yet, beside the failing checks “test” and “lint”.');
     expect(ids(decide(recordOf(), snapshot({ checks }), terms({ now: firstAt + OTHER_CHECKS_MS })))).toEqual([TEST, checkItemId('lint')]);
     expect(ids(decide(recordOf(), snapshot({ checks: checks.slice(0, 2) }), terms()))).toHaveLength(2);
   });
@@ -172,7 +172,7 @@ describe('the limits of one commission', () => {
     const spent = rounds(...prompted);
     expect(decide(recordOf(...spent), more, done)).toMatchObject({
       standing: 'stuck',
-      reason: 'This pull request has been revised 10 times, which is as often as the factory does unless it is told to go on.',
+      reason: 'The factory has made 10 revisions here without being told to go on, which is as many as it may.',
     });
     expect(ids(decide(recordOf(...spent, directed('resume', NOW - 1)), more, done))).toEqual(['comment-99']);
   });

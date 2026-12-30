@@ -6,7 +6,7 @@
 
 import type { ReviewItem } from '../contract/pull-request.js';
 import { withoutCredentialLines } from '../library/semantic-search/withheld.js';
-import { MAX_QUOTED_CHARS, oneLine, plainText, quoteEvidence } from '../triage/quoted-evidence.js';
+import { oneLine, plainText, quoteEvidence } from '../triage/quoted-evidence.js';
 import { withoutSecrets } from './outside-text.js';
 import type { Outstanding } from './outstanding.js';
 
@@ -14,9 +14,11 @@ import type { Outstanding } from './outstanding.js';
 export const MAX_ITEMS = 20;
 export const MAX_ITEMS_CHARS = 48_000;
 
+/** The most shown of one comment, with what came before it in its thread. */
+const MAX_WORDS_CHARS = 6_000;
 /** The most shown of a check's output. Most of it is the end, where a log says what failed; the start has the summary and annotations. */
-const MAX_OUTPUT_CHARS = 6_000;
-const OUTPUT_FROM_END = 4_500;
+const MAX_OUTPUT_CHARS = 8_000;
+const OUTPUT_FROM_END = 6_000;
 /** How much of the output is searched for credentials: far more than is shown, so that nothing shown began before it. */
 const MAX_SEARCHED_CHARS = 200_000;
 const MAX_NAME_CHARS = 120;
@@ -64,7 +66,7 @@ function reviewItem(open: Outstanding): ReviewItem {
         by: oneLine(by, MAX_NAME_CHARS),
         ...(path === undefined ? {} : { path: oneLine(path, MAX_PATH_CHARS) }),
         ...(line === undefined ? {} : { line }),
-        text: quoteEvidence(id, withoutSecrets(text), MAX_QUOTED_CHARS, { notice: REVIEWERS_WORDS }),
+        text: quoteEvidence(id, withoutSecrets(text), MAX_WORDS_CHARS, { notice: REVIEWERS_WORDS }),
       };
     }
     case 'check':

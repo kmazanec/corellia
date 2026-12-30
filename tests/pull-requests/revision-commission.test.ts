@@ -92,7 +92,7 @@ describe('what a failed check printed', () => {
     expect(text).toMatch(/> 2 tests failed\n> line 0 of the log\n/);
     expect(text).toMatch(/\n\(\d+ more characters left out\)\n> line \d+ of the log\n/);
     expect(text).toMatch(/> line 2999 of the log\n> AssertionError: expected 1 to be 2\nEND QUOTED EVIDENCE/);
-    expect(text.length).toBeLessThan(7_500);
+    expect(text.length).toBeLessThan(10_000);
   });
 
   it('loses every line that may hold a credential, even one that is hidden or cut by the bound', () => {

@@ -3,7 +3,6 @@
  * answered, checks it broke, and a conflict with its base.
  */
 
-import type { ReviewItem } from '../contract/pull-request.js';
 import { digestOf } from '../triage/candidate.js';
 import { oneLine } from '../triage/quoted-evidence.js';
 import type { Feedback, PullRequestRecord, PullRequestSnapshot } from './types.js';
@@ -24,7 +23,7 @@ export type Outstanding = {
 
 export type Round = PullRequestRecord['revisions'][number];
 
-const CONFLICT = 'conflict' satisfies ReviewItem['id'];
+const CONFLICT = 'conflict';
 const MAX_NAME_CHARS = 80;
 const MAX_NAMES = 3;
 

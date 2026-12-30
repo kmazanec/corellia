@@ -11,7 +11,7 @@ import { remark } from './outside-text.js';
 import type { PullRequestRecord, PullRequestSnapshot } from './types.js';
 
 /** Where these labels say they came from. */
-export const PULL_REQUEST_SOURCE = 'github:pull-request';
+const PULL_REQUEST_SOURCE = 'github:pull-request';
 const MAX_REASON_CHARS = 500;
 
 /** A commit on the base branch that takes a merged pull request back out. */
