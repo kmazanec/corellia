@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Repo-agnostic workers** landed (ADR-064, live proof pending). A managed worker
+  clones any registered repo with the job's own token and opens its PR against the
+  registered default branch. An outage delays a job instead of blocking it.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md).
 - **Org settings and the repo registry** landed as an API (ADR-054). Org admins save
   model keys, checked with the provider and sealed, and a factory admin grants the
   house key. Admins enable and configure repos, which follow GitHub's renames and

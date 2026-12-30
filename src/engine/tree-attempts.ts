@@ -32,6 +32,12 @@ export function latestAttemptName(repoRoot: string, treeId: string): string {
     .sort((a, b) => attemptNumber(treeId, b) - attemptNumber(treeId, a))[0] ?? treeId;
 }
 
+/** Where the newest attempt that still has a worktree has it, or null when none does. */
+export function latestAttemptPath(repoRoot: string, treeId: string): string | null {
+  const path = join(worktreesDir(repoRoot), latestAttemptName(repoRoot, treeId));
+  return existsSync(path) ? path : null;
+}
+
 function attemptDirs(repoRoot: string): string[] {
   const dir = worktreesDir(repoRoot);
   return existsSync(dir) ? readdirSync(dir) : [];

@@ -9,11 +9,10 @@
  * method is the API that ceremony calls — the authority gap lives here.
  */
 
-import pg from 'pg';
+import type pg from 'pg';
 import type { PatternStore, SplitMemo } from '../contract/pattern.js';
 import type { Decision } from '../contract/decision.js';
-
-const { Pool } = pg;
+import { openPool } from './pg-pool.js';
 
 const CREATE_TABLE = `
   CREATE TABLE IF NOT EXISTS corellia_patterns (
@@ -32,7 +31,7 @@ export class PgPatternStore implements PatternStore {
 
   constructor(connectionStringOrPool: string | pg.Pool) {
     if (typeof connectionStringOrPool === 'string') {
-      this.#pool = new Pool({ connectionString: connectionStringOrPool });
+      this.#pool = openPool(connectionStringOrPool);
       this.#ownsPool = true;
     } else {
       this.#pool = connectionStringOrPool;

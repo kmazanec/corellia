@@ -46,3 +46,4 @@ the slices fan out.
 - [09 — Observability and replay](09-observability-and-replay.md)
 - [10 — Memory governance](10-memory-governance.md)
 - [11 — Org settings and the repo registry](11-org-settings-and-repo-registry.md)
+- [12 — Repo-agnostic workers](12-repo-agnostic-workers.md)

@@ -17,15 +17,20 @@ export class CredentialRefusal extends Error {
 }
 
 /**
- * The reason to record for any error met while handling credentials. Only a
- * message written here or by the GitHub client is repeated; anything else is
- * named by its code, since a foreign error's text may quote what it was given.
+ * What went wrong while handling credentials. Only a message written here or by
+ * the GitHub client is repeated; anything else is named by its code, since a
+ * foreign error's text may quote what it was given.
  */
-export function credentialFailureReason(err: unknown): string {
+export function credentialFault(err: unknown): string {
   if (err instanceof CredentialRefusal) return err.message;
   const prefix = "the job's credentials could not be resolved";
-  if (err instanceof GitHubApiError) return `${prefix}: ${err.message}`;
-  return `${prefix} (${errorCode(err)}); commission it again once the cause is fixed`;
+  return err instanceof GitHubApiError ? `${prefix}: ${err.message}` : `${prefix} (${errorCode(err)})`;
+}
+
+/** The reason to record when that fault ends the job. */
+export function credentialFailureReason(err: unknown): string {
+  const known = err instanceof CredentialRefusal || err instanceof GitHubApiError;
+  return known ? credentialFault(err) : `${credentialFault(err)}; commission it again once the cause is fixed`;
 }
 
 function errorCode(err: unknown): string {

@@ -153,26 +153,41 @@ the commission picker.
 
 ## Resolution
 
-**2026-12-30 — partially-fixed: slices (a) and (b), as an API.** The design is
-[ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md), the build
-[iteration 28, slice 11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md).
+**2026-12-30 — partially-fixed: slices (a), (b), and (c); the views are not built and
+nothing is proven live.** The designs are
+[ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md) (registry) and
+[ADR-064](../adrs/ADR-064-repo-agnostic-workers.md) (workers); the builds are iteration
+28's slices [11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md)
+and [12](../iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md).
 
-- The registry: list what the caller could enable, enable, configure (default branch,
-  ceiling, declared scripts and captures), disable, and sync. Each change of standing is
-  a `repo-status-changed` event with its actor.
+The registry, as an API:
+
+- List what the caller could enable, enable, configure (default branch, ceiling,
+  declared scripts and captures), disable, and sync. Each change of standing is a
+  `repo-status-changed` event with its actor.
 - Commissioning an org's repo needs it enabled, not served. `GET /repos` joins the
   registry with worker liveness. A pinned single-operator fleet works as before.
 - Renames are followed by GitHub's id. Uninstall, suspend, and deselect turn a repo
   `revoked`, by webhook or within ten minutes, and claims stop.
 - A repo GitHub calls mostly something other than Node carries a warning.
 
-Two choices differ from the direction above. Disabling is its own route
-(`POST /repos/{owner}/{name}/disable`), and there is no `DELETE`, since there is no
-clone to purge yet.
+The workers:
 
-**Remains:** slice (c), repo-agnostic workers with managed clones, along with purging a
-clone and refusing a push to the registered default branch; slice (d), the Repos view
-and the commission picker; and the live proof in the acceptance hint.
+- A worker given `CORELLIA_WORKSPACE_ROOT` serves any registered, ready repo. It clones
+  the repo with the job's own token, starts from the registered default branch as it is
+  on GitHub, never pushes to that branch, and opens its PR against it.
+- A job reads only its own repo's events and the memory that is about its repo or about
+  no repo in particular.
+
+Three choices differ from the direction above. Disabling is its own route
+(`POST /repos/{owner}/{name}/disable`). Clones are at
+`<root>/repos/<owner>/<name>/<n>`, one per job running on the repo at once, which answers
+open question 1 without a mirror. And a worker serving every repo needs the operator to
+say whose repos may share it.
+
+**Remains:** purging a removed repo's clone, and the `DELETE` that would ask for it;
+slice (d), the Repos view and the commission picker; the slug-keyed path of the JSONL
+log, which only the single-repo daemon uses; and the live proof in the acceptance hint.
 
 ## Non-goals
 

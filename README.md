@@ -262,7 +262,9 @@ runs on the worker's own environment.
 ```bash
 export DATABASE_URL=postgres://…  FRONT_DOOR_TOKEN=…
 npm run console:server                                   # control plane + queue
-CORELLIA_WORKER_REPOS=acme/widgets npm run worker        # one per job slot
+CORELLIA_WORKER_REPOS=acme/widgets npm run worker        # one per job slot, in this checkout
+CORELLIA_WORKSPACE_ROOT=~/.corellia CORELLIA_WORKER_ORGS=acme npm run worker
+                                                         # or: any registered repo of acme, cloned as needed
 # No model: CORELLIA_ENGINE=simulated npm run worker     (sample trees; can park)
 ```
 

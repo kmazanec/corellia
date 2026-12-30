@@ -77,18 +77,18 @@ provider failure (ADR-018), and the job `failed`.
 
 ## Tradeoffs
 
-- **A fault on the factory's side also blocks.** If GitHub or the database is
-  unreachable at claim (GitHub is tried twice), the job is blocked and has to be
-  commissioned again. During an outage that can block several queued jobs in a
-  row. Leaving them claimable needs a retry-later outcome on the queue.
+- **A long outage also blocks.** If GitHub or the database is unreachable at claim,
+  the job is put off and tried again, with longer pauses, for about two hours
+  (ADR-064). After that it is blocked and has to be commissioned again.
 - **One key fault stops all calls on that key**, even if it was about one model.
 - **An org job on a custom catalog** fails if the catalog picks a model whose key
   only the host has.
 
 ## What this does not protect against
 
-A worker runs a target repo's own code as its own user. That code can read the
-worker's original environment through `/proc`, and other files the user can read,
+A worker runs a target repo's own code as its own user. Outside the factory's
+image, that code can read the worker's original environment through `/proc`; the
+image closes that (ADR-064). Anywhere, it can read other files the user can read,
 including the askpass helper while a push is under way. A job's shell can also
 edit the checkout's git config, which could redirect a push and its token; that
 token reaches one repo and dies within the hour. Serving orgs whose code the

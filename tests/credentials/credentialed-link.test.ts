@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { CredentialProvider, JobCredentials } from '../../src/contract/credentials.js';
 import type { JobRecord } from '../../src/contract/jobs.js';
 import { CredentialedLink } from '../../src/credentials/credentialed-link.js';
+import { GitHubApiError } from '../../src/credentials/github-app.js';
 import { CredentialRefusal } from '../../src/credentials/refusal.js';
+import { DEFERRAL_DELAYS_MS } from '../../src/substrate/deferral.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
 
 const REPO = 'acme/widgets';
@@ -12,8 +14,8 @@ const CREDENTIALS: JobCredentials = {
   model: { source: 'org', keyId: 'k1', env: { OPENROUTER_API_KEY: 'sk-or-secret' } },
 };
 
-async function setup(forJob: (job: JobRecord) => Promise<JobCredentials>) {
-  const queue = new MemoryJobQueue();
+async function setup(forJob: (job: JobRecord) => Promise<JobCredentials>, now?: () => number) {
+  const queue = new MemoryJobQueue(now ? { now } : {});
   const recorded: string[][] = [];
   const provider: CredentialProvider = { forJob, gitFor: async () => null };
   const link = new CredentialedLink({
@@ -54,15 +56,38 @@ describe('CredentialedLink', () => {
     expect(await queue.get('a')).toMatchObject({ state: 'blocked', detail: 'acme has no model API key', leaseUntil: null });
   });
 
-  it("names an unexpected failure by its code, never by its text, which may quote a secret", async () => {
+  it.each([
+    ['blocks the job on a failure that will not pass', 'E_SURPRISE', 'blocked'],
+    ['puts the job back for later on an outage', 'ECONNREFUSED', 'queued'],
+  ])('%s, naming it by its code and never by its text, which may quote a secret', async (_name, code, state) => {
     const { queue, link, enqueue } = await setup(async () => {
-      throw Object.assign(new Error('connect to postgres://u:hunter2@db failed'), { code: 'ECONNREFUSED' });
+      throw Object.assign(new Error('connect to postgres://u:hunter2@db failed'), { code });
     });
     await enqueue('a');
     expect(await link.claim('w1', [REPO])).toBeNull();
     const job = await queue.get('a');
-    expect(job).toMatchObject({ state: 'blocked', detail: expect.stringContaining('ECONNREFUSED') as string });
+    expect(job).toMatchObject({ state, detail: expect.stringContaining(code) as string });
     expect(job?.detail).not.toContain('hunter2');
+  });
+
+  it('claims the next job past one put off, and tries that one again once its pause is over', async () => {
+    let down = true;
+    let now = 1_000;
+    const { queue, link, enqueue } = await setup(
+      async (job) => {
+        if (job.id === 'a' && down) throw new GitHubApiError(503, 'mint token for acme/widgets', 'no message');
+        return CREDENTIALS;
+      },
+      () => now,
+    );
+    await enqueue('a');
+    await enqueue('b');
+    expect((await link.claim('w1', [REPO]))?.job.id).toBe('b');
+    await link.finish('b', 'w1', 'done');
+    down = false;
+    expect(await link.claim('w1', [REPO])).toBeNull();
+    now += DEFERRAL_DELAYS_MS[0]!;
+    expect((await link.claim('w1', [REPO]))?.job).toMatchObject({ id: 'a', attempts: 1, detail: null });
   });
 
   it('keeps a refusal the queue did not take, and records it before claiming anything else', async () => {

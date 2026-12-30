@@ -44,6 +44,12 @@ interface Row {
   last_error: string | null;
 }
 
+/** Every registered repo's slug, in order. */
+export async function registeredSlugs(c: pg.Pool | pg.ClientBase): Promise<string[]> {
+  const { rows } = await c.query<{ slug: string }>('SELECT slug FROM corellia_repos ORDER BY slug');
+  return rows.map((row) => row.slug);
+}
+
 /** The repo's settings, or null when it is not in the registry. GitHub ignores case in names, so this does too. */
 export async function readRepoSettings(c: pg.Pool | pg.ClientBase, repo: string): Promise<RepoSettings | null> {
   const { rows } = await c.query<Row>(

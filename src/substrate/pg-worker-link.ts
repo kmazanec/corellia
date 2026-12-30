@@ -16,7 +16,7 @@
  * is charged to its repo's envelope in the transaction that stops it.
  */
 
-import pg from 'pg';
+import type pg from 'pg';
 
 import type { CommissionInput } from '../contract/brief.js';
 import {
@@ -34,17 +34,18 @@ import {
   type WorkerLink,
 } from '../contract/jobs.js';
 import type { ModelKeySource } from '../contract/credentials.js';
-import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor } from './claim-rules.js';
+import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor, resumeOf } from './claim-rules.js';
 import { ensureControlPlaneSchema } from './control-plane-schema.js';
+import { nextTryAt, outOfTries } from './deferral.js';
 import { coveredRepos, readClaimFacts, readRegistry } from './pg-claim-facts.js';
 import { openEnvelopes, setEnvelopeTerms, settleEnvelopes } from './pg-envelope.js';
 import { jobFromRow, notifyJob, type JobRow } from './pg-job-rows.js';
-
-const { Pool } = pg;
+import { openPool } from './pg-pool.js';
 
 /**
  * The queue's own tables. Idempotent. `envelope_usd` is what a job has been
- * charged to its repo's standing envelope so far.
+ * charged to its repo's standing envelope so far; `resume` the answer a running
+ * job was claimed with; `deferrals` and `not_before` how an outage put it off.
  */
 export const JOBS_DDL = [
   `CREATE TABLE IF NOT EXISTS corellia_jobs (
@@ -68,7 +69,10 @@ export const JOBS_DDL = [
      ADD COLUMN IF NOT EXISTS org_id          text,
      ADD COLUMN IF NOT EXISTS commissioned_by text,
      ADD COLUMN IF NOT EXISTS key_source      text,
-     ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0`,
+     ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS resume          jsonb,
+     ADD COLUMN IF NOT EXISTS deferrals       integer NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS not_before      bigint`,
   `CREATE INDEX IF NOT EXISTS corellia_jobs_claim ON corellia_jobs (repo, state, created_at)`,
   `CREATE TABLE IF NOT EXISTS corellia_workers (
      id             text    PRIMARY KEY,
@@ -79,6 +83,12 @@ export const JOBS_DDL = [
      current_job_id text
    )`,
 ];
+
+/** Give a job that goes back to the queue the answer it was claimed with, and its preference for the worker it parked on. */
+const ANSWER_RESTORED = `
+  brief = CASE WHEN resume IS NOT NULL
+    THEN jsonb_build_object('question', resume->>'question', 'options', '[]'::jsonb, 'deadline', 0) END,
+  answer = resume->>'answer', affinity_worker_id = resume->>'parkedOn', resume = NULL`;
 
 /** The advisory-lock key that serialises changes to the running set (arbitrary, fixed). */
 const CLAIM_LOCK = 0x636f7231;
@@ -96,7 +106,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
 
   constructor(connectionStringOrPool: string | pg.Pool, opts: { now?: () => number } = {}) {
     this.#ownsPool = typeof connectionStringOrPool === 'string';
-    this.#pool = typeof connectionStringOrPool === 'string' ? new Pool({ connectionString: connectionStringOrPool }) : connectionStringOrPool;
+    this.#pool = typeof connectionStringOrPool === 'string' ? openPool(connectionStringOrPool) : connectionStringOrPool;
     this.#now = opts.now ?? (() => Date.now());
   }
 
@@ -148,13 +158,14 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       const pick = nextJobFor({ id: workerId, repos }, facts);
       if (!pick) return null;
 
-      const resume = pick.brief && pick.answer !== null ? { question: pick.brief.question, answer: pick.answer } : null;
+      const resume = resumeOf(pick);
       const { rows } = await c.query<JobRow>(
         `UPDATE corellia_jobs
          SET state = 'running', worker_id = $2, affinity_worker_id = NULL, lease_until = $3,
-             attempts = attempts + 1, brief = NULL, answer = NULL, updated_at = $4
+             attempts = attempts + 1, brief = NULL, answer = NULL, resume = $5, detail = NULL,
+             not_before = NULL, updated_at = $4
          WHERE id = $1 RETURNING *`,
-        [pick.id, workerId, now + JOB_LEASE_MS, now],
+        [pick.id, workerId, now + JOB_LEASE_MS, now, resume && JSON.stringify(resume)],
       );
       await c.query('UPDATE corellia_workers SET current_job_id = $2, last_seen_at = $3 WHERE id = $1', [workerId, pick.id, now]);
       await notifyJob(c, pick.id);
@@ -167,7 +178,8 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
     await this.#stopHeld(jobId, workerId, now, (c) =>
       c.query<JobRow>(
         `UPDATE corellia_jobs
-         SET state = 'parked', brief = $3, affinity_worker_id = $2, lease_until = NULL, updated_at = $4
+         SET state = 'parked', brief = $3, affinity_worker_id = $2, lease_until = NULL, resume = NULL,
+             deferrals = 0, updated_at = $4
          WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
         [jobId, workerId, JSON.stringify(brief), now],
       ),
@@ -179,11 +191,35 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
     await this.#stopHeld(jobId, workerId, now, (c) =>
       c.query<JobRow>(
         `UPDATE corellia_jobs
-         SET state = $3, detail = $4, lease_until = NULL, affinity_worker_id = NULL, updated_at = $5
+         SET state = $3, detail = $4, lease_until = NULL, affinity_worker_id = NULL, resume = NULL, updated_at = $5
          WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
         [jobId, workerId, outcome, detail ?? null, now],
       ),
     );
+  }
+
+  async defer(jobId: string, workerId: string, reason: string): Promise<'deferred' | 'blocked'> {
+    const now = this.#now();
+    const { rows } = await this.#pool.query<Pick<JobRow, 'deferrals'>>(
+      `SELECT deferrals FROM corellia_jobs WHERE id = $1 AND worker_id = $2 AND state = 'running'`,
+      [jobId, workerId],
+    );
+    if (rows[0] === undefined) return 'deferred'; // no longer this worker's to put off
+    const until = nextTryAt(rows[0].deferrals, now);
+    if (until === null) {
+      await this.finish(jobId, workerId, 'blocked', outOfTries(reason));
+      return 'blocked';
+    }
+    await this.#stopHeld(jobId, workerId, now, (c) =>
+      c.query<JobRow>(
+        `UPDATE corellia_jobs
+         SET state = 'queued', ${ANSWER_RESTORED}, detail = $3, not_before = $4, deferrals = deferrals + 1,
+             attempts = attempts - 1, lease_until = NULL, updated_at = $5
+         WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
+        [jobId, workerId, reason, until, now],
+      ),
+    );
+    return 'deferred';
   }
 
   /** Record whose model key the held job runs on (ADR-053). */
@@ -247,17 +283,24 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
 
   /** Put jobs whose worker went silent back in the queue, or fail them once they are out of claims. */
   async #releaseLapsed(c: pg.PoolClient, repos: string[], now: number): Promise<void> {
-    const { rows } = await c.query<JobRow>(
+    const failed = await c.query<JobRow>(
       `UPDATE corellia_jobs
-       SET state = CASE WHEN attempts >= $2 THEN 'failed' ELSE 'queued' END,
-           detail = CASE WHEN attempts >= $2 THEN 'lease lost after ' || attempts || ' claims' END,
+       SET state = 'failed', detail = 'lease lost after ' || attempts || ' claims', resume = NULL,
            lease_until = NULL, updated_at = $1
-       WHERE state = 'running' AND lease_until < $1 AND (attempts >= $2 OR repo = ANY($3))
+       WHERE state = 'running' AND lease_until < $1 AND attempts >= $2
        RETURNING *`,
-      [now, MAX_JOB_ATTEMPTS, repos],
+      [now, MAX_JOB_ATTEMPTS],
     );
-    await settleEnvelopes(c, rows, now);
-    for (const r of rows) await notifyJob(c, r.id);
+    const requeued = await c.query<JobRow>(
+      `UPDATE corellia_jobs
+       SET state = 'queued', ${ANSWER_RESTORED}, lease_until = NULL, updated_at = $1
+       WHERE state = 'running' AND lease_until < $1 AND repo = ANY($2)
+       RETURNING *`,
+      [now, repos],
+    );
+    const released = [...failed.rows, ...requeued.rows];
+    await settleEnvelopes(c, released, now);
+    for (const r of released) await notifyJob(c, r.id);
   }
 
   /** Apply `stop` to a job its worker still holds: charge what it spent and free the worker. */

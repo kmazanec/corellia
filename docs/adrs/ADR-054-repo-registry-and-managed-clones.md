@@ -8,7 +8,7 @@ timestamp: 2026-12-30T12:00:00-05:00
 
 # ADR-054: orgs choose the repos the factory works on, and workers bring their own clones
 
-**Status:** Accepted (the registry half; managed clones are recorded below when built) · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (additive columns, `src/substrate/control-plane-schema.ts`)
+**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (additive columns, `src/substrate/control-plane-schema.ts`)
 **Relates to:** ADR-016 (declared scripts, worktrees), ADR-042 (declared captures),
 ADR-051 (control plane and workers), ADR-052 (who may see and do what), ADR-053
 (per-job credentials), ADR-056 (claim rules)
@@ -102,10 +102,10 @@ installation covers, commissioned with the operator token.
 
 ## Managed clones
 
-Not decided here yet. This section is for how a worker with no checkout of its own prepares
-one for a registered repo. It can read the repo's row through `readRepoSettings`
-(`src/substrate/pg-repo-settings.ts`), and `pending`, `error`, and `last_error` are there for
-it to report with.
+How a worker with no checkout of its own prepares one for a registered repo is
+[ADR-064](ADR-064-repo-agnostic-workers.md). It reads the repo's row through
+`readRepoSettings` (`src/substrate/pg-repo-settings.ts`) and starts from the registered
+default branch.
 
 ## Consequences
 

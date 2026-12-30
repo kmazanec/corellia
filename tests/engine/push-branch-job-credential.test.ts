@@ -126,6 +126,25 @@ describe("push_branch on a job's own credential", () => {
     expect(existsSync(stolen)).toBe(false);
   });
 
+  it("refuses the repo's default branch, asking for no token", async () => {
+    const dir = checkout();
+    const bare = bareRemote(dir);
+    redirectGitHub(dir, bare);
+    const before = git(bare, 'rev-parse', 'main');
+    const tool = pushBranchTool({
+      worktreeRoot: dir,
+      branch: 'main',
+      defaultBranch: 'main',
+      treeId: 'main',
+      store: new InMemoryEventStore(),
+      gitToken: { repo: REPO, token: () => Promise.reject(new Error('asked for the token')) },
+    });
+    const result = await tool.execute({} as Goal, {});
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/default branch/);
+    expect(git(bare, 'rev-parse', 'main')).toBe(before);
+  });
+
   it("runs none of the checkout's hooks", async () => {
     const dir = checkout();
     redirectGitHub(dir, bareRemote(dir));

@@ -142,7 +142,7 @@ remote_compose="cd '${DEPLOY_DIR}' && CORELLIA_IMAGE='${IMAGE_REF}'"
 pull_services="daemon"
 if [[ "${FLEET}" -eq 1 ]]; then
   remote_compose="${remote_compose} CORELLIA_CONSOLE_IMAGE='${CONSOLE_IMAGE_REF}'"
-  pull_services="daemon control-plane worker"
+  pull_services="daemon control-plane worker managed-worker"
 fi
 remote_compose="${remote_compose} docker compose -f compose.deploy.yaml"
 [[ "${FLEET}" -eq 1 ]] && remote_compose="${remote_compose} --profile fleet"

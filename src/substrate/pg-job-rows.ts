@@ -2,7 +2,7 @@
 
 import type pg from 'pg';
 
-import type { JobRecord } from '../contract/jobs.js';
+import type { JobRecord, JobResume } from '../contract/jobs.js';
 
 export interface JobRow {
   id: string;
@@ -25,6 +25,11 @@ export interface JobRow {
   key_source: JobRecord['keySource'];
   /** What this job has been charged to its repo's standing envelope so far. Bookkeeping, not part of the contract. */
   envelope_usd: number;
+  /** The answer a running job was claimed with, kept until it parks or finishes. Bookkeeping. */
+  resume: JobResume | null;
+  /** How many times in a row an outage has put the job off, and when it may be tried again. Bookkeeping. */
+  deferrals: number;
+  not_before: string | null;
 }
 
 export function jobFromRow(r: JobRow): JobRecord {
