@@ -19,9 +19,11 @@ import { jobGitToken } from '../credentials/job-git-token.js';
 import { CredentialRefusal } from '../credentials/refusal.js';
 import type { SandboxConfig } from '../engine/assembly.js';
 import type { Engine } from '../engine/engine.js';
+import type { JobBinding } from '../engine/options.js';
 import { operatorGitToken, type GitTokenSource } from '../engine/git-token.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
 import { scrubEnv } from '../engine/scrub-env.js';
+import { originatingRepo } from '../listener/improvement-commission.js';
 import { sharedStoreBeside } from './config.js';
 import { liveSandbox, logSandbox, selectSimulatedEngine } from './engine-selection.js';
 import { buildLiveBrain, buildLiveEngine, withLiveTools } from './live-engine.js';
@@ -97,7 +99,7 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
         ...jobSandbox(claimed, workspace, opts),
         ...jobSemanticSearch(claimed.job, model, workspace, opts.host),
       });
-      engine.bindJob({ brain, refusal, sandbox, confineMemory: !isFactoryRepo(claimed.job.repo, opts.host) });
+      engine.bindJob({ brain, refusal, sandbox, ...memoryConfinement(claimed.job, opts.host) });
       return () => engine.bindJob(null);
     },
     async cloneToken(claimed) {
@@ -107,9 +109,17 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
   };
 }
 
-/** Only the factory's own improvement jobs may teach every repo. */
-function isFactoryRepo(repo: string, host: Readonly<NodeJS.ProcessEnv>): boolean {
-  return host['FACTORY_REPO_SLUG']?.toLowerCase() === repo.toLowerCase();
+/**
+ * Only work that has read nothing but the factory's own repo may teach every
+ * repo. An improvement job answering another repo's run has read that run's log.
+ */
+function memoryConfinement(job: JobRecord, host: Readonly<NodeJS.ProcessEnv>): Pick<JobBinding, 'confineMemory'> {
+  const isFactorys = (repo: string): boolean => host['FACTORY_REPO_SLUG']?.toLowerCase() === repo.toLowerCase();
+  if (!isFactorys(job.repo)) return { confineMemory: {} };
+  if (job.kind !== 'improvement') return {};
+  const origin = originatingRepo(job.input);
+  if (origin === null) return { confineMemory: {} };
+  return isFactorys(origin) ? {} : { confineMemory: { alsoAbout: origin.toLowerCase() } };
 }
 
 /** The job's brain, and whether the org's key it runs on has been refused since. */

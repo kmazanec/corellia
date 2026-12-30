@@ -13,6 +13,7 @@ import type { Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Report } from '../contract/report.js';
 import { admitMemory } from '../memory/admission.js';
+import type { MemoryConfinement } from '../memory/confinement.js';
 import { createContradictionJudge, type ContradictionJudge } from '../memory/contradiction-judge.js';
 import { creditUsedMemories } from '../memory/credit.js';
 import { repoKey } from '../memory/repo-key.js';
@@ -31,8 +32,8 @@ export interface MemoryRouting {
   judge?: ContradictionJudge;
   /** The repo project-layer lessons are about, when it is known. */
   project?: string;
-  /** Whether the tree may write only memory about `project`. */
-  confined?: boolean;
+  /** Set when the tree may write only memory about `project` and any repo named here. */
+  confined?: MemoryConfinement;
   now: () => number;
 }
 

@@ -102,8 +102,7 @@ function readNamespace(spec: unknown): MemoryNamespace | null {
   if (!LAYERS.has(layer)) return null;
   // Type memory with no operation to belong to could never be retrieved.
   if (layer === 'type' && typeof namespace !== 'string') return null;
-  return {
-    layer: layer as MemoryNamespace['layer'],
-    ...(typeof namespace === 'string' && layer !== 'global' ? { namespace } : {}),
-  };
+  if (typeof namespace !== 'string' || layer === 'global') return { layer: layer as MemoryNamespace['layer'] };
+  // A repo is looked up by its name in lower case, however the spec wrote it.
+  return { layer: layer as MemoryNamespace['layer'], namespace: layer === 'project' ? namespace.toLowerCase() : namespace };
 }

@@ -97,6 +97,12 @@ only project memory of its own repo. The type and global layers, which every
 job reads, take writes from the factory's own repo (`FACTORY_REPO_SLUG`), where
 improvement jobs run, and from a process that serves one operator.
 
+An improvement job that answers a run on another repo has read that run's log,
+so it is limited too: to project memory of the factory's repo and of that one
+(`src/memory/confinement.ts`). The queue writes which repo it is into the
+commission. A lesson from such a run that holds for every repo goes through the
+job's pull request, where a person reads it.
+
 ### Consolidation
 
 `corellia consolidate` runs one `consolidate-memory` goal for each namespace that

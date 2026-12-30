@@ -9,6 +9,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import { admitMemory, memoryId, type AdmissionOutcome } from './admission.js';
+import { confinementObjection, type MemoryConfinement } from './confinement.js';
 import type { ContradictionJudge } from './contradiction-judge.js';
 import { readConsolidationSpec, readPromotionSpec, type ConsolidationSpec } from './curation-spec.js';
 import { foldMemoryLedger, namespaceOf, type MemoryNamespace } from './ledger.js';
@@ -23,8 +24,8 @@ export interface CurateToolDeps {
   judge?: ContradictionJudge;
   /** The repo a project lesson is about when its spec does not say. */
   project?: string;
-  /** Whether the goal may write only what is about `project`: see {@link reachObjection}. */
-  confined?: boolean;
+  /** Set when the goal may write only what is about `project` and any repo named here. */
+  confined?: MemoryConfinement;
   now: () => number;
 }
 
@@ -68,7 +69,7 @@ function writeMemoryTool(deps: CurateToolDeps): ToolImpl {
 
       const consolidation = readConsolidationSpec(goal.spec);
       if (consolidation !== null) {
-        const tooFar = reachObjection(deps, consolidation);
+        const tooFar = confinementObjection(deps, consolidation);
         if (tooFar !== null) return refused(tooFar);
         return writeDistillation(deps, goal, consolidation, content, stringsOf(args['replaces']));
       }
@@ -77,7 +78,7 @@ function writeMemoryTool(deps: CurateToolDeps): ToolImpl {
       if (promotion === null) return refused('this goal names no lesson and namespace to write');
       if (!restates(content, formatLesson(promotion.lesson))) return refused('the claim is not the lesson you were given');
       const place = placeOf(promotion, deps.project);
-      const tooFar = reachObjection(deps, place);
+      const tooFar = confinementObjection(deps, place);
       return tooFar === null ? describe(await admit(deps, goal, place, content)) : refused(tooFar);
     },
   };
@@ -130,7 +131,7 @@ function retireMemoryTool(deps: CurateToolDeps): ToolImpl {
     async execute(goal, args) {
       const spec = readConsolidationSpec(goal.spec);
       if (spec === null) return refused('only a consolidation retires memories');
-      const tooFar = reachObjection(deps, spec);
+      const tooFar = confinementObjection(deps, spec);
       if (tooFar !== null) return refused(tooFar);
       const [id, into] = [String(args['id'] ?? ''), String(args['into'] ?? '')];
       if (!areInDossier(spec, [id])) return refused('`id` names a memory you were not given');
@@ -171,18 +172,6 @@ function describe(outcome: AdmissionOutcome): ToolOutcome {
           : `it contradicts ${outcome.existingId}, which is trusted`,
       );
   }
-}
-
-/**
- * Why a confined goal may not write in this namespace, or null when it may. A
- * fleet serves repos of different owners, and a spec is written by a model that
- * has read one of them. What it writes about another repo, or for every repo,
- * would be read by someone else's jobs.
- */
-function reachObjection(deps: CurateToolDeps, place: MemoryNamespace): string | null {
-  if (deps.confined !== true) return null;
-  const isOwn = place.layer === 'project' && place.namespace !== undefined && place.namespace === deps.project;
-  return isOwn ? null : 'this job may write only what is about its own repo';
 }
 
 /** Where a promotion lands: the place its spec names, with this repo filling in an unnamed project. */

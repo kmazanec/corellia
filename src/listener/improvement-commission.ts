@@ -37,6 +37,7 @@ export async function improvementCommission(
         blockers.map((b) => `- ${b}`).join('\n') +
         `\n\nWhat its event log shows going wrong, oldest first:\n${evidence || '(no failures logged)'}`,
       originatingGoalId: run.id,
+      ...(run.repo !== undefined ? { originatingRepo: run.repo } : {}),
       blockers,
       eventLogPointer: run.id,
     },
@@ -46,6 +47,12 @@ export async function improvementCommission(
     budget: { attempts: 3, tokens: 200_000, toolCalls: 200, wallClockMs: 1_800_000 },
     intent: 'production',
   };
+}
+
+/** The repo whose run an improvement commission answers, or null when it does not say. */
+export function originatingRepo(commission: CommissionInput): string | null {
+  const { originatingRepo: repo } = commission.spec as { originatingRepo?: unknown };
+  return typeof repo === 'string' ? repo : null;
 }
 
 /** Record that each of `run`'s blockers was routed to `commissionId`. */

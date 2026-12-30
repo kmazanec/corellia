@@ -13,6 +13,7 @@ import type {
   KnowledgeForCoverage,
   MissingRequirement,
 } from '../library/coverage.js';
+import type { MemoryConfinement } from '../memory/confinement.js';
 import type { SandboxConfig } from './assembly.js';
 import type { GateAuthority } from './authority-gate.js';
 
@@ -146,8 +147,8 @@ export type RecordLearned = (goal: Goal, artifact: Artifact, repoRoot?: string) 
 export interface JobBinding {
   brain?: Brain;
   sandbox?: SandboxConfig;
-  /** Whether the tree may write memory only about the job's own repo, never for other repos to read. */
-  confineMemory?: boolean;
+  /** Set when the tree may write memory only about the job's own repo, and about any repo named here. */
+  confineMemory?: MemoryConfinement;
   /**
    * Asked when a tree throws or ends with blockers: the refused credential
    * behind it, or null when the fault is the tree's own. A tree stopped by its

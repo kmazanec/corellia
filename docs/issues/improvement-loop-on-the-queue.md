@@ -63,11 +63,11 @@ Landed and proven without a model:
 - The single daemon passes its envelope to its listener when its target repo is
   the factory's own, and a parked improvement starts when the last product run
   ends.
+- A lesson true of one repo is filed with that repo's memory, where its next goal
+  reads it, and the job can write about no other repo (ADR-060;
+  `tests/integration/improvement-job.test.ts`).
 
 What remains:
 
-- **Repo-specific lessons are not stored.** That route spawns `promote-memory`,
-  which reports the lesson as text in the log. Nothing writes it to project
-  memory, so the job ends `done` without a lasting effect.
 - **A live run.** Commission a job that ends blocked, on a fleet with a worker
   serving the factory's repo, and see a real improvement PR open.

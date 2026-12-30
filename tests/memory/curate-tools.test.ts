@@ -6,13 +6,14 @@ import { Broker } from '../../src/engine/broker.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { createRegistry } from '../../src/library/registry.js';
 import { starterTypes } from '../../src/library/starter-types.js';
+import type { MemoryConfinement } from '../../src/memory/confinement.js';
 import { curateTools } from '../../src/memory/curate-tools.js';
 import { foldMemoryLedger } from '../../src/memory/ledger.js';
 import { makeGoal } from '../engine/stubs.js';
 
 const LESSON = { claim: 'The api package builds before the web package', evidence: 'web build failed without api types' };
 
-function harness(reach: { confined?: boolean } = {}) {
+function harness(reach: { confined?: MemoryConfinement } = {}) {
   const [store, sharedStore] = [new InMemoryEventStore(), new InMemoryEventStore()];
   const registry = createRegistry(starterTypes());
   const tools = curateTools({ store, sharedStore, project: 'acme/app', ...reach, now: () => 1 });
@@ -50,7 +51,7 @@ describe('write_memory', () => {
   });
 
   it('keeps a confined job to the memory of its own repo', async () => {
-    const { write, store, sharedStore, held } = harness({ confined: true });
+    const { write, store, sharedStore, held } = harness({ confined: {} });
     const places = [{ layer: 'global' }, { layer: 'type', namespace: 'implement' }, { layer: 'project', namespace: 'other/app' }];
     for (const place of places) {
       expect((await write(promotion({ ...place, lesson: LESSON }))).output).toContain('its own repo');
@@ -61,6 +62,16 @@ describe('write_memory', () => {
 
     expect((await write(promotion({ layer: 'project', lesson: LESSON }))).ok).toBe(true);
     expect(await held(store)).toMatchObject([{ layer: 'project', namespace: 'acme/app' }]);
+  });
+
+  it('lets a job that answers a run on another repo write about that repo too, and no third one', async () => {
+    const { write, store, sharedStore, held } = harness({ confined: { alsoAbout: 'their/app' } });
+    for (const place of [{ layer: 'global' }, { layer: 'project', namespace: 'other/app' }]) {
+      expect((await write(promotion({ ...place, lesson: LESSON }))).output).toContain('its own repo or their/app');
+    }
+    expect((await write(promotion({ layer: 'project', namespace: 'Their/App', lesson: LESSON }))).ok).toBe(true);
+    expect(await held(store)).toMatchObject([{ layer: 'project', namespace: 'their/app' }]);
+    expect(await held(sharedStore)).toEqual([]);
   });
 
   it('refuses a claim that is not the lesson, and a goal that carries none', async () => {

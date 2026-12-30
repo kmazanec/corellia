@@ -195,7 +195,7 @@ describe('what a job runs on', () => {
 const SETTINGS = { CORELLIA_ASSET_HOSTS: 'cdn.example.com', CORELLIA_EMBEDDINGS_MODEL: 'embed-1' };
 
 /** What the engine is given for a job with these credentials, on a worker with these settings. */
-function bindingOf(credentials: JobCredentials, settings: Record<string, string>): JobBinding {
+function bindingOf(credentials: JobCredentials, settings: Record<string, string>, job: Partial<JobRecord> = {}): JobBinding {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   Object.assign(process.env, HOST, settings);
   const jobs = buildJobEngine({
@@ -206,7 +206,7 @@ function bindingOf(credentials: JobCredentials, settings: Record<string, string>
     gitFor: async () => null,
   });
   const bindJob = vi.spyOn(jobs.engine, 'bindJob');
-  jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout });
+  jobs.bind({ job: { id: 'job-1', repo: REPO, ...job } as JobRecord, credentials }, { repoRoot: checkout });
   return bindJob.mock.calls[0]![0]!;
 }
 const boundSandbox = (credentials: JobCredentials, settings: Record<string, string>): SandboxConfig =>
@@ -229,9 +229,17 @@ describe("the tools bound with a job", () => {
 
 describe("what a job may teach", () => {
   it("is confined to its own repo unless that repo is the factory's", () => {
-    expect(bindingOf(onOrgKey, {}).confineMemory).toBe(true);
-    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: 'factory/corellia' }).confineMemory).toBe(true);
-    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: REPO }).confineMemory).toBe(false);
+    expect(bindingOf(onOrgKey, {}).confineMemory).toEqual({});
+    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: 'factory/corellia' }).confineMemory).toEqual({});
+    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: REPO }).confineMemory).toBeUndefined();
+  });
+
+  it('reaches the repo whose run an improvement job answers, as its commission says, and no other', () => {
+    const answering = (spec: object): JobBinding =>
+      bindingOf(onOrgKey, { FACTORY_REPO_SLUG: REPO }, { kind: 'improvement', input: { spec } as JobRecord['input'] });
+    expect(answering({ originatingRepo: 'Their/App' }).confineMemory).toEqual({ alsoAbout: 'their/app' });
+    expect(answering({ originatingRepo: REPO }).confineMemory).toBeUndefined();
+    expect(answering({}).confineMemory).toEqual({});
   });
 });
 

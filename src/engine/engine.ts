@@ -219,7 +219,8 @@ export class Engine {
       treeState,
       (this.job.sandbox ?? this.sandbox)?.repoRoot,
     );
-    return { ...routing, confined: this.job.confineMemory ?? false };
+    const confined = this.job.confineMemory;
+    return confined === undefined ? routing : { ...routing, confined };
   }
 
   private async _run(goal: Goal, treeState: TreeState): Promise<Report> {
