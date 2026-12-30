@@ -43,3 +43,10 @@ tracked issue; none is silently dropped with the roadmap.
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): the pattern-trust CLI (`corellia patterns|trust|distrust`) and the decision-brief notification sink (`src/eventlog/notification-sink.ts`) are built; replay is partial (`corellia logs`, `conform`, `calibrate`, no general replay harness). Remaining: path-segment risk matching (`src/library/risk.ts` still matches substrings) and pgvector.
+
+**2026-12-30 — partially-fixed.** The replay harness is built: `corellia replay
+<log|root id>` (`src/replay/`) re-runs today's engine over a recorded run, given
+the recorded brain, check, and tool answers, and reports the first control-flow
+event that differs, exiting non-zero. What it compares, and what the log does not
+hold, is in [docs/observability.md](../observability.md). Remaining here:
+path-segment risk matching and pgvector relevance retrieval.

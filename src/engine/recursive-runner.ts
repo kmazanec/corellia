@@ -24,6 +24,7 @@ import {
   type DecisionPhaseResult,
 } from './decision/phase.js';
 import { enterGoal } from './goal-entry.js';
+import type { CriterionRunner } from './milestone/round-assessment.js';
 import type { EngineKnowledge } from './options.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
@@ -74,6 +75,8 @@ export function createRecursiveRunner(deps: {
   effectiveBroker: () => ToolBroker | undefined;
   activeWorktree: () => TreeWorktree | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
+  /** How a round's acceptance criteria are run; omit to run them in the sandbox. */
+  runCriterion?: CriterionRunner;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
   decideSkillBlock: (goalType: string) => string | undefined;
@@ -243,6 +246,7 @@ function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
     checkpointShaMemo: deps.checkpointShaMemo,
     regionScanner: fsRegionScanner(),
     checkContextFor: deps.checkContextFor,
+    runCriterion: deps.runCriterion,
     persistLeafKnowledge: deps.persistLeafKnowledge,
     runChild: deps.runChild,
     decideSkillBlock: deps.decideSkillBlock,

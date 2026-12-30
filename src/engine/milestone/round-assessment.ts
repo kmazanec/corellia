@@ -22,6 +22,17 @@ export interface RoundAssessment {
   diffDigest: string[];
 }
 
+/** Runs one acceptance criterion against the round's merged artifact. */
+export type CriterionRunner = (
+  criterion: AcceptanceCriterion,
+  goal: Goal,
+  artifact: Artifact | null,
+  checkContext: CheckContext | undefined,
+) => Promise<{ ok: boolean; detail: string }>;
+
+const runCriterionInSandbox: CriterionRunner = (criterion, goal, artifact, checkContext) =>
+  criterionToCheck(criterion).run(goal, artifact, checkContext);
+
 export async function assessMilestoneRound(params: {
   goal: Goal;
   criteriaArtifact: Artifact | null;
@@ -31,6 +42,8 @@ export async function assessMilestoneRound(params: {
   store: EventStore;
   now: () => number;
   checkContext: CheckContext | undefined;
+  /** How a criterion is run; omit to run its check in the sandbox. */
+  runCriterion?: CriterionRunner | undefined;
   goldenCapture: boolean;
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
@@ -42,6 +55,7 @@ export async function assessMilestoneRound(params: {
     artifact: params.mergedArtifact,
     criteria,
     checkContext: params.checkContext,
+    runCriterion: params.runCriterion ?? runCriterionInSandbox,
   });
 
   const passingCount = checkResults.filter((result) => result.ok).length;
@@ -74,10 +88,12 @@ async function runCriteriaChecks(params: {
   artifact: Artifact | null;
   criteria: AcceptanceCriterion[];
   checkContext: CheckContext | undefined;
+  runCriterion: CriterionRunner;
 }): Promise<{ id: string; ok: boolean; detail: string }[]> {
   const results: { id: string; ok: boolean; detail: string }[] = [];
   for (const criterion of params.criteria) {
-    const result = await criterionToCheck(criterion).run(
+    const result = await params.runCriterion(
+      criterion,
       params.goal,
       params.artifact,
       params.checkContext,

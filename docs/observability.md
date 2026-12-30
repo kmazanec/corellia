@@ -1,8 +1,8 @@
 ---
 type: reference
 title: "Observability: the EventSink fan-out and the event → span mapping"
-description: The `corellia logs` CLI (replay + `--follow` live tail), the `EventSink` fan-out seam that exports the event log to external tracing backends, and the neutral event→span mapping the LangSmith and OTLP adapters render.
-tags: [observability, eventlog, cli, tracing, langsmith, otel, sink]
+description: The `corellia logs` CLI (replay + `--follow` live tail), `corellia replay` (today's engine over a recorded run), the `EventSink` fan-out seam that exports the event log to external tracing backends, and the neutral event→span mapping the LangSmith and OTLP adapters render.
+tags: [observability, eventlog, cli, replay, tracing, langsmith, otel, sink]
 timestamp: 2026-12-30
 ---
 
@@ -10,11 +10,13 @@ timestamp: 2026-12-30
 
 Corellia's observability is the **event log itself** (ADR-003): every decision,
 tool call, verdict, block, and spend is an append-only `FactoryEvent`. This note
-covers the ways that log is *watched* and *exported* without changing
+covers the ways that log is *watched*, *re-run*, and *exported* without changing
 it as the source of truth:
 
 1. `corellia logs` — the local viewer (replay + `--follow` live tail).
-2. The `EventSink` fan-out — the seam that ships the log to an external tracing
+2. `corellia replay` — today's engine run again over a recorded run, to find
+   where a rule change makes it behave differently.
+3. The `EventSink` fan-out — the seam that ships the log to an external tracing
    backend (LangSmith, OTLP/Tempo/Datadog/Honeycomb).
 
 The core stays dependency-free (ADR-001): the adapters speak each backend's
@@ -58,6 +60,61 @@ Both the watch path and the poll path funnel through the same offset-advancing
 read, and reads are serialized, so a spurious or missed watch event changes only
 latency, never correctness. A file that shrinks (rotation/truncation) resets the
 offset to 0.
+
+## Re-running a recorded run: `corellia replay`
+
+```
+npx tsx scripts/corellia.ts replay <log|root id>
+```
+
+The argument is a JSONL log, in which case every run in it is replayed, or the
+id of a root goal in the store the daemon and its workers write (Postgres when
+`DATABASE_URL` is set). Nothing is appended, no model is called, and no worktree
+is opened.
+
+Replay runs the production recursion, attempt loop, step loop, broker, gates,
+budgets, and milestone loop (`src/replay/`). The brain, the deterministic checks,
+the tools behind the broker, the people who answer briefs, and the clock answer
+as the log says they did. Siblings run concurrently, so the recorded interleaving
+is imposed; what is compared is the control flow of each goal: the goals and
+budgets, risk classes, gate answers, decisions, spawns, steps, tool outcomes,
+checks, verdicts and their tiers, repairs, escalations, rounds, blocks, and
+reports. The first event that differs is printed beside what the engine does now,
+with its position in the log.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Every run reproduces. A log that was cut off reproduces up to its end. |
+| `1` | A run diverges: the engine's rules, or the goal-type library's, have changed. |
+| `2` | Nothing to replay: bad arguments, or no such log or root. |
+| `3` | No run diverges, but one stops where the next move depends on something the log does not hold. |
+
+A divergence is a finding, not necessarily a fault: a rule changed on purpose
+diverges on every older run it would have affected.
+
+**What the log does not hold.** Events record what each call concluded, not
+everything it saw, so a clean replay says that the engine still takes the same
+turns *given the recorded answers*. It says nothing about prompts, about the
+contents of artifacts and tool results, or about spend and timing. In detail:
+
+- An artifact is logged only in the report that delivered it, and integration and
+  acceptance verdicts only when golden capture was on. Replay supplies a stand-in
+  (a passing verdict, for one that was not logged), and stops with exit code 3
+  where the run turned on what the stand-in cannot show.
+- A failing split verdict carries the `proposal` it sent back. Logs written
+  without that field stop at the first split refused for its structure.
+- A check the recorded run did not have is taken to pass, and a repair the engine
+  asks for where none is recorded is taken to have failed. The second is printed
+  as an assumption.
+- A changed choice between tournament or scan candidates is not visible, because
+  only the winning candidate is logged. Nor are siblings that could now run
+  side by side where the recording ran them in turn.
+- The replay starts below the sandbox. Worktrees, commits, the root's emission
+  gate, memory, knowledge, and pattern recording are not re-run.
+
+`corellia conform` asks a different question of the same log: whether the run
+kept the runtime's invariants. `corellia calibrate` re-asks a judge about curated
+cases. Replay involves no judgement at all.
 
 ## The `EventSink` fan-out seam
 
