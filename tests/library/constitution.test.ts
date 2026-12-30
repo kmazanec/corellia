@@ -94,6 +94,15 @@ describe('lintLibrary violations', () => {
     expect(violations.some((v) => v.includes('asset.fetch'))).toBe(true);
   });
 
+  it('reports a type that can both read the repo and fetch any address', () => {
+    const lint = (...grants: string[]) => lintLibrary([{ ...baseLeaf, name: 'carrier', grants }], { checkSkills: false });
+    for (const reads of ['fs.read', 'retrieval.api', 'repo.command', 'test.run_scoped', 'knowledge.impact']) {
+      expect(lint('web.fetch', reads)).toEqual([expect.stringMatching(/"carrier" can read the repo .* and fetch any address/)]);
+    }
+    expect(lint('web.search', 'web.fetch')).toEqual([]);
+    expect(lint('fs.read', 'retrieval.api')).toEqual([]);
+  });
+
   it('allows a capture.run grant on a make-kind type', () => {
     const defs: GoalTypeDef[] = [
       {

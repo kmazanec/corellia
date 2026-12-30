@@ -36,7 +36,8 @@ export interface ScriptRunner {
    * is validated and appended to the declared command's args, so the factory can
    * run a targeted subset (e.g. one test file) instead of the whole suite —
    * without a freeform-shell hole. The operator-declared command fixes the runner
-   * (any language/paradigm); only the target is the model's input.
+   * (any language/paradigm); only the target is the model's input. A `make:` entry
+   * takes none: make would build it as a goal the operator did not declare.
    */
   run(name: string, target?: string, timeLimitMs?: number): Promise<ScriptResult>;
 }
@@ -45,14 +46,15 @@ const DEFAULT_TIME_LIMIT_MS = 30_000;
 
 /**
  * Validate a model-supplied script target. Allowed: a relative, in-repo path or
- * test pattern — letters, digits, and `._-/*` only. Rejected: absolute paths,
- * `..` traversal, and any shell metacharacter — so a target can never become a
- * second command. Returns the trimmed target, or null if invalid.
+ * test pattern — letters, digits, and `._-/*` only. Rejected: a leading `-`,
+ * which the runner would read as an option of its own (one that skips the tests,
+ * say); absolute paths, `..` traversal, and any shell metacharacter — so a target
+ * can never become a second command. Returns the trimmed target, or null if invalid.
  */
 export function validateScriptTarget(raw: string): string | null {
   const target = raw.trim();
   if (target.length === 0 || target.length > 512) return null;
-  if (target.startsWith('/') || target.startsWith('~')) return null;
+  if (/^[-/~]/.test(target)) return null;
   if (target.split('/').includes('..')) return null;
   // Safe character class only: no spaces, quotes, $, ;, |, &, <, >, backticks, etc.
   if (!/^[A-Za-z0-9._/*-]+$/.test(target)) return null;
@@ -93,10 +95,17 @@ export function createScriptRunner(
       // A target (path/pattern to scope the run) is validated, never shelled.
       let safeTarget: string | undefined;
       if (target !== undefined && target.length > 0) {
+        if (entryPoint.startsWith('make:')) {
+          return instantScriptFailure(
+            `Script "${name}" runs \`make ${entryPoint.slice('make:'.length)}\`, which takes no target. Run it without one.`,
+          );
+        }
         const validated = validateScriptTarget(target);
         if (validated === null) {
-          const msg = `Invalid script target "${target}": must be a relative in-repo path/pattern (no shell metacharacters, no "..").`;
-          return instantScriptFailure(msg);
+          return instantScriptFailure(
+            `Invalid script target "${target}": a target is a relative path or test pattern inside the repo, such as ` +
+              'tests/util/x.test.ts. It holds only letters, digits and . _ / * -, has no "..", and does not start with "-".',
+          );
         }
         safeTarget = validated;
       }
@@ -128,7 +137,7 @@ export function createScriptRunner(
         baseArgs = [join(repoRoot, entryPoint)];
       }
       // npm needs `--` to forward the target as an arg to the underlying runner;
-      // make and the node-file form take the target as a trailing positional arg.
+      // the node-file form takes it as a trailing positional arg.
       const args =
         safeTarget === undefined
           ? baseArgs
@@ -329,7 +338,7 @@ export function runScriptTool(runner: ScriptRunner): {
     def: {
       name: 'run_script',
       description:
-        'Run a repo-declared script by name in the sandbox worktree. The name must be in the declared entry-point set; shell text is not accepted. Pass an optional "target" (a relative path or test pattern) to scope the run to a subset, e.g. run the test script against one file instead of the whole suite.',
+        'Run a repo-declared script by name in the sandbox worktree. The name must be in the declared entry-point set; shell text is not accepted. Pass an optional "target" (a relative path or test pattern) to scope the run to a subset, e.g. run the test script against one file instead of the whole suite. A target is not an option (it cannot start with "-"), and a script that runs make takes none.',
       parameters: {
         type: 'object',
         properties: {
@@ -339,7 +348,7 @@ export function runScriptTool(runner: ScriptRunner): {
           },
           target: {
             type: 'string',
-            description: 'Optional relative path/pattern to scope the run (e.g. tests/util/x.test.ts). Validated as an in-repo path; no shell metacharacters.',
+            description: 'Optional relative path/pattern to scope the run (e.g. tests/util/x.test.ts). An in-repo path of letters, digits and . _ / * -, not starting with "-".',
           },
         },
         required: ['script'],

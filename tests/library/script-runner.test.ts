@@ -99,15 +99,16 @@ describe('npm-script declared entries', () => {
     expect(result.output).toContain('tests/util/x.test.ts');
   });
 
-  it('refuses an invalid target (shell metacharacters / traversal) with no spawn', async () => {
+  it('refuses an invalid target with no spawn, and says what a target may be', async () => {
     const repoRoot = makeTmp();
     const rel = writeScript(repoRoot, 'echo', `process.stdout.write('ran');`);
     const runner = createScriptRunner(repoRoot, { echo: rel });
-    for (const bad of ['../etc/passwd', 'a; rm -rf /', '/abs/path', '$(whoami)', 'a && b']) {
+    for (const bad of ['../etc/passwd', 'a; rm -rf /', '/abs/path', '$(whoami)', 'a && b', '-t', '--no-verify']) {
       const result = await runner.run('echo', bad);
       expect(result.ok).toBe(false);
       expect(result.exitStatus).toBeNull();
       expect(result.output).toContain('Invalid script target');
+      expect(result.output).toMatch(/relative path or test pattern .* does not start with "-"/);
     }
   });
 });
@@ -137,46 +138,16 @@ describe('make:<target> declared entries (stack-agnostic verify)', () => {
     expect(red.exitStatus).not.toBeNull();
   });
 
-  it('passes the validated target to make as a second GOAL — not a recipe arg', async () => {
-    // HONEST behavior (AC-4 cats run #1 finding 3): unlike npm's `--`, make has no
-    // way to forward a positional arg INTO a recipe — `make test <path>` makes
-    // <path> a second goal. With a catch-all `%:` rule the extra goal is absorbed
-    // (the target reaches make's argv, here echoed via MAKECMDGOALS); WITHOUT one,
-    // a real Makefile errors "No rule to make target". So `make:` targeting is
-    // effectively whole-target-only; callers should not rely on per-file targeting.
+  it('takes no target, since make would build it as a goal of its own', async () => {
     const repo = makeTmp();
-    writeFileSync(
-      join(repo, 'Makefile'),
-      'test:\n\t@echo goals=$(MAKECMDGOALS)\n\n%:\n\t@:\n',
-      'utf8',
-    );
-    const runner = createScriptRunner(repo, { test: 'make:test' });
-    const result = await runner.run('test', 'tests/unit/x.py');
-    expect(result.ok).toBe(true);
-    // The path reached make's argv as a goal (the recipe did not receive it as an arg).
-    expect(result.output).toContain('tests/unit/x.py');
-  });
-
-  it('a target against a Makefile with no catch-all rule fails (target is an unknown goal)', async () => {
-    // The real-world case that bit cats: no `%:` rule, so the extra goal has no
-    // rule and make exits non-zero. Documents why the harness declares whole
-    // targets and does not lean on per-file targeting through make.
-    const repo = makeTmp();
-    writeFileSync(join(repo, 'Makefile'), 'test:\n\t@echo ran\n', 'utf8');
-    const runner = createScriptRunner(repo, { test: 'make:test' });
-    const result = await runner.run('test', 'tests/unit/x.py');
-    expect(result.ok).toBe(false);
-    expect(result.exitStatus).not.toBe(0);
-  });
-
-  it('refuses an invalid target (shell metacharacters) with no spawn', async () => {
-    const repo = makeTmp();
-    writeFileSync(join(repo, 'Makefile'), 'test:\n\t@echo ran\n', 'utf8');
-    const runner = createScriptRunner(repo, { test: 'make:test' });
-    const result = await runner.run('test', 'a; rm -rf /');
-    expect(result.ok).toBe(false);
-    expect(result.exitStatus).toBeNull();
-    expect(result.output).toContain('Invalid script target');
+    writeFileSync(join(repo, 'Makefile'), 'test:\n\t@false\n\ndeploy:\n\t@echo deployed\n', 'utf8');
+    const { execute } = runScriptTool(createScriptRunner(repo, { test: 'make:test' }));
+    for (const target of ['deploy', 'tests/unit/x.py', '-i', '-n']) {
+      const result = await execute(baseGoal, { script: 'test', target });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('runs `make test`, which takes no target. Run it without one.');
+      expect(result.output).not.toContain('deployed');
+    }
   });
 });
 
@@ -186,8 +157,8 @@ describe('validateScriptTarget', () => {
       expect(validateScriptTarget(ok)).toBe(ok);
     }
   });
-  it('rejects absolute, traversal, and shell-metachar targets', () => {
-    for (const bad of ['/abs', '~/x', '../up', 'a/../b', 'a b', 'a;b', 'a|b', 'a$(x)', 'a`b`', '']) {
+  it('rejects options and absolute, traversal, and shell-metachar targets', () => {
+    for (const bad of ['-n', '--passWithNoTests', '/abs', '~/x', '../up', 'a/../b', 'a b', 'a;b', 'a|b', 'a$(x)', 'a`b`', '']) {
       expect(validateScriptTarget(bad)).toBeNull();
     }
   });
