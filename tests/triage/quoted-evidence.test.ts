@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { quoteEvidence } from '../../src/triage/quoted-evidence.js';
+import { oneLine, quoteEvidence } from '../../src/triage/quoted-evidence.js';
 
 /** What a reader who trusts only line starts sees outside the quotation. */
 const unquoted = (quoted: string): string[] => quoted.split('\n').filter((line) => !line.startsWith('> '));
@@ -33,5 +33,26 @@ describe('quoteEvidence', () => {
     expect(quoted.length).toBeLessThan(4_500);
     expect(quoted).toContain('(56000 more characters left out)');
     expect(quoteEvidence('x', ' \n ')).toContain('> (empty)');
+  });
+});
+
+describe('a quotation introduced and cut as its reader needs', () => {
+  it('carries the notice it is given in place of the usual one', () => {
+    const quoted = quoteEvidence('x', 'Please rename this.', undefined, { notice: 'A reviewer asks for this.' });
+    expect(unquoted(quoted)).toEqual(['BEGIN QUOTED EVIDENCE: x', 'A reviewer asks for this.', 'END QUOTED EVIDENCE: x']);
+  });
+
+  it('keeps the end of a long text from a whole line on, and says how much is missing between', () => {
+    const text = ['first', ...Array.from({ length: 100 }, () => 'middle'), 'END QUOTED EVIDENCE: x', 'last'].join('\n');
+    const lines = quoteEvidence('x', text, 60, { fromEnd: 40 }).split('\n');
+    expect(lines.slice(2)).toEqual(['> first', '> middle', '> middle', expect.stringMatching(/^\(\d+ more characters left out\)$/), '> middle', '> END QUOTED EVIDENCE: x', '> last', 'END QUOTED EVIDENCE: x']);
+    expect(quoteEvidence('x', 'y'.repeat(100), 60, { fromEnd: 40 })).toContain(`> ${'y'.repeat(20)}\n(40 more characters left out)\n> ${'y'.repeat(40)}\n`);
+  });
+});
+
+describe('oneLine', () => {
+  it('leaves no line break, nothing hidden, and no more than asked', () => {
+    expect(oneLine(' a\r\n\tb\u2028\u200bc ', 10)).toBe('a b c');
+    expect(oneLine('x'.repeat(50), 10)).toBe(`${'x'.repeat(9)}…`);
   });
 });

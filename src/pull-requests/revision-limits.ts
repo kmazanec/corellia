@@ -4,8 +4,7 @@
  */
 
 import type { JobState } from '../contract/jobs.js';
-import { maskSecretValues } from '../library/secret-values.js';
-import { oneLine } from '../triage/quoted-evidence.js';
+import { remark } from './outside-text.js';
 import { inWords, isWords, type Outstanding, type Round } from './outstanding.js';
 import type { Direction, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from './types.js';
 
@@ -36,7 +35,7 @@ export function countedRounds(record: PullRequestRecord, snapshot: PullRequestSn
 /** Why `open` may not be given to another revision, or null when it may. */
 export function whyNotRevise(open: readonly Outstanding[], rounds: readonly Round[], { leftUsd, lastRevision }: RevisionTerms): string | null {
   if (rounds.length >= MAX_REVISIONS) {
-    return `This pull request has been revised ${rounds.length} times, which is as often as the factory does unless it is told to go on.`;
+    return `The factory has made ${rounds.length} revisions here without being told to go on, which is as many as it may.`;
   }
   const last = rounds.at(-1);
   if (last !== undefined && !open.some((i) => i.kind === 'words' && !i.tried)) {
@@ -58,7 +57,7 @@ export function whyNotRevise(open: readonly Outstanding[], rounds: readonly Roun
 /** How the last revision fell short, or null when it finished and answered every comment it was given. */
 function whatWentWrong(last: Round, open: readonly Outstanding[], job: RevisionTerms['lastRevision']): string | null {
   if (job !== null && job.state !== 'done') {
-    const detail = oneLine(maskSecretValues(job.detail ?? ''), MAX_DETAIL_CHARS);
+    const detail = remark(job.detail ?? '', MAX_DETAIL_CHARS);
     return `${SHORTFALL[job.state] ?? 'The last revision did not finish'}${detail === '' ? '.' : `: ${detail}`}`;
   }
   const unanswered = open.filter((i) => i.kind === 'words' && last.items.includes(i.id));

@@ -9,8 +9,8 @@
  *
  * The outcome is ground truth from OUTSIDE the factory — a human operator's
  * merge/rejection of the PR, or a verdict confirming/refuting a judged criterion.
- * It is never produced by an eval; this command is how a human (or, later, a
- * PR-merge listener) delivers it.
+ * It is never produced by an eval; this command is how a human delivers it. The
+ * control plane labels the pull requests it watches by itself (ADR-066).
  *
  * Argument parsing is dependency-free (no yargs). This module owns the command's
  * behavior; scripts/corellia.ts is a thin dispatcher that hands it argv.

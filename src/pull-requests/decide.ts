@@ -66,13 +66,13 @@ function whyTooEarly(open: readonly Outstanding[], { checks }: PullRequestSnapsh
   const failures = open.flatMap((i) => (i.kind === 'check' ? [i.failedAt] : []));
   if (failures.length < open.length || !checks.some((c) => c.state === 'running')) return null;
   const enoughAt = Math.min(...failures) + OTHER_CHECKS_MS;
-  return now < enoughAt ? { reason: `Other checks are still running beside ${inWords(open)}.`, until: enoughAt } : null;
+  return now < enoughAt ? { reason: `Other checks have not finished yet, beside ${inWords(open)}.`, until: enoughAt } : null;
 }
 
 /** Ready, unless something is still unknown. */
 function whenNothingIsOpen(record: PullRequestRecord, snapshot: PullRequestSnapshot, now: number): PrDecision {
   const { checks, mergeable } = snapshot;
-  if (checks.some((c) => c.state === 'running')) return stands('settling', 'Checks are still running.');
+  if (checks.some((c) => c.state === 'running')) return stands('settling', 'Not every check has finished.');
   if (mergeable === null) return stands('settling', 'GitHub is working out whether it merges cleanly.', now + MERGEABLE_MS);
 
   const appearedBy = checks.length === 0 ? checksDueBy(record, snapshot, now) : Math.max(...checks.map((c) => c.finishedAt ?? 0)) + CHECKS_FOLLOW_MS;
