@@ -14,7 +14,7 @@
 
 import { bigint, bigserial, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
-import type { CommissionInput, JobBrief, JobState } from '../factory.js';
+import type { CommissionInput, JobBrief, JobKind, JobState, ModelKeySource } from '../factory.js';
 
 export const corelliaEvents = pgTable('corellia_events', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
@@ -41,6 +41,10 @@ export const corelliaJobs = pgTable('corellia_jobs', {
   brief: jsonb('brief').$type<JobBrief>(),
   answer: text('answer'),
   detail: text('detail'),
+  kind: text('kind').$type<JobKind>().notNull().default('product'),
+  orgId: text('org_id'),
+  commissionedBy: text('commissioned_by'),
+  keySource: text('key_source').$type<ModelKeySource>(),
 });
 
 export const corelliaWorkers = pgTable('corellia_workers', {

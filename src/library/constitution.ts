@@ -130,6 +130,16 @@ export function lintLibrary(defs: GoalTypeDef[], opts: LintOptions = {}): string
       }
     }
 
+    // asset.fetch writes a fetched file into the product worktree, so it sits
+    // under the same ceiling as fs.write.
+    for (const grant of def.grants) {
+      if (grant === 'asset.fetch' && def.kind !== 'make') {
+        violations.push(
+          `Type "${def.name}" (kind "${def.kind}") has an asset.fetch grant — only make-kind types may hold this`,
+        );
+      }
+    }
+
     // Tier ladder must not be empty
     if (def.tier.ladder.length === 0) {
       violations.push(

@@ -92,6 +92,32 @@ export function describeEvent(e: FactoryEvent): Described {
       return { kind: 'knowledge', text: `${e.artifact.category} artifact`, tone: 'quiet' };
     case 'round-started':
       return { kind: 'round', text: `round ${e.round} · spent ${usd(e.spentUsd)}`, tone: 'active' };
+    case 'criterion-amended':
+      return { kind: 'criterion', text: `${e.criterionId}: “${e.from}” → “${e.to}”`, tone: 'active' };
+    case 'review-manifest':
+      return {
+        kind: 'manifest',
+        text: `${e.manifest.files.length} file(s) · tests +${e.manifest.tests.casesAdded}/-${e.manifest.tests.casesRemoved}`,
+        tone: e.manifest.scopeConforms ? 'pass' : 'fail',
+      };
+    case 'asset-acquired':
+      return { kind: 'asset', text: `${e.asset.path} ← ${e.asset.url}`, tone: 'tool' };
+    case 'fact-grounded':
+      return { kind: 'fact', text: `${e.fact.claim} (${e.fact.source.url})`, tone: 'pass' };
+    case 'memory-conflict':
+      return { kind: 'conflict', text: `${e.candidate.id} vs ${e.existingId} — ${e.resolution}`, tone: e.resolution === 'escalated' ? 'human' : 'quiet' };
+    case 'memory-evicted':
+      return { kind: 'forgot', text: `${e.memoryId} (${e.reason})`, tone: 'quiet' };
+    case 'proposal-filed':
+      return { kind: 'proposal', text: `${e.proposal.title} — ${e.proposal.rationale}`, tone: 'human' };
+    case 'proposal-decided':
+      return { kind: e.decision, text: `${e.proposalId} by ${e.by}${e.reason ? ` — ${e.reason}` : ''}`, tone: 'human' };
+    case 'signal-received':
+      return { kind: 'signal', text: `${e.channel}: ${e.summary}`, tone: 'active' };
+    case 'merge-observed':
+      return { kind: 'merge', text: `${e.repo}@${e.sha.slice(0, 8)}${e.categories.length ? ` refreshes ${e.categories.join(', ')}` : ''}`, tone: 'quiet' };
+    case 'repo-status-changed':
+      return { kind: `repo·${e.status}`, text: `${e.repo} by ${e.actor}`, tone: e.status === 'revoked' ? 'fail' : 'human' };
     default:
       return { kind: e.type, text: '', tone: 'quiet' };
   }

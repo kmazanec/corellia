@@ -52,6 +52,17 @@ const EVENT_TYPES = new Set([
   'blocker-routed',
   'round-started',
   'round-assessed',
+  'criterion-amended',
+  'review-manifest',
+  'asset-acquired',
+  'fact-grounded',
+  'memory-conflict',
+  'memory-evicted',
+  'proposal-filed',
+  'proposal-decided',
+  'signal-received',
+  'merge-observed',
+  'repo-status-changed',
 ] satisfies FactoryEvent['type'][]);
 
 const TIERS = new Set(['low', 'mid', 'high']);
@@ -77,6 +88,11 @@ const KNOWLEDGE_CHECK_OUTCOMES = new Set(['fresh', 'stale-validated', 'invalid']
 const CHECKPOINTS = new Set(['decide', 'split', 'integrate']);
 const ROUND_OUTCOMES = new Set(['done', 'continue', 'halt-no-progress', 'halt-max-rounds', 'halt-ceiling', 'halt-deadline']);
 const LABEL_OUTCOMES = new Set(['merged', 'rejected', 'confirmed', 'refuted']);
+const CONFLICT_RESOLUTIONS = new Set(['superseded', 'kept-existing', 'escalated']);
+const EVICTION_REASONS = new Set(['contradicted', 'consolidated', 'decayed']);
+const PROPOSAL_DECISIONS = new Set(['approved', 'rejected']);
+const PROPOSAL_SOURCES = new Set(['finding', 'signal', 'backlog']);
+const REPO_STATUSES = new Set(['enabled', 'disabled', 'revoked']);
 
 export function parseFactoryEvent(value: unknown): FactoryEvent | null {
   const event = baseEvent(value);
@@ -191,6 +207,36 @@ const EVENT_VALIDATORS = {
     hasObject(event, 'judgeVerdict') &&
     hasSetValue(event, 'outcome', ROUND_OUTCOMES) &&
     hasStringArray(event, 'diffDigest'),
+  'criterion-amended': (event) =>
+    hasString(event, 'criterionId') && hasString(event, 'from') && hasString(event, 'to') && hasString(event, 'evidence'),
+  'review-manifest': (event) => hasString(event, 'treeId') && hasReviewManifest(event),
+  'asset-acquired': (event) => hasAsset(event),
+  'fact-grounded': (event) => hasExternalFact(event),
+  'memory-conflict': (event) =>
+    hasObject(event, 'candidate') &&
+    hasString(event, 'existingId') &&
+    hasSetValue(event, 'resolution', CONFLICT_RESOLUTIONS) &&
+    hasString(event, 'reason'),
+  'memory-evicted': (event) =>
+    hasString(event, 'memoryId') &&
+    hasSetValue(event, 'reason', EVICTION_REASONS) &&
+    hasOptionalString(event, 'supersededBy'),
+  'proposal-filed': (event) => hasProposal(event),
+  'proposal-decided': (event) =>
+    hasString(event, 'proposalId') &&
+    hasSetValue(event, 'decision', PROPOSAL_DECISIONS) &&
+    hasString(event, 'by') &&
+    hasOptionalString(event, 'reason') &&
+    hasOptionalString(event, 'jobId'),
+  'signal-received': (event) => hasString(event, 'channel') && hasString(event, 'signalId') && hasString(event, 'summary'),
+  'merge-observed': (event) =>
+    hasString(event, 'repo') &&
+    hasString(event, 'sha') &&
+    hasStringArray(event, 'paths') &&
+    hasStringArray(event, 'categories') &&
+    (event['categories'] as string[]).every((c) => KNOWLEDGE_CATEGORIES.has(c as KnowledgeCategory)),
+  'repo-status-changed': (event) =>
+    hasString(event, 'repo') && hasSetValue(event, 'status', REPO_STATUSES) && hasString(event, 'actor'),
 } satisfies Record<FactoryEvent['type'], EventValidator>;
 
 function hasDetail(event: JsonObject): boolean {
@@ -223,6 +269,52 @@ function hasBlockedModules(event: JsonObject): boolean {
         typeof (m as JsonObject)['title'] === 'string' &&
         typeof (m as JsonObject)['blocker'] === 'string',
     )
+  );
+}
+
+function hasReviewManifest(event: JsonObject): boolean {
+  const m = event['manifest'];
+  return (
+    isObject(m) &&
+    hasStringArray(m, 'scope') &&
+    hasBoolean(m, 'scopeConforms') &&
+    Array.isArray(m['files']) &&
+    Array.isArray(m['symbols']) &&
+    hasStringArray(m, 'contracts') &&
+    hasObject(m, 'tests')
+  );
+}
+
+function hasAsset(event: JsonObject): boolean {
+  const a = event['asset'];
+  return (
+    isObject(a) &&
+    hasString(a, 'url') &&
+    hasString(a, 'path') &&
+    hasString(a, 'sha256') &&
+    hasFiniteNumber(a, 'bytes') &&
+    hasString(a, 'contentType')
+  );
+}
+
+function hasExternalFact(event: JsonObject): boolean {
+  const f = event['fact'];
+  if (!isObject(f) || !hasString(f, 'id') || !hasString(f, 'claim') || !hasString(f, 'value')) return false;
+  const source = f['source'];
+  return isObject(source) && hasString(source, 'url') && hasString(source, 'sha256') && hasFiniteNumber(source, 'retrievedAt');
+}
+
+function hasProposal(event: JsonObject): boolean {
+  const p = event['proposal'];
+  return (
+    isObject(p) &&
+    hasString(p, 'id') &&
+    hasSetValue(p, 'source', PROPOSAL_SOURCES) &&
+    hasString(p, 'title') &&
+    (p['repo'] === null || hasString(p, 'repo')) &&
+    hasObject(p, 'commission') &&
+    hasString(p, 'rationale') &&
+    hasStringArray(p, 'evidence')
   );
 }
 

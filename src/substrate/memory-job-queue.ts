@@ -10,6 +10,7 @@ import {
   JOB_LEASE_MS,
   MAX_JOB_ATTEMPTS,
   type ClaimedJob,
+  type EnqueueOptions,
   type JobBrief,
   type JobCommandResult,
   type JobOutcome,
@@ -31,7 +32,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink {
 
   // ── JobQueue ──────────────────────────────────────────────────────────────
 
-  async enqueue(input: CommissionInput, repo: string): Promise<JobCommandResult> {
+  async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
     if (this.#jobs.has(input.id)) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
     const now = this.#now();
     const job: JobRecord = {
@@ -49,6 +50,10 @@ export class MemoryJobQueue implements JobQueue, WorkerLink {
       brief: null,
       answer: null,
       detail: null,
+      kind: opts.kind ?? 'product',
+      orgId: opts.orgId ?? null,
+      commissionedBy: opts.commissionedBy ?? null,
+      keySource: null,
     };
     this.#jobs.set(job.id, job);
     return { ok: true, job: structuredClone(job) };

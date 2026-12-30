@@ -11,6 +11,9 @@ import type { Report } from './report.js';
 import type { Verdict } from './verdict.js';
 import type { RiskClass } from './risk.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from './knowledge.js';
+import type { AcquiredAsset, ExternalFact } from './external-fact.js';
+import type { Proposal, ProposalDecision } from './proposal.js';
+import type { ReviewManifest } from './review.js';
 
 /**
  * One thing that happened in the factory. A discriminated union on `type`; every
@@ -175,7 +178,40 @@ export type FactoryEvent =
   | { type: 'round-assessed'; at: number; goalId: string; round: number;
       passingCount: number; criteriaTotal: number; judgeVerdict: Verdict;
       outcome: 'done' | 'continue' | 'halt-no-progress' | 'halt-max-rounds' | 'halt-ceiling' | 'halt-deadline';
-      diffDigest: string[] };
+      diffDigest: string[] }
+  /**
+   * A frozen criterion's stale file anchor was moved to the string the
+   * implementation actually uses. The claim stays frozen; only the probe moves.
+   */
+  | { type: 'criterion-amended'; at: number; goalId: string; criterionId: string; from: string; to: string; evidence: string }
+  /** What a collected tree changed, summarized for review without raw diff lines. */
+  | { type: 'review-manifest'; at: number; goalId: string; treeId: string; manifest: ReviewManifest }
+  /** An external file was fetched from an allow-listed host and vendored into the worktree. */
+  | { type: 'asset-acquired'; at: number; goalId: string; asset: AcquiredAsset }
+  /** A load-bearing external value was looked up and recorded with its cited source. */
+  | { type: 'fact-grounded'; at: number; goalId: string; fact: ExternalFact }
+  /**
+   * A candidate memory contradicted one already in its namespace. `superseded`:
+   * the candidate replaced it; `kept-existing`: the candidate was dropped;
+   * `escalated`: neither could be preferred, so the candidate is held out of
+   * retrieval until a human resolves it.
+   */
+  | { type: 'memory-conflict'; at: number; goalId: string; candidate: MemoryPointer; existingId: string; resolution: 'superseded' | 'kept-existing' | 'escalated'; reason: string }
+  /** A memory left the retrievable set. The projection forgets; the log remembers. */
+  | { type: 'memory-evicted'; at: number; goalId: string; memoryId: string; reason: 'contradicted' | 'consolidated' | 'decayed'; supersededBy?: string }
+  /** A non-commissioned root goal was filed for human triage (DESIGN.md "Admission"). */
+  | { type: 'proposal-filed'; at: number; goalId: string; proposal: Proposal }
+  /** A human decided a proposal. `jobId` is the root it became, when approved. */
+  | { type: 'proposal-decided'; at: number; goalId: string; proposalId: string; decision: ProposalDecision; by: string; reason?: string; jobId?: string }
+  /** An external system delivered a signal to the front door. */
+  | { type: 'signal-received'; at: number; goalId: string; channel: string; signalId: string; summary: string }
+  /**
+   * A merge landed on a watched repo's default branch. `categories` are the
+   * already-built knowledge artifacts whose drift signals the changed paths fired.
+   */
+  | { type: 'merge-observed'; at: number; goalId: string; repo: string; sha: string; paths: string[]; categories: KnowledgeCategory[] }
+  /** A repo entered or left the set the factory works on. */
+  | { type: 'repo-status-changed'; at: number; goalId: string; repo: string; status: 'enabled' | 'disabled' | 'revoked'; actor: string };
 
 /**
  * The append-only event store. The append is the serialization point — the

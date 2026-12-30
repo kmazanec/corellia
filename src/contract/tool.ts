@@ -149,6 +149,11 @@ export const GRANT_TOOL_MAP = {
   // a build-family goal naming them is refused here before any request is made.
   web_fetch: ['web.fetch'],
   web_search: ['web.search'],
+  // External assets: an https GET restricted to allow-listed hosts whose body is
+  // written into the worktree. A write to the product, so make-kind types only.
+  fetch_resource: ['asset.fetch'],
+  // Meaning-based retrieval over the repo: ranked pointers, never bodies.
+  semantic_search: ['retrieval.api', 'fs.read'],
   // Runtime/visual capture (ADR-042): running a declared capture starts servers
   // and writes image/response files — side effects above the judge/learn/evolve
   // ceiling, so the constitution confines this grant to make-kind types.

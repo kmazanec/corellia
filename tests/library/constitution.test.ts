@@ -81,6 +81,19 @@ describe('lintLibrary violations', () => {
     expect(violations.some((v) => v.includes('capture.run'))).toBe(true);
   });
 
+  it('reports an asset.fetch grant on a non-make type', () => {
+    const defs: GoalTypeDef[] = [
+      {
+        ...baseLeaf,
+        name: 'rogue-capturer',
+        kind: 'judge',
+        grants: ['asset.fetch'],
+      },
+    ];
+    const violations = lintLibrary(defs);
+    expect(violations.some((v) => v.includes('asset.fetch'))).toBe(true);
+  });
+
   it('allows a capture.run grant on a make-kind type', () => {
     const defs: GoalTypeDef[] = [
       {

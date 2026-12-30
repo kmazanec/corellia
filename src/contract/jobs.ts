@@ -18,6 +18,7 @@
  */
 
 import type { CommissionInput } from './brief.js';
+import type { JobCredentials, ModelKeySource } from './credentials.js';
 
 /**
  * Where a job is in its life.
@@ -41,6 +42,28 @@ export interface JobBrief {
   options: string[];
   /** Wall-clock ms after which the park is swept to `blocked`. */
   deadline: number;
+}
+
+/**
+ * What a job is for, which decides when it may be claimed.
+ *
+ * - `product`     — commissioned work. Always claimable when its scope is free.
+ * - `improvement` — the factory working on itself (ADR-027): claimable only while
+ *                   no product work is queued or running for the repo and the
+ *                   standing envelope has dollars left.
+ * - `maintenance` — upkeep the factory schedules (knowledge refresh, memory
+ *                   consolidation). Yields to product work like improvement does.
+ */
+export type JobKind = 'product' | 'improvement' | 'maintenance';
+
+/** Who asked for a job and on whose behalf it runs. All optional; a single-operator queue sets none. */
+export interface EnqueueOptions {
+  /** Defaults to `product`. */
+  kind?: JobKind;
+  /** The org that owns the job, when the control plane has orgs. */
+  orgId?: string;
+  /** The GitHub login that commissioned it. */
+  commissionedBy?: string;
 }
 
 export interface JobRecord {
@@ -72,6 +95,11 @@ export interface JobRecord {
   answer: string | null;
   /** A one-line reason for a terminal state other than `done`. */
   detail: string | null;
+  kind: JobKind;
+  orgId: string | null;
+  commissionedBy: string | null;
+  /** Whose model key the last claim ran on; null before a claim, or when the worker used its own environment. */
+  keySource: ModelKeySource | null;
 }
 
 export interface WorkerRecord {
@@ -88,6 +116,8 @@ export interface WorkerRecord {
 export interface ClaimedJob {
   job: JobRecord;
   resume: { question: string; answer: string } | null;
+  /** Credentials resolved for this job; absent when the worker runs on its own environment. */
+  credentials?: JobCredentials;
 }
 
 export type JobOutcome = 'done' | 'failed' | 'interrupted';
@@ -120,7 +150,7 @@ export type JobCommandResult = { ok: true; job: JobRecord } | { ok: false; error
 /** The control plane's side of the queue. */
 export interface JobQueue {
   /** Queue a new job. Fails with `conflict` when the id is already taken. */
-  enqueue(input: CommissionInput, repo: string): Promise<JobCommandResult>;
+  enqueue(input: CommissionInput, repo: string, opts?: EnqueueOptions): Promise<JobCommandResult>;
   /** Answer a parked job; it re-queues for its affinity worker. */
   answer(jobId: string, answer: string): Promise<JobCommandResult>;
   /** Withdraw a job no worker has taken yet. */

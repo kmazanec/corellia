@@ -44,6 +44,11 @@ export const JOBS_DDL = [
      answer             text,
      detail             text
    )`,
+  `ALTER TABLE corellia_jobs
+     ADD COLUMN IF NOT EXISTS kind            text NOT NULL DEFAULT 'product',
+     ADD COLUMN IF NOT EXISTS org_id          text,
+     ADD COLUMN IF NOT EXISTS commissioned_by text,
+     ADD COLUMN IF NOT EXISTS key_source      text`,
   `CREATE INDEX IF NOT EXISTS corellia_jobs_claim ON corellia_jobs (repo, state, created_at)`,
   `CREATE TABLE IF NOT EXISTS corellia_workers (
      id             text    PRIMARY KEY,
@@ -77,6 +82,10 @@ interface JobRow {
   brief: JobBrief | null;
   answer: string | null;
   detail: string | null;
+  kind: JobRecord['kind'];
+  org_id: string | null;
+  commissioned_by: string | null;
+  key_source: JobRecord['keySource'];
 }
 
 export function jobFromRow(r: JobRow): JobRecord {
@@ -95,6 +104,10 @@ export function jobFromRow(r: JobRow): JobRecord {
     brief: r.brief,
     answer: r.answer,
     detail: r.detail,
+    kind: r.kind,
+    orgId: r.org_id,
+    commissionedBy: r.commissioned_by,
+    keySource: r.key_source,
   };
 }
 

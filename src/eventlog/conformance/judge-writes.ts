@@ -35,6 +35,7 @@ const WRITE_ATTRIBUTABLE: ReadonlySet<FactoryEvent['type']> = new Set([
   'pr-opened',
   'knowledge-written',
   'memory-written',
+  'asset-acquired',
 ]);
 
 /** The core judge-kind type names, used when no registry/resolver is supplied. */

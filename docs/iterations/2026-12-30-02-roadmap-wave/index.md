@@ -1,0 +1,31 @@
+---
+type: iteration
+title: "28 — The roadmap wave: build out the open backlog in parallel slices"
+description: One coordinated wave over every open and partially-fixed issue — shared contracts frozen first, then independent slices built in parallel worktrees and merged onto one branch.
+tags: [roadmap, orchestration, contracts, control-plane, credentials, triage, retrieval, memory, greenfield]
+timestamp: 2026-12-30
+status: in progress
+---
+
+# 28 — The roadmap wave
+
+## Source
+
+Keith's goal: build out the remaining roadmap and say what else a truly
+autonomous, self-organizing factory needs. The backlog in
+[docs/issues/](../../issues/index.md) is the roadmap.
+
+## Shape of the wave
+
+The factory's own rule, applied to its own construction: **shared shapes freeze
+first.** One commit fixes every shape two or more slices touch, and only then do
+the slices fan out.
+
+| Frozen shape | Where |
+|---|---|
+| Events for proposals, signals, merges, external facts and assets, memory governance, review manifests, criterion amendments, repo status | `src/contract/events.ts` and its parser |
+| Proposals (the triage queue is a projection of the log, not a table) | `src/contract/proposal.ts` |
+| Per-job credentials and the provider that resolves them | `src/contract/credentials.ts` |
+| Job kind, owner, and key source | `src/contract/jobs.ts` and all three queue implementations |
+| External facts, acquired assets, review manifest | `src/contract/external-fact.ts`, `src/contract/review.ts` |
+| Grants `asset.fetch` (make types only) and the `semantic_search` tool | `src/contract/tool.ts`, `src/library/constitution.ts` |

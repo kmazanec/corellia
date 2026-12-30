@@ -126,6 +126,35 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `scope-escaped (${e.source}): ${e.paths.length} path(s) OUT OF SCOPE — ${e.paths.join(', ')}`;
     case 'partial-delivered':
       return `partial-delivered: shipped green subtree, ${e.blockedModules.length} module(s) blocked`;
+    case 'criterion-amended':
+      return `criterion-amended: ${e.criterionId} "${e.from}" → "${e.to}"`;
+    case 'review-manifest': {
+      const { files, symbols, tests, scopeConforms } = e.manifest;
+      const removed = symbols.reduce((n, s) => n + s.removed.length, 0);
+      return (
+        `review-manifest: ${files.length} file(s), ${symbols.length} with export changes` +
+        `${removed > 0 ? ` (${removed} removed)` : ''}, tests +${tests.casesAdded}/-${tests.casesRemoved}` +
+        `${scopeConforms ? '' : ', OUT OF SCOPE'}`
+      );
+    }
+    case 'asset-acquired':
+      return `asset-acquired: ${e.asset.path} ← ${e.asset.url} (${e.asset.bytes} bytes, sha256 ${e.asset.sha256.slice(0, 12)})`;
+    case 'fact-grounded':
+      return `fact-grounded: ${e.fact.id} = ${e.fact.value} (${e.fact.source.url})`;
+    case 'memory-conflict':
+      return `memory-conflict: ${e.candidate.id} vs ${e.existingId} → ${e.resolution}`;
+    case 'memory-evicted':
+      return `memory-evicted: ${e.memoryId} (${e.reason})`;
+    case 'proposal-filed':
+      return `proposal-filed (${e.proposal.source}): ${e.proposal.title}`;
+    case 'proposal-decided':
+      return `proposal-decided: ${e.proposalId} ${e.decision} by ${e.by}${e.jobId ? ` → ${e.jobId}` : ''}`;
+    case 'signal-received':
+      return `signal-received (${e.channel}): ${e.summary}`;
+    case 'merge-observed':
+      return `merge-observed: ${e.repo}@${e.sha.slice(0, 8)} (${e.paths.length} path(s))${e.categories.length > 0 ? ` → refresh ${e.categories.join(', ')}` : ''}`;
+    case 'repo-status-changed':
+      return `repo-status-changed: ${e.repo} ${e.status} by ${e.actor}`;
   }
 }
 

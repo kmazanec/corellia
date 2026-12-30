@@ -19,14 +19,18 @@ export { costSummary, traceStats, type UsageTotals } from '../../../src/eventlog
 export { loadDotEnv } from '../../../src/env.js';
 export type {
   ClaimedJob,
+  EnqueueOptions,
   JobBrief,
   JobCommandResult,
+  JobKind,
   JobQueue,
   JobRecord,
   JobState,
   WorkerLink,
   WorkerRecord,
 } from '../../../src/contract/jobs.js';
+export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from '../../../src/contract/credentials.js';
+export type { Proposal, ProposalDecision, ProposalSource } from '../../../src/contract/proposal.js';
 export type { CommissionInput } from '../../../src/contract/brief.js';
 export { TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';

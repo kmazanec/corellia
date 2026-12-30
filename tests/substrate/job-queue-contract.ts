@@ -55,6 +55,25 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
     const w1 = () => `w1-${R}`;
     const w2 = () => `w2-${R}`;
 
+    it('records what a job is for and on whose behalf it runs', async () => {
+      const plain = commission(['src/a']);
+      const owned = commission(['src/b']);
+      await h.queue.enqueue(plain, R);
+      await h.queue.enqueue(owned, R, { kind: 'improvement', orgId: 'org-1', commissionedBy: 'octocat' });
+
+      expect(await h.queue.get(plain.id)).toMatchObject({
+        kind: 'product',
+        orgId: null,
+        commissionedBy: null,
+        keySource: null,
+      });
+      expect(await h.queue.get(owned.id)).toMatchObject({
+        kind: 'improvement',
+        orgId: 'org-1',
+        commissionedBy: 'octocat',
+      });
+    });
+
     it('queues a job once and refuses a duplicate id', async () => {
       const c = commission(['src/a']);
       const first = await h.queue.enqueue(c, R);

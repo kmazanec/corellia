@@ -9,7 +9,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
 import { corelliaJobs, corelliaWorkers } from '../db/schema.js';
-import type { CommissionInput, JobCommandResult, JobQueue, JobRecord, JobState, WorkerRecord } from '../factory.js';
+import type { CommissionInput, EnqueueOptions, JobCommandResult, JobQueue, JobRecord, JobState, WorkerRecord } from '../factory.js';
 
 type Db = NodePgDatabase;
 
@@ -22,12 +22,23 @@ export class PgJobQueue implements JobQueue {
     this.#now = opts.now ?? (() => Date.now());
   }
 
-  async enqueue(input: CommissionInput, repo: string): Promise<JobCommandResult> {
+  async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
     const now = this.#now();
     return this.#db.transaction(async (tx) => {
       const [row] = await tx
         .insert(corelliaJobs)
-        .values({ id: input.id, repo, title: input.title, input, state: 'queued', createdAt: now, updatedAt: now })
+        .values({
+          id: input.id,
+          repo,
+          title: input.title,
+          input,
+          state: 'queued',
+          createdAt: now,
+          updatedAt: now,
+          kind: opts.kind ?? 'product',
+          orgId: opts.orgId ?? null,
+          commissionedBy: opts.commissionedBy ?? null,
+        })
         .onConflictDoNothing()
         .returning();
       if (!row) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
