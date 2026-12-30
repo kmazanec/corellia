@@ -241,6 +241,8 @@ describe("what a job may teach", () => {
     expect(answering({ originatingRepo: 'Their/App' }).confineMemory).toEqual({ alsoAbout: 'their/app' });
     expect(answering({ originatingRepo: REPO }).confineMemory).toBeUndefined();
     expect(answering({}).confineMemory).toEqual({});
+    // A revision of its pull request answers the same run.
+    expect(answering({ commissioned: { title: 'Improve factory', spec: { originatingRepo: 'Their/App' } } }).confineMemory).toEqual({ alsoAbout: 'their/app' });
   });
 });
 

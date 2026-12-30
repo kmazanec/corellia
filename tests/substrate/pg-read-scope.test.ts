@@ -31,11 +31,11 @@ describe.skipIf(!DB_URL)('what a job reads of the shared log', () => {
     await drop();
   });
 
-  /** Queue a job, and have it learn something about the repo as it was named then. An improvement job says which job it answers. */
-  async function job(id: string, repo: string, repoId: string | null, orgId: string | null, about = NAME, answers?: string): Promise<void> {
+  /** Queue a job, and have it learn something about the repo as it was named then. An improvement job is given a spec, which says which job it answers. */
+  async function job(id: string, repo: string, repoId: string | null, orgId: string | null, about = NAME, improving?: object): Promise<void> {
     await pool.query(
       `INSERT INTO corellia_jobs (id, repo, repo_id, org_id, kind, title, input, state, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, 't', $6, 'done', 0, 0)`,
-      [id, repo, repoId, orgId, answers === undefined ? 'product' : 'improvement', { spec: { originatingGoalId: answers } }],
+      [id, repo, repoId, orgId, improving === undefined ? 'product' : 'improvement', { spec: improving ?? {} }],
     );
     const context = { jobId: id, workerId: 'w1' };
     await appendEvent(pool, { type: 'resumed', at: 1, goalId: id, answer: 'a' }, context);
@@ -76,13 +76,14 @@ describe.skipIf(!DB_URL)('what a job reads of the shared log', () => {
     beforeAll(async () => {
       await job('broken', FIXED, '50', 'org-a', FIXED);
       await job('other', 'acme/other', '51', 'org-a', 'acme/other');
-      await job('lesson', FACTORY, '100', 'org-a', FIXED, 'broken');
-      await job('about-factory', FACTORY, '100', 'org-a', FACTORY, 'broken');
+      await job('lesson', FACTORY, '100', 'org-a', FIXED, { originatingGoalId: 'broken' });
+      await job('about-factory', FACTORY, '100', 'org-a', FACTORY, { originatingGoalId: 'broken' });
+      await job('revision', FACTORY, '100', 'org-a', FIXED, { commissioned: { spec: { originatingGoalId: 'broken' } } });
       await appendEvent(pool, learned('settled', FIXED));
     });
 
     it('is what it filed about the repo whose run it answered, which leaves no doubt whose the name is', async () => {
-      expect(await seen(FIXED, '50', 'org-a')).toEqual(['broken', 'lesson', 'settled']);
+      expect(await seen(FIXED, '50', 'org-a')).toEqual(['broken', 'lesson', 'revision', 'settled']);
       expect(await seen('acme/other', '51', 'org-a')).toEqual(['other']);
       expect(await seen(FIXED, '52', 'org-a')).toEqual([]);
       expect(await seen(FIXED, '50', 'org-b')).toEqual([]);
@@ -97,9 +98,11 @@ describe.skipIf(!DB_URL)('what a job reads of the shared log', () => {
         'lesson: memory-written',
         'about-factory: resumed',
         'about-factory: memory-written',
+        'revision: resumed',
+        'revision: memory-written',
         'settled: memory-written',
       ]);
-      expect(await seen(FACTORY, '100', 'org-a')).toEqual(['lesson', 'about-factory']);
+      expect(await seen(FACTORY, '100', 'org-a')).toEqual(['lesson', 'about-factory', 'revision']);
     });
   });
 });
