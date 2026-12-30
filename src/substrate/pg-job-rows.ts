@@ -1,0 +1,56 @@
+/** `corellia_jobs` rows as the jobs contract sees them. */
+
+import type pg from 'pg';
+
+import type { JobRecord } from '../contract/jobs.js';
+
+export interface JobRow {
+  id: string;
+  repo: string;
+  title: string;
+  input: JobRecord['input'];
+  state: JobRecord['state'];
+  created_at: string;
+  updated_at: string;
+  worker_id: string | null;
+  affinity_worker_id: string | null;
+  lease_until: string | null;
+  attempts: number;
+  brief: JobRecord['brief'];
+  answer: string | null;
+  detail: string | null;
+  kind: JobRecord['kind'];
+  org_id: string | null;
+  commissioned_by: string | null;
+  key_source: JobRecord['keySource'];
+  /** What this job has been charged to its repo's standing envelope so far. Bookkeeping, not part of the contract. */
+  envelope_usd: number;
+}
+
+export function jobFromRow(r: JobRow): JobRecord {
+  return {
+    id: r.id,
+    repo: r.repo,
+    title: r.title,
+    input: r.input,
+    state: r.state,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+    workerId: r.worker_id,
+    affinityWorkerId: r.affinity_worker_id,
+    leaseUntil: r.lease_until === null ? null : Number(r.lease_until),
+    attempts: r.attempts,
+    brief: r.brief,
+    answer: r.answer,
+    detail: r.detail,
+    kind: r.kind,
+    orgId: r.org_id,
+    commissionedBy: r.commissioned_by,
+    keySource: r.key_source,
+  };
+}
+
+/** Tell listening control planes a job row changed. Delivered on commit. */
+export function notifyJob(c: pg.PoolClient, jobId: string): Promise<unknown> {
+  return c.query("SELECT pg_notify('corellia_jobs', $1)", [jobId]);
+}
