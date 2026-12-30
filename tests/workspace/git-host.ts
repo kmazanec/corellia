@@ -13,8 +13,8 @@ import { dirname, join } from 'node:path';
 export interface GitHost {
   /** The git config that sends github.com here. */
   configPath: string;
-  /** The password asked for; null lets anyone in. */
-  token: string | null;
+  /** The password asked for, or what decides whether one will do; null lets anyone in. */
+  token: string | ((password: string) => boolean) | null;
   /** Answer every request with a 503. */
   down: boolean;
   /** Take requests and never answer them. */
@@ -38,8 +38,7 @@ export async function startGitHost(dir: string): Promise<GitHost> {
     host.requests += 1;
     if (host.stalled) return;
     if (host.down) return void res.writeHead(503).end();
-    const expected = `Basic ${Buffer.from(`x-access-token:${host.token}`).toString('base64')}`;
-    if (host.token !== null && req.headers.authorization !== expected) {
+    if (host.token !== null && !letsIn(host.token, req.headers.authorization)) {
       return void res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end();
     }
     serveGit(root, req, res);
@@ -83,6 +82,11 @@ export async function startGitHost(dir: string): Promise<GitHost> {
       }),
   };
   return host;
+}
+
+function letsIn(token: NonNullable<GitHost['token']>, authorization = ''): boolean {
+  const [user, password] = Buffer.from(authorization.replace(/^Basic /, ''), 'base64').toString().split(':');
+  return user === 'x-access-token' && password !== undefined && (typeof token === 'string' ? password === token : token(password));
 }
 
 function existsAsRepo(dir: string): boolean {

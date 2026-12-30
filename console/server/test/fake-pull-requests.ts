@@ -87,6 +87,8 @@ export interface Surroundings {
   account: (login: string) => Author;
   /** What `login` may do on the repo, in the words of the permission endpoint; null for nobody GitHub knows. */
   permission: (login: string, slug: string) => { permission: 'admin' | 'write' | 'read' | 'none'; user: Author } | null;
+  /** The commit a branch is at, for a test whose git is real; null when pull requests keep their own. */
+  headOf: (slug: string, branch: string) => string | null;
 }
 
 /** One request about a repo, already allowed in. */
@@ -105,7 +107,6 @@ export class FakePull {
   readonly title: string;
   readonly files: string[];
   base = 'main';
-  headSha: string;
   mergeable: boolean | null = true;
   state: 'open' | 'closed' = 'open';
   mergedAs: string | null = null;
@@ -122,6 +123,7 @@ export class FakePull {
   readonly #statuses = new Map<string, Status[]>();
   readonly #annotations = new Map<number, Annotation[]>();
   readonly #logs = new Map<number, string>();
+  #headSha: string;
   #ended: { by: Author; at: string } | null = null;
 
   constructor(world: Surroundings, nextId: () => number, at: { slug: string; number: number; branch: string; files: string[]; title: string }) {
@@ -132,7 +134,11 @@ export class FakePull {
     this.branch = at.branch;
     this.files = at.files;
     this.title = at.title;
-    this.headSha = this.#sha('first');
+    this.#headSha = this.#sha('first');
+  }
+
+  get headSha(): string {
+    return this.#world.headOf(this.slug, this.branch) ?? this.#headSha;
   }
 
   get url(): string {
@@ -143,7 +149,7 @@ export class FakePull {
 
   /** A commit lands on the branch, whose checks start over. Returns its sha. */
   push(sha = this.#sha(`push ${this.#nextId()}`)): string {
-    this.headSha = sha;
+    this.#headSha = sha;
     return sha;
   }
 
@@ -334,6 +340,10 @@ export class FakePullRequests {
     }
 
     const pulls = [...this.#pulls.values()].filter((p) => p.slug === slug);
+    if (method === 'POST' && path === '/pulls') {
+      const { title, head } = body as { title: string; head: string };
+      return found('pull_requests', null, { status: 201, write: () => this.open(slug, pulls.length + 1, head, { title }).describe() });
+    }
     const reported = /^\/commits\/([0-9a-f]+)\/(check-runs|status)$/.exec(path);
     const on = reported && pulls.find((p) => p.headSha === reported[1] || p.runsOn(reported[1]!) || p.statusesOn(reported[1]!));
     if (on && reported[2] === 'check-runs') return found('checks', on.runsOn(reported[1]!) ?? [], { paged: true, member: 'check_runs' });

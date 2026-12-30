@@ -185,10 +185,10 @@ describe.skipIf(!DB_URL)('watching a pull request', () => {
     const before = pull.headSha;
     await h.finish((await h.revisions())[0]!.id, { push: pull });
     const after = pull.headSha;
-    pull.headSha = before;
+    pull.push(before);
     await poll();
     expect(await standing()).toMatchObject({ standing: 'revising' });
-    pull.headSha = after;
+    pull.push(after);
     pull.check('test', 'success');
     h.console.advance(2 * MINUTE);
     await h.console.pullRequests.lookAtDue();

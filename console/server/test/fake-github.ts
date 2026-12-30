@@ -92,6 +92,8 @@ export class FakeGitHub {
   onAnswer: ((path: string) => void | Promise<void>) | null = null;
   /** The App a manifest code converts to. */
   readonly manifestCodes = new Set<string>();
+  /** Where a branch is, for a test whose git is real. */
+  headOf: ((slug: string, branch: string) => string) | null = null;
   /** Branches, commits, checks, and issues. */
   readonly repos = new FakeRepos();
   readonly pulls: FakePullRequests;
@@ -116,6 +118,7 @@ export class FakeGitHub {
       repoId: (slug) => this.repo(slug).id,
       account: (login) => this.#person(login),
       permission: (login, slug) => this.#collaborator(login, slug),
+      headOf: (slug, branch) => this.headOf?.(slug, branch) ?? null,
     });
   }
 
