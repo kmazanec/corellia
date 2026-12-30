@@ -14,6 +14,7 @@ import {
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
 import { validateSplit } from '../split-validation.js';
+import { undividedRegion } from './comprehension-split.js';
 import { mendSplit } from './mend-split.js';
 import {
   mustDecomposeCorrectionContext,
@@ -79,6 +80,13 @@ export async function acceptSplitDecision(params: {
     params.registry.has(type) ? params.registry.get(type) : undefined;
 
   while (decision.kind === 'split') {
+    const undivided = undividedRegion(params.goal, params.typeDef, decision.children);
+    if (undivided !== null) {
+      await appendStructureVerdict(params, invalidSplitStructureVerdict(undivided), decision);
+      decision = { kind: 'satisfy' };
+      break;
+    }
+
     const mended = mendSplit(decision.children, params);
     decision = { ...decision, children: mended.children };
     const structErr = mended.problem ?? validateSplit(decision.children, resolveType);
@@ -90,19 +98,7 @@ export async function acceptSplitDecision(params: {
         now: params.now,
       });
       const failVerdict = invalidSplitStructureVerdict(structErr);
-      // Event the rejection: without this the run's own record shows only the
-      // re-decision, not WHY the proposed split was thrown away (observed:
-      // live-tail re-run 2026-07-01, an 8-event log that could not explain its
-      // own block). Deterministic verdict, so no usage.
-      await params.store.append({
-        type: 'judge-verdict',
-        at: params.now(),
-        goalId: params.goal.id,
-        judgeType: SPLIT_STRUCTURE_CHECK,
-        verdict: failVerdict,
-        tier: params.tier,
-        proposal: decision.children,
-      });
+      await appendStructureVerdict(params, failVerdict, decision);
 
       if (isomorphicSplitFailure(priorVerdict, failVerdict)) {
         const report = blockedReport(
@@ -294,6 +290,27 @@ async function reDecideAfterSplitFailure(
   );
   params.debitUsage(corrected.usage);
   return { decision: corrected.value, decideUsage: corrected.usage };
+}
+
+/**
+ * Event a rejected proposal: without this the run's own record shows only what
+ * was decided next, not why the proposed split was thrown away. The check is
+ * deterministic, so there is no usage.
+ */
+async function appendStructureVerdict(
+  params: { goal: Goal; tier: Tier; store: EventStore; now: () => number },
+  verdict: Verdict,
+  rejected: SplitDecision,
+): Promise<void> {
+  await params.store.append({
+    type: 'judge-verdict',
+    at: params.now(),
+    goalId: params.goal.id,
+    judgeType: SPLIT_STRUCTURE_CHECK,
+    verdict,
+    tier: params.tier,
+    proposal: rejected.children,
+  });
 }
 
 async function appendDecided(

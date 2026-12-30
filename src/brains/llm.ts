@@ -1330,7 +1330,8 @@ export class LlmBrain implements Brain {
           `region — e.g. implement, freeze-contract, characterize, deep-dive-region,\n` +
           `author-acceptance-criteria) MUST carry a NON-EMPTY "scope": the files or\n` +
           `directories it touches (e.g. ["src/engine/","tests/engine/"]). A producing\n` +
-          `child with an empty scope is rejected — give each one the region it works in.\n`
+          `child with an empty scope is rejected — give each one the region it works in.\n` +
+          `A child that writes may only write inside this goal's own scope.\n`
         : '';
     const messages: ChatMessage[] = [
       {

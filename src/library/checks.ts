@@ -12,6 +12,7 @@ import type { DeterministicCheck, CheckContext } from '../contract/goal-type.js'
 import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
 import { isUnmodifiedDownload } from './declared-needs-checks.js';
+import { pathWithin } from './scope.js';
 
 // ---------------------------------------------------------------------------
 // Scope containment predicate — single definition used by filesWithinScope here
@@ -20,18 +21,13 @@ import { isUnmodifiedDownload } from './declared-needs-checks.js';
 
 /**
  * Check whether a relative path falls within at least one of the declared
- * scope prefixes, using normalize + boundary-suffix matching.
+ * scope prefixes.
  *
  * Empty scope means "no scope declared: allow all".
  */
 export function isInScope(rawPath: string, scope: string[]): boolean {
   if (scope.length === 0) return true;
-  const normalized = normalize(rawPath);
-  return scope.some((prefix) => {
-    const ns = normalize(prefix);
-    const boundary = ns.endsWith('/') ? ns : ns + '/';
-    return normalized === ns || normalized.startsWith(boundary);
-  });
+  return scope.some((prefix) => pathWithin(prefix, rawPath));
 }
 
 /** Human phrase per empty-artifact diagnosis reason. */

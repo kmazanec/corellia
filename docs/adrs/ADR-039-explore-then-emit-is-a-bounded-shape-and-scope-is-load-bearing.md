@@ -286,3 +286,21 @@ hot path.
 - **Tests**: a shape-keyed read-ceiling test (author leaf forces emit), the
   economy-injection tests, the `requiresScope` rejection + exemption tests, and the
   existing suite green through the collapse.
+
+## Amendment (2026-12-30) — A child writes only inside its parent's scope
+
+The root gate refuses a tree whose diff leaves the root's scope. That check runs last,
+so a split that handed a child a path outside it paid for the whole tree and then lost
+it. In a live run the build child of a commission scoped to one directory was given
+`package.json` as well.
+
+The rule now holds where the split is made. A child that can write (`fs.write`) keeps
+only the paths inside its parent's scope. If none are left, the split goes back to the
+planner, which is told to stay inside or to block and name the paths it needs. Children
+that only read may still look anywhere. Implemented in
+`src/engine/decision/writes-in-scope.ts`.
+
+`.` in a scope means the whole repo, as an empty scope does. The write gate and the
+queue's overlap rule had read it as a path no file is under: a goal scoped to `.`
+could write nothing, and could run beside any other job on the repo. One predicate,
+`pathWithin` in `src/library/scope.ts`, now answers for all of them.

@@ -220,3 +220,23 @@ rule fires on real data instead of a blind guess (run #6: the architecture map
 chose satisfy and then could not converge). The brain weighs it, never obeys it.
 Implemented in `src/engine/engine.ts` (`repoShapeHint`) + `src/brains/llm.ts`
 (decide prompt). Tests in `tests/brains/llm.test.ts`.
+
+## Amendment (2026-12-30) — A comprehension split must divide its region
+
+The risk above trusted budgets and `validateSplit` to bound the depth. Neither did.
+In a [live run](../iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md)
+a `map-repo` for one new directory split six levels deep, into children as wide as
+their parent, single children, a web-research goal, and an acceptance-criteria goal.
+It spent over half the commission's ceiling before anything was built.
+
+A comprehension split now runs only when:
+
+- every child is the same type as its parent, since the merge takes nothing else;
+- there are at least two children;
+- no child's scope covers the whole of its parent's.
+
+Each level is then strictly smaller than the last. A split that fails any of these is
+recorded as a failed `split-structure` verdict, and the goal reads its region itself.
+It is not sent back to the planner: a leaf that reads what it can beats another
+planning call. Overlapping siblings waste reads but still shrink, so they are left to
+`judge-split`. Implemented in `src/engine/decision/comprehension-split.ts`.

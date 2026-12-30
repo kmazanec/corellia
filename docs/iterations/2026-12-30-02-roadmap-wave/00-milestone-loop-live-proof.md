@@ -28,6 +28,7 @@ low band, a larger one at mid and high.
 | 4 | [honest partial](../../../commissions/example-honest-partial.ts) | **Halted honestly.** 4 of 4 mechanical criteria passed and the acceptance judge still refused. | $0.75 |
 | 5 | word count | **Delivered**, on the engine with retrieval, gates, greenfield, and memory merged. One round, 2 of 2 criteria; the smoke check passes 5 of 5. | $0.09 |
 | 6 | [cron next-run](../../../commissions/example-cron-next.ts), built by a small model | **Halted honestly** at its 15-minute limit, 2 of 3 criteria. The integration judge had caught a real bug and sent it to repair, and the repair broke the file. | $0.44 |
+| 7 | cron next-run, with the two leaf gates from run 6 | **Stopped by hand** after six minutes. The repo map had split six levels deep and nothing was built. | $0.59 |
 
 Runs 3 and 5 also replayed: `corellia replay` reached the same decisions from their
 logs, over 33 and 41 events. Since [slice 14](14-the-loop-tells-the-truth.md) it stops
@@ -70,6 +71,21 @@ read past. The first build passed 14. Four weaknesses let the work go downhill:
 - A read that had failed could not be asked again, and a line range or a directory
   listing read before an edit was answered with the old content. A repeat is now
   refused only while its earlier answer still holds.
+
+## What run 7 showed
+
+The planner asked for a map of the repo before writing two new files. The map split
+into maps as wide as itself, and into goals of other types, until it had used more
+than half the money. The skill text already forbade this; nothing enforced it.
+
+- A map now splits only into smaller maps, or reads its region itself
+  ([ADR-029](../../adrs/ADR-029-comprehension-recursion.md)).
+- The same plan gave the builder `package.json`, outside the commission's scope. The
+  root would have refused the finished tree for it. A child's writes are now held to
+  its parent's scope ([ADR-039](../../adrs/ADR-039-explore-then-emit-is-a-bounded-shape-and-scope-is-load-bearing.md)).
+
+Applied to run 7's recorded plans, the first rule stops the map at its first split and
+the second drops `package.json`. Run 6 replays unchanged over all 301 events.
 
 ## Defects found and fixed
 

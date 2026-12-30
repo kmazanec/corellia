@@ -8,6 +8,8 @@ describe('scopesOverlap', () => {
     [['src/'], ['src/a/']],
     [['src/a/'], ['src/a']],
     [[], ['src/a']],
+    [['.'], ['src/a']],
+    [['./src'], ['src/a']],
   ])('%j and %j overlap, either way round', (a, b) => {
     expect(scopesOverlap(a, b)).toBe(true);
     expect(scopesOverlap(b, a)).toBe(true);
