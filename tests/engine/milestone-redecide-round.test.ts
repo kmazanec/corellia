@@ -112,7 +112,7 @@ describe('milestone round re-decision', () => {
     expect(result).toMatchObject({ children: [{ budgetShare: 0.5 }, { budgetShare: 0.5 }] });
   });
 
-  it('halts when the brain does not return a split', async () => {
+  it('halts with the question when the brain blocks', async () => {
     const result = await reDecideMilestoneRound({
       goal: makeGoal({ type: 'deliver-intent' }),
       priorAssessment: assessment(),
@@ -127,7 +127,7 @@ describe('milestone round re-decision', () => {
       debitUsage: () => {},
     });
 
-    expect(result).toEqual({ halt: true });
+    expect(result).toMatchObject({ halt: true, brief: { question: 'no' } });
   });
 
   it('halts when split validation rejects the children', async () => {

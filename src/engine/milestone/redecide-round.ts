@@ -1,5 +1,5 @@
 import type { Brain, BrainContext } from '../../contract/brain.js';
-import type { ChildPlan } from '../../contract/decision.js';
+import type { ChildPlan, DecisionBrief } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { Registry } from '../../contract/goal-type.js';
@@ -11,7 +11,8 @@ import type { RoundAssessment } from './round-assessment.js';
 
 export type RoundReDecision =
   | { children: ChildPlan[] }
-  | { halt: true };
+  /** No further round. `brief` is the question the planner stopped on, when it had one. */
+  | { halt: true; brief?: DecisionBrief };
 
 export async function reDecideMilestoneRound(params: {
   goal: Goal;
@@ -41,9 +42,8 @@ export async function reDecideMilestoneRound(params: {
   });
 
   const decision = decideResult.value;
-  if (decision.kind !== 'split') {
-    return { halt: true };
-  }
+  if (decision.kind === 'block') return { halt: true, brief: decision.brief };
+  if (decision.kind !== 'split') return { halt: true };
 
   const resolveType = (type: string) =>
     params.registry.has(type) ? params.registry.get(type) : undefined;

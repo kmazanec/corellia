@@ -47,6 +47,11 @@ export function extractCriteriaArtifact(
   return criteriaChild?.report.artifact ?? null;
 }
 
+/**
+ * The report of a loop that stopped short. A question the planner stopped on
+ * leads: it says why no further round would help, where the unmet criteria only
+ * say what is missing.
+ */
 export function withUnmetAcceptanceBlockers(
   report: Report,
   assessment: {
@@ -55,9 +60,10 @@ export function withUnmetAcceptanceBlockers(
     judgeVerdict: Verdict;
     checkResults: { id: string; ok: boolean; detail: string }[];
   },
+  openQuestion?: string,
 ): Report {
   const unmet = assessment.checkResults.filter((result) => !result.ok);
-  const blockers = [...report.blockers];
+  const blockers = [...(openQuestion !== undefined ? [openQuestion] : []), ...report.blockers];
   if (unmet.length > 0) {
     blockers.push(
       `Acceptance criteria not yet met (${assessment.passingCount}/${assessment.criteriaTotal}): ` +
