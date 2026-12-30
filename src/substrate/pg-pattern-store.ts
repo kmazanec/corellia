@@ -1,30 +1,33 @@
 /**
- * PostgreSQL-backed pattern store.
+ * PostgreSQL-backed pattern store, shared by every worker of the factory.
  *
- * One row per shape. `decision`, `status`, `uses`, `successes`, and `failures`
- * are the mutable columns; `shape` is the natural primary key.
+ * One row per memo, keyed by the memo's own key. The key is the whole pattern, so
+ * a row holds nothing from the goals it was learned from. A table may also carry a
+ * `decision` column with the text of one goal per row; nothing here reads or
+ * writes it, and a row whose key cannot be read is listed and never offered.
  *
- * Promotion to `trusted` is a human-signoff operation: the factory surfaces a
- * `provisional` memo as a suggestion; nothing in the engine auto-promotes. This
- * method is the API that ceremony calls — the authority gap lives here.
+ * Promotion to `trusted` is a human-signoff operation: the factory offers a
+ * `provisional` memo as evidence; nothing in the engine auto-promotes.
  */
 
 import pg from 'pg';
-import type { PatternStore, SplitMemo } from '../contract/pattern.js';
-import type { Decision } from '../contract/decision.js';
+import type { PatternStore, SplitMemo, SplitPattern } from '../contract/pattern.js';
+import { assertPatternKey } from '../flywheel/pattern-key.js';
+import { byKey, patternFor } from '../flywheel/standing.js';
 
 const { Pool } = pg;
 
 const CREATE_TABLE = `
   CREATE TABLE IF NOT EXISTS corellia_patterns (
     shape      text     PRIMARY KEY,
-    decision   jsonb,
     status     text     NOT NULL,
     uses       int      NOT NULL DEFAULT 0,
     successes  int      NOT NULL DEFAULT 0,
     failures   int      NOT NULL DEFAULT 0
   )
 `;
+
+const SELECT_MEMOS = 'SELECT shape, status, uses, successes, failures FROM corellia_patterns';
 
 export class PgPatternStore implements PatternStore {
   readonly #pool: pg.Pool;
@@ -48,56 +51,31 @@ export class PgPatternStore implements PatternStore {
     await this.#pool.query(CREATE_TABLE);
   }
 
-  async match(shape: string): Promise<SplitMemo | null> {
-    const result = await this.#pool.query<{
-      shape: string;
-      decision: Decision;
-      status: string;
-      uses: number;
-      successes: number;
-      failures: number;
-    }>(
-      `SELECT shape, decision, status, uses, successes, failures
-       FROM corellia_patterns WHERE shape = $1`,
-      [shape],
-    );
-
-    if (result.rowCount === 0) return null;
-
-    const row = result.rows[0];
-    if (!row) return null;
-
-    return {
-      shape: row.shape,
-      decision: row.decision as Extract<Decision, { kind: 'split' }>,
-      status: row.status as 'provisional' | 'trusted',
-      uses: row.uses,
-      successes: row.successes,
-      failures: row.failures,
-    };
+  async match(goalShape: string): Promise<SplitPattern | null> {
+    const { rows } = await this.#pool.query<SplitMemo>(`${SELECT_MEMOS} WHERE starts_with(shape, $1)`, [goalShape]);
+    return patternFor(goalShape, rows);
   }
 
-  async record(
-    shape: string,
-    decision: Extract<Decision, { kind: 'split' }>,
-    outcome: 'success' | 'failure',
-  ): Promise<void> {
-    const successDelta = outcome === 'success' ? 1 : 0;
-    const failureDelta = outcome === 'failure' ? 1 : 0;
+  async find(shape: string): Promise<SplitMemo | null> {
+    const { rows } = await this.#pool.query<SplitMemo>(`${SELECT_MEMOS} WHERE shape = $1`, [shape]);
+    return rows[0] ?? null;
+  }
 
+  async record(shape: string, outcome: 'success' | 'failure'): Promise<void> {
+    assertPatternKey(shape);
     await this.#pool.query(
-      `INSERT INTO corellia_patterns (shape, decision, status, uses, successes, failures)
-         VALUES ($1, $2, 'provisional', 1, $3, $4)
+      `INSERT INTO corellia_patterns (shape, status, uses, successes, failures)
+         VALUES ($1, 'provisional', 1, $2, $3)
        ON CONFLICT (shape) DO UPDATE
          SET uses      = corellia_patterns.uses + 1,
-             successes = corellia_patterns.successes + $3,
-             failures  = corellia_patterns.failures  + $4`,
-      [shape, JSON.stringify(decision), successDelta, failureDelta],
+             successes = corellia_patterns.successes + $2,
+             failures  = corellia_patterns.failures  + $3`,
+      [shape, outcome === 'success' ? 1 : 0, outcome === 'failure' ? 1 : 0],
     );
   }
 
   /**
-   * Move a shape's memo to a trust plane.
+   * Move a memo to a trust plane.
    *
    * Promotion to `trusted` is a human-signoff step — the authority gap the
    * machine cannot close on its own. This method is the API that ceremony
@@ -111,26 +89,8 @@ export class PgPatternStore implements PatternStore {
   }
 
   async list(): Promise<SplitMemo[]> {
-    const result = await this.#pool.query<{
-      shape: string;
-      decision: Decision;
-      status: string;
-      uses: number;
-      successes: number;
-      failures: number;
-    }>(
-      `SELECT shape, decision, status, uses, successes, failures
-       FROM corellia_patterns ORDER BY shape`,
-    );
-
-    return result.rows.map((row) => ({
-      shape: row.shape,
-      decision: row.decision as Extract<Decision, { kind: 'split' }>,
-      status: row.status as 'provisional' | 'trusted',
-      uses: row.uses,
-      successes: row.successes,
-      failures: row.failures,
-    }));
+    const { rows } = await this.#pool.query<SplitMemo>(SELECT_MEMOS);
+    return rows.sort(byKey);
   }
 
   /** End the pool. No-op when the pool was supplied externally. */

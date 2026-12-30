@@ -9,7 +9,7 @@ import type { Goal, MemoryPointer, ModelNeeds, Tier, Metered, Usage, TransportIn
 import type { Decision } from './decision.js';
 import type { Artifact } from './report.js';
 import type { Verdict } from './verdict.js';
-import type { SplitMemo } from './pattern.js';
+import type { SplitPattern } from './pattern.js';
 import type { ToolCall, ToolDef } from './tool.js';
 
 /**
@@ -43,11 +43,12 @@ export interface BrainContext {
    */
   lens?: string;
   /**
-   * A provisional split memo consulted for this goal's shape — a suggestion the
-   * brain weighs, never a command it obeys. A trusted memo would already be
-   * relied on upstream; a hint is the factory saying "this shape worked before."
+   * The split that has worked for goals of this shape. A `provisional` one is
+   * evidence the brain weighs and may reject. A `trusted` one carries a person's
+   * signature: a split of this goal is held to its steps. Either way it names only
+   * goal types and their order, so the brain writes every child for this goal.
    */
-  patternHint?: SplitMemo;
+  patternHint?: SplitPattern;
   /**
    * The JSON-Schema for the artifact this call must emit (ADR-023). Set only on
    * the dedicated emit call of an explore-then-emit leaf; the adapter translates

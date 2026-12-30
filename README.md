@@ -43,6 +43,7 @@ summary.
 | `src/engine/` | The recursive engine (`engine.ts`) and pure budget accounting (`budget.ts`). Drives receive → decide → attempt-loop → repair → integrate → emit. |
 | `src/eventlog/` | The append-only event stores (`JsonlEventStore`, `InMemoryEventStore`) and pure projection functions (`renderTree`, `traceStats`, `projectMemory`). Every read-model is a fold over the log. |
 | `src/memory/` | Memory as a fold over the log: relevance, credit, the contradiction check on write, and consolidation (ADR-060). Operated with `corellia memory` and `corellia consolidate`. |
+| `src/flywheel/` | The structure flywheel: the shape of a goal, the key of a split memo, which split is offered or ready to sign, and counting splits when a tree ends (ADR-011). Operated with `corellia patterns` and `corellia trust`. |
 | `src/library/` | The starter set of goal-type definitions (`starterTypes()`), the deterministic check library (`checks.ts`), and `createRegistry()`. |
 | `src/brains/` | `ScriptedBrain` (deterministic, for tests and demos) and `LlmBrain` (any OpenAI-compatible endpoint). |
 | `src/substrate/` | Durable store implementations: `PgEventStore`, `PgPatternStore`, and `InMemoryPatternStore`. |
@@ -62,8 +63,8 @@ per process: writes are serialized through pg's connection pool, and
 engine fans out across processes or restarts, you need a store that (a) gives
 every writer a stable ordering key without coordination and (b) lets the
 pattern flywheel accumulate across runs. PostgreSQL gives both: `INSERT`s are
-totally ordered by the WAL, and `ON CONFLICT DO UPDATE` makes pattern recording
-idempotent under retry.
+totally ordered by the WAL, and `ON CONFLICT DO UPDATE` counts every tree when
+several workers finish at once.
 
 **JSONL and in-memory remain the default** for tests, demos, and offline use.
 `PgEventStore` and `PgPatternStore` are opt-in — wire them in when you deploy.
@@ -310,8 +311,6 @@ is never a footgun. Copy `.env.example` → `.env` and populate it first.
 These are real features — they appear in DESIGN.md — but are not part of this
 walking skeleton:
 
-- **Split-memo flywheel** — eval-gated promotion of split patterns to the
-  `type` memory layer so the factory learns which decompositions work.
 - **Terraced scan** — the brownfield comprehension pass that builds the
   architecture artifact from an existing codebase before any intent runs.
 - **Improvement loop** — routing blocker reports back through admission as

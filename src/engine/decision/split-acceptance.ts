@@ -3,16 +3,18 @@ import type { Decision } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { GoalTypeDef, Registry } from '../../contract/goal-type.js';
+import type { SplitStep } from '../../contract/pattern.js';
 import type { Report } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
+import { splitSteps } from '../../flywheel/pattern-key.js';
 import {
   runKnowledgeCoverageSplitGate,
   type KnowledgeCoverageGateway,
 } from '../coverage/split-gate.js';
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
-import { normalizeSplit, validateSplit } from '../split-validation.js';
-import { sequenceScaffoldFirst } from './scaffold-first.js';
+import { validateSplit } from '../split-validation.js';
+import { mendSplit } from './mend-split.js';
 import {
   mustDecomposeCorrectionContext,
   rejectedSplitSatisfyReport,
@@ -30,7 +32,13 @@ type SplitDecision = Extract<Decision, { kind: 'split' }>;
 const SPLIT_STRUCTURE_CHECK = 'split-structure';
 
 export type SplitAcceptanceResult =
-  | { kind: 'accepted'; decision: Decision; decideUsage: Usage | undefined }
+  | {
+      kind: 'accepted';
+      decision: Decision;
+      decideUsage: Usage | undefined;
+      /** The split as it was decided, without the comprehension children this repo's knowledge calls for. Empty when it did not split. */
+      steps: SplitStep[];
+    }
   | { kind: 'emitted'; report: Report }
   | { kind: 'ceiling' };
 
@@ -66,17 +74,14 @@ export async function acceptSplitDecision(params: {
   let decideUsage = params.decideUsage;
   let budget = params.goal.budget;
   let priorVerdict: Verdict | undefined;
+  let steps: SplitStep[] = [];
   const resolveType = (type: string) =>
     params.registry.has(type) ? params.registry.get(type) : undefined;
 
   while (decision.kind === 'split') {
-    // Mend what is mechanically repairable before validating: judge children,
-    // budgetShares given as relative weights (five children at 1.0 each) rather
-    // than fractions of the whole, and missing waits on a new project's scaffold.
-    // None is worth a re-decide.
-    const sequenced = sequenceScaffoldFirst(normalizeSplit(decision.children, resolveType), params);
-    decision = { ...decision, children: sequenced.children };
-    const structErr = sequenced.problem ?? validateSplit(decision.children, resolveType);
+    const mended = mendSplit(decision.children, params);
+    decision = { ...decision, children: mended.children };
+    const structErr = mended.problem ?? validateSplit(decision.children, resolveType);
     if (structErr !== null) {
       budget = await debitAttempt({
         budget,
@@ -125,6 +130,7 @@ export async function acceptSplitDecision(params: {
       continue;
     }
 
+    steps = splitSteps(decision.children);
     const coverageResult = await augmentSplitForCoverage(params, decision);
     if (coverageResult.kind === 'blocked') {
       return { kind: 'emitted', report: coverageResult.report };
@@ -192,7 +198,7 @@ export async function acceptSplitDecision(params: {
     }
   }
 
-  return { kind: 'accepted', decision, decideUsage };
+  return { kind: 'accepted', decision, decideUsage, steps: decision.kind === 'split' ? steps : [] };
 }
 
 async function augmentSplitForCoverage(

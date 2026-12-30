@@ -1,115 +1,107 @@
-import { describe, it, expect } from 'vitest';
-import { specShape } from '../../src/flywheel/shape.js';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import honestPartial from '../../commissions/example-honest-partial.js';
+import wordCount from '../../commissions/example-word-count.js';
+import liveTail from '../../commissions/observability-live-tail.js';
 import type { Goal } from '../../src/contract/goal.js';
+import { readPatternKey } from '../../src/flywheel/pattern-key.js';
+import { specShape } from '../../src/flywheel/shape.js';
 
-// ── helpers ────────────────────────────────────────────────────────────────
+const PROSE_AND_LIST = { description: 'What to build', constraints: ['Done when: it works'] };
 
 function goal(overrides: Partial<Goal> = {}): Goal {
   return {
     id: 'g1',
-    type: 'implement',
+    type: 'deliver-intent',
     parentId: null,
-    title: 'implement user auth',
-    spec: { files: ['auth.ts'], description: 'add JWT' },
+    title: 'Add user auth',
+    spec: PROSE_AND_LIST,
     intent: 'production',
-    scope: [],
+    scope: ['src/auth/', 'tests/auth/'],
     budget: { attempts: 5, tokens: 1000, toolCalls: 50, wallClockMs: 60_000 },
     memories: [],
     ...overrides,
   };
 }
 
-// ── collision cases (same shape must collide) ──────────────────────────────
+const fixture = (path: string) => readFileSync(new URL(`../../fixtures/${path}`, import.meta.url), 'utf8');
 
-describe('specShape — collision', () => {
-  it('two goals with identical type, spec keys, and equivalent title collide', () => {
-    const a = goal({ title: 'implement user auth' });
-    const b = goal({ title: 'implement auth user' }); // word order differs
-    expect(specShape(a)).toBe(specShape(b));
+describe('specShape: one job, described by different people', () => {
+  const base = specShape(goal());
+
+  it.each<[string, Partial<Goal>]>([
+    ['another title', { title: 'Let people sign in with a password' }],
+    ['another spec text', { spec: { description: 'Sign-in, please', constraints: ['a', 'b', 'c'] } }],
+    ['other names for the spec fields', { spec: { goal: 'Sign-in', acceptance: ['works'] } }],
+    ['another directory', { scope: ['src/billing/', 'tests/billing/'] }],
+    ['tests left unsaid', { scope: ['src/auth/'] }],
+    ['a manifest listed too', { scope: ['src/auth/', 'tests/auth/', 'package.json'] }],
+    ['a path without its slash', { scope: ['src/auth'] }],
+    ['a glob', { scope: ['./src/auth/**'] }],
+  ])('does not change with %s', (_, overrides) => {
+    expect(specShape(goal(overrides))).toBe(base);
   });
 
-  it('extra digits in title do not change the token', () => {
-    const a = goal({ title: 'implement user auth' });
-    const b = goal({ title: 'implement user auth 2024' }); // digits stripped
-    expect(specShape(a)).toBe(specShape(b));
-  });
-
-  it('punctuation differences do not change the token', () => {
-    const a = goal({ title: 'implement: user-auth!' });
-    const b = goal({ title: 'implement user auth' });
-    expect(specShape(a)).toBe(specShape(b));
-  });
-
-  it('extra title words beyond the 5-word window do not change the shape', () => {
-    // first 5 meaningful words are the same in both
-    const a = goal({ title: 'implement user auth module service extra' });
-    const b = goal({ title: 'implement user auth module service different' });
-    expect(specShape(a)).toBe(specShape(b));
-  });
-
-  it('spec key order does not matter — sorted keys produce the same shape', () => {
-    const a = goal({ spec: { description: 'x', files: [] } });
-    const b = goal({ spec: { files: [], description: 'x' } });
-    expect(specShape(a)).toBe(specShape(b));
-  });
-
-  it('spec values do not influence the shape — only keys do', () => {
-    const a = goal({ spec: { files: ['auth.ts'], description: 'JWT' } });
-    const b = goal({ spec: { files: ['payments.ts'], description: 'Stripe' } });
-    expect(specShape(a)).toBe(specShape(b));
+  it('reads a spec that is only prose the same with and without a field name', () => {
+    expect(specShape(goal({ spec: 'Add sign-in' }))).toBe(specShape(goal({ spec: { description: 'Add sign-in' } })));
   });
 });
 
-// ── non-collision cases (different work must not collide) ──────────────────
+describe('specShape: different jobs', () => {
+  const production = 'deliver-intent:production';
 
-describe('specShape — non-collision', () => {
-  it('different goal types produce different shapes', () => {
-    const a = goal({ type: 'implement' });
-    const b = goal({ type: 'critique-code' });
-    expect(specShape(a)).not.toBe(specShape(b));
+  it.each<[string, Goal, { emptyRepo?: boolean }, string]>([
+    ['a feature in one area', goal({ scope: (JSON.parse(fixture('scope-escape/scope.json')) as { scope: string[] }).scope }), {}, `${production}:area-code:list+text`],
+    ['a change to one file', goal({ scope: ['src/tax/engine.ts'] }), {}, `${production}:file-code:list+text`],
+    ['a change across the source tree', goal({ scope: ['src/', 'tests/'] }), {}, `${production}:wide-code:list+text`],
+    ['work anywhere in the repo', goal({ scope: [] }), {}, `${production}:whole-repo:list+text`],
+    ['a whole new project', goal({ scope: [] }), { emptyRepo: true }, `${production}:new-project:whole-repo:list+text`],
+    ['a user interface', goal({ scope: ['src/components/button.tsx'] }), {}, `${production}:file-ui:list+text`],
+    ['an interface and what serves it', goal({ scope: ['src/', 'public/'] }), {}, `${production}:wide-code+ui:list+text`],
+    ['a data migration', goal({ scope: ['db/migrations/'] }), {}, `${production}:area-schema:list+text`],
+    ['documentation only', goal({ scope: ['docs/'] }), {}, `${production}:docs:list+text`],
+    ['tests only', goal({ scope: ['tests/auth.test.ts'] }), {}, `${production}:tests:list+text`],
+    ['a throwaway spike', goal({ intent: 'spike' }), {}, 'deliver-intent:spike:area-code:list+text'],
+    ['work on the factory itself', goal({ type: 'improve-factory' }), {}, 'improve-factory:production:area-code:list+text'],
+    ['a map of a repo', goal({ type: 'map-repo', scope: [], spec: {} }), {}, 'map-repo:production:whole-repo:empty'],
+    ['a dive into one region', goal({ type: 'deep-dive-region', spec: { region: 'src/auth' } }), {}, 'deep-dive-region:production:area-code:text'],
+  ])('%s', (_, subject, target, shape) => {
+    expect(specShape(subject, target)).toBe(shape);
+    expect(readPatternKey(`${shape} => implement`)?.goalShape).toBe(shape);
   });
 
-  it('different spec key sets produce different shapes', () => {
-    const a = goal({ spec: { files: [] } });
-    const b = goal({ spec: { path: 'x', reason: 'y' } });
-    expect(specShape(a)).not.toBe(specShape(b));
+  it('gives every one of those jobs a shape of its own', () => {
+    const jobs: [Partial<Goal>, { emptyRepo?: boolean }?][] = [
+      [{ scope: ['src/billing/'] }],
+      [{ scope: ['src/tax/engine.ts'] }],
+      [{ scope: ['src/', 'tests/'] }],
+      [{ scope: [] }],
+      [{ scope: [] }, { emptyRepo: true }],
+      [{ scope: ['src/components/button.tsx'] }],
+      [{ scope: ['src/', 'public/'] }],
+      [{ scope: ['db/migrations/'] }],
+      [{ scope: ['docs/'] }],
+      [{ scope: ['tests/auth.test.ts'] }],
+      [{ intent: 'spike' }],
+      [{ type: 'improve-factory' }],
+    ];
+    expect(new Set(jobs.map(([overrides, target]) => specShape(goal(overrides), target))).size).toBe(jobs.length);
   });
 
-  it('semantically different titles produce different shapes', () => {
-    const a = goal({ title: 'implement user auth' });
-    const b = goal({ title: 'design landing page components' });
-    expect(specShape(a)).not.toBe(specShape(b));
+  it('tells the commissions in this repo apart by what they touch', () => {
+    const shapeOf = ({ commission }: typeof wordCount) => specShape(goal({ spec: commission.spec, scope: commission.scope }));
+    // Two small command-line tools, each in a directory of its own.
+    expect(shapeOf(wordCount)).toBe(shapeOf(honestPartial));
+    // A change across the event log, its scripts and its docs.
+    expect(shapeOf(liveTail)).toBe(`${production}:wide-code+docs:list+text`);
   });
 
-  it('array spec vs object spec do not collide', () => {
-    const a = goal({ spec: { files: [] } });
-    const b = goal({ spec: [] });
-    expect(specShape(a)).not.toBe(specShape(b));
-  });
-
-  it('null spec vs empty-object spec do not collide', () => {
-    const a = goal({ spec: null });
-    const b = goal({ spec: {} });
-    expect(specShape(a)).not.toBe(specShape(b));
-  });
-
-  it('string spec and number spec have different shapes', () => {
-    const a = goal({ spec: 'text' });
-    const b = goal({ spec: 42 });
-    expect(specShape(a)).not.toBe(specShape(b));
-  });
-});
-
-// ── stability / purity ────────────────────────────────────────────────────
-
-describe('specShape — stability', () => {
-  it('returns the same value on repeated calls for the same goal', () => {
-    const g = goal();
-    expect(specShape(g)).toBe(specShape(g));
-  });
-
-  it('shape contains the goal type', () => {
-    const g = goal({ type: 'my-type' });
-    expect(specShape(g)).toContain('my-type');
+  it('tells a spec with structure from one without', () => {
+    const specs = [null, {}, [], 42, 'prose', { description: 'prose' }, { files: [] }, { ...PROSE_AND_LIST, owner: { team: 'x' } }];
+    const shapes = specs.map((spec) => specShape(goal({ spec })));
+    expect(shapes.filter((shape) => readPatternKey(`${shape} => implement`) === null)).toEqual([]);
+    expect(shapes.map((shape) => shape.split(':').at(-1))).toEqual([
+      'bare-nothing', 'empty', 'bare-list', 'bare-value', 'text', 'text', 'list', 'fields+list+text',
+    ]);
   });
 });

@@ -75,9 +75,9 @@ export interface EngineOptions {
   onGate?: (goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>;
   /**
    * The split-memo pattern store. When present the DECIDE path consults it
-   * before deriving a fresh decomposition, and records the outcome after the
-   * subtree completes. When absent the flywheel is inactive and the engine
-   * derives every split from scratch.
+   * before a split is derived, and each split is counted once its tree has ended.
+   * When absent the flywheel is inactive and the engine derives every split from
+   * scratch.
    */
   patterns?: PatternStore;
   /**

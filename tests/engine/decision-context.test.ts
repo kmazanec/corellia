@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SplitMemo } from '../../src/contract/pattern.js';
+import type { SplitPattern } from '../../src/contract/pattern.js';
 import {
   buildDecisionContext,
   memoStatus,
@@ -7,23 +7,21 @@ import {
 } from '../../src/engine/decision/context.js';
 import { makeGoal, nonLeafTypeDef } from './stubs.js';
 
-const splitMemo: SplitMemo = {
-  shape: 'shape',
+const pattern: SplitPattern = {
+  shape: 'splitter:production:whole-repo:empty => leaf',
+  goalShape: 'splitter:production:whole-repo:empty',
+  steps: [{ type: 'leaf', many: false, after: [] }],
   status: 'provisional',
-  decision: {
-    kind: 'split',
-    children: [],
-  },
   uses: 1,
   successes: 1,
   failures: 0,
 };
 
 describe('decision context', () => {
-  it('derives memo status from absent and present split memos', () => {
+  it('derives memo status from an absent and a present pattern', () => {
     expect(memoStatus(null)).toBe('none');
-    expect(memoStatus(splitMemo)).toBe('provisional');
-    expect(memoStatus({ ...splitMemo, status: 'trusted' })).toBe('trusted');
+    expect(memoStatus(pattern)).toBe('provisional');
+    expect(memoStatus({ ...pattern, status: 'trusted' })).toBe('trusted');
   });
 
   it('builds the brain context from goal, type policy, and hints', () => {
@@ -38,7 +36,7 @@ describe('decision context', () => {
       }),
       typeDef: nonLeafTypeDef({ mustDecompose: true }),
       tier: 'mid',
-      memo: splitMemo,
+      pattern,
       skill: 'skill block',
       repoShape: 'repo shape',
     })).toMatchObject({
@@ -47,16 +45,16 @@ describe('decision context', () => {
       skill: 'skill block',
       repoShape: 'repo shape',
       mustDecompose: true,
-      patternHint: splitMemo,
+      patternHint: pattern,
     });
   });
 
-  it('does not include a trusted memo as a brain hint', () => {
+  it('has no hint for a shape without a pattern', () => {
     const ctx = buildDecisionContext({
       goal: makeGoal(),
       typeDef: nonLeafTypeDef(),
       tier: 'low',
-      memo: { ...splitMemo, status: 'trusted' },
+      pattern: null,
       skill: undefined,
       repoShape: undefined,
     });

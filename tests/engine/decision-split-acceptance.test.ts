@@ -86,7 +86,12 @@ describe('split acceptance policy', () => {
       hasReachedCeiling: () => false,
     });
 
-    expect(result).toEqual({ kind: 'accepted', decision, decideUsage: undefined });
+    expect(result).toEqual({
+      kind: 'accepted',
+      decision,
+      decideUsage: undefined,
+      steps: [{ type: decision.children[0]!.type, many: false, after: [] }],
+    });
   });
 
   it('re-decides with priorAttempt context after structural split rejection', async () => {
@@ -115,7 +120,12 @@ describe('split acceptance policy', () => {
       hasReachedCeiling: () => false,
     });
 
-    expect(result).toEqual({ kind: 'accepted', decision: valid, decideUsage: ZERO_USAGE });
+    expect(result).toEqual({
+      kind: 'accepted',
+      decision: valid,
+      decideUsage: ZERO_USAGE,
+      steps: [{ type: 'anchored', many: false, after: [] }],
+    });
     expect(contexts[0]).toMatchObject({
       tier: 'mid',
       priorAttempt: {
@@ -346,6 +356,8 @@ describe('split acceptance policy', () => {
       : [];
     expect(accepted.map((c) => c.localId)).toContain('dive-src');
     expect(accepted.find((c) => c.localId === 'build')?.dependsOn).toContain('dive-src');
+    // What this repo's knowledge calls for says nothing about how goals of this shape split.
+    expect(result).toMatchObject({ steps: [{ type: 'child', many: false, after: [] }] });
 
     expect(capturedSubjects).toHaveLength(1);
     const judged = JSON.parse((capturedSubjects[0] as { kind: 'text'; text: string }).text) as ChildPlan[];

@@ -14,6 +14,7 @@ describe('tree spend accounting', () => {
       spentUsd: 0,
       ceilingUsd: DEFAULT_SPEND_CEILING_USD,
       deadline: Number.POSITIVE_INFINITY,
+      splits: [],
     });
   });
 

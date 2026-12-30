@@ -21,6 +21,6 @@ export type { AcquiredAsset, ExternalFact, FactSource } from './external-fact.js
 export type { Proposal, ProposalDecision, ProposalSource } from './proposal.js';
 export type { ReviewFile, ReviewManifest, SymbolDelta, TestDelta } from './review.js';
 export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from './credentials.js';
-export type { SplitMemo, PatternStore } from './pattern.js';
+export type { SplitMemo, SplitPattern, SplitStep, PatternStore } from './pattern.js';
 export type { RiskClass, SensitivityFact } from './risk.js';
 export type { KnowledgeCategory, KnowledgePointer, KnowledgeArtifact, DiveFact, RegionFacts } from './knowledge.js';

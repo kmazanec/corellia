@@ -126,7 +126,8 @@ const EVENT_VALIDATORS = {
   'gate-decision': (event) => hasSetValue(event, 'resolution', GATE_RESOLUTIONS),
   parked: (event) => hasObject(event, 'brief') && hasFiniteNumber(event, 'ttlMs'),
   resumed: (event) => hasString(event, 'answer'),
-  'pattern-consulted': (event) => hasString(event, 'shape') && hasSetValue(event, 'status', PATTERN_STATUSES),
+  'pattern-consulted': (event) =>
+    hasString(event, 'shape') && hasSetValue(event, 'status', PATTERN_STATUSES) && hasOptionalString(event, 'pattern'),
   'pattern-recorded': (event) => hasString(event, 'shape') && hasSetValue(event, 'outcome', OUTCOMES),
   'pattern-trust-signed': (event) =>
     hasString(event, 'shape') &&

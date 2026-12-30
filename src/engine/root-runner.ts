@@ -1,8 +1,10 @@
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
+import type { PatternStore } from '../contract/pattern.js';
 import type { Report } from '../contract/report.js';
 import type { ToolImpl } from '../contract/tool.js';
+import { settleSplits } from '../flywheel/settle-splits.js';
 import {
   openLearnAssembly,
   openSandboxAssembly,
@@ -27,16 +29,32 @@ export async function runRootGoal(params: {
   registry: Registry;
   store: EventStore;
   now: () => number;
+  /** Where the splits this tree used are counted. */
+  patterns?: PatternStore | undefined;
   /** Tools that act on the engine's own stores rather than on the worktree. */
   engineTools?: (treeState: TreeState) => ToolImpl[];
   setActiveAssembly: (assembly: SandboxAssembly | undefined) => void;
   runTree: (treeState: TreeState) => Promise<Report>;
 }): Promise<Report> {
+  const startedAt = params.now();
   const treeState = createTreeState(
     params.goal.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD,
-    params.now() + params.goal.budget.wallClockMs,
+    startedAt + params.goal.budget.wallClockMs,
   );
+  const report = await runInSandbox(params, treeState);
+  await settleSplits({
+    splits: treeState.splits,
+    rootGoalId: params.goal.id,
+    treeDelivered: report.blockers.length === 0,
+    startedAt,
+    patterns: params.patterns,
+    store: params.store,
+    now: params.now,
+  });
+  return report;
+}
 
+function runInSandbox(params: Parameters<typeof runRootGoal>[0], treeState: TreeState): Promise<Report> {
   if (params.sandbox === undefined) {
     return params.runTree(treeState);
   }
