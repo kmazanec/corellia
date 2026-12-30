@@ -118,6 +118,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | fixed-pending-live-proof | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |
 | [remote-workers-over-http](remote-workers-over-http.md) | future-work | open | worker, control-plane, jobs, credentials, security, adr-051 |
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
+| [replay-stops-at-structural-floor](replay-stops-at-structural-floor.md) | bug | open | replay, comprehension, observability, knowledge |
 | [ride-along-items](ride-along-items.md) | future-work | fixed-pending-live-proof | ride-along, future-work, roadmap |
 | [roadmap-non-goals](roadmap-non-goals.md) | idea | open | roadmap, non-goals, deferred |
 | [vision-needs-wiring](vision-needs-wiring.md) | bug | fixed-pending-live-proof | brain, model-catalog, vision, critique-ui, judge |
