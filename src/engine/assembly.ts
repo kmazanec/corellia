@@ -71,7 +71,6 @@ import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
 import type { RecordLearned } from './options.js';
 import { scopeWatchedTool } from './scope-watch.js';
-import { secretGatedPush } from './secret-gate.js';
 import { reviewablePr } from './reviewable-pr.js';
 import { rootGoal } from './root-goal.js';
 import { goalText } from '../library/anchor-grounding.js';
@@ -301,28 +300,26 @@ export async function openSandboxAssembly(
   // pre-derived from the origin URL at config time (operator-supplied).
   const prTools: ToolImpl[] = config.prBoundary
     ? [
-        secretGatedPush(
-          pushBranchTool({
-            worktreeRoot: root,
-            branch,
-            treeId,
-            store,
-            repoSlug: config.prBoundary.repoSlug,
-            ...(config.prBoundary.factoryRepoSlug !== undefined
-              ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
-              : {}),
-            ...(config.prBoundary.remote !== undefined
-              ? { remote: config.prBoundary.remote }
-              : {}),
-            ...(config.prBoundary.gitToken !== undefined
-              ? { gitToken: config.prBoundary.gitToken }
-              : {}),
-            ...(config.prBoundary.defaultBranch !== undefined
-              ? { defaultBranch: config.prBoundary.defaultBranch }
-              : {}),
-          }),
-          worktree,
-        ),
+        pushBranchTool({
+          worktreeRoot: root,
+          baseSha,
+          branch,
+          treeId,
+          store,
+          repoSlug: config.prBoundary.repoSlug,
+          ...(config.prBoundary.factoryRepoSlug !== undefined
+            ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
+            : {}),
+          ...(config.prBoundary.remote !== undefined
+            ? { remote: config.prBoundary.remote }
+            : {}),
+          ...(config.prBoundary.gitToken !== undefined
+            ? { gitToken: config.prBoundary.gitToken }
+            : {}),
+          ...(config.prBoundary.defaultBranch !== undefined
+            ? { defaultBranch: config.prBoundary.defaultBranch }
+            : {}),
+        }),
         reviewablePr(
           openPrTool({
             branch,

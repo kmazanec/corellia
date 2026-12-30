@@ -175,7 +175,7 @@ export type FactoryEvent =
    */
   | { type: 'golden-label'; at: number; goalId: string; outcome: 'merged' | 'rejected' | 'confirmed' | 'refuted'; source: string; note?: string }
   /** A granted leaf pushed its tree's branch to the bound repo's origin (ADR-025). */
-  | { type: 'branch-pushed'; at: number; goalId: string; treeId: string; branch: string; remote: string }
+  | { type: 'branch-pushed'; at: number; goalId: string; treeId: string; branch: string; remote: string; /** The commit that was pushed. */ sha?: string }
   /** A granted leaf opened exactly one PR for its tree's branch; carries the URL (ADR-025). */
   | { type: 'pr-opened'; at: number; goalId: string; treeId: string; branch: string; url: string }
   /** A completed run's blocker was routed to an improve-factory commission (ADR-027). */

@@ -11,10 +11,17 @@
  * over HTTPS, whatever the checkout's remote says, with the checkout's hooks
  * and credential helpers off.
  *
- * Process-clean gate (AC-20): `push_branch` runs `scanDiffForProcessLanguage`
- *   over `git diff HEAD origin/<branch>` (or the full diff when the remote
- *   branch does not yet exist) before pushing. A dirty diff refuses and names
- *   every offending file:line; nothing reaches the remote.
+ * One commit: `push_branch` commits the tree's work, resolves the branch to a
+ *   commit, runs every gate over that commit and pushes that commit. A branch
+ *   that moves meanwhile changes nothing about what leaves.
+ *
+ * Secret-value gate (secret-gate.ts): no secret value in the work, in any commit
+ *   since the tree's base, or in a commit message.
+ *
+ * Process-clean gate (AC-20): `scanDiffForProcessLanguage` runs over what the
+ *   push adds to the remote branch (or the full diff when that does not yet
+ *   exist). A dirty diff refuses and names every offending file:line; nothing
+ *   reaches the remote.
  *
  * Idempotence:
  *   - `push_branch`: a fast-forward repeat is allowed; git itself is
@@ -23,7 +30,7 @@
  *     the existing URL, read from `pr-opened` events in the event log.
  */
 
-import { execFileSync, execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
@@ -31,7 +38,11 @@ import { githubRemote, TOKEN_ONLY_ARGS, withGitToken } from './git-askpass.js';
 import { operatorGitToken, type GitTokenSource } from './git-token.js';
 import { knownAssets } from '../eventlog/external-world.js';
 import { isUnmodifiedDownload } from '../library/declared-needs-checks.js';
+import { PLAIN_DIFF } from '../library/git-snapshot.js';
+import { NO_REPO_PROGRAMS, runGit } from '../library/repo-git.js';
 import { scanDiffForProcessLanguage, ALWAYS_DANGEROUS_PATTERNS } from './process-clean.js';
+import { committedSecretRefusal, uncommittedSecretRefusal } from './secret-gate.js';
+import { offOwnBranch } from './worktree.js';
 
 // ---------------------------------------------------------------------------
 // Fetch transport injection — isolates the GitHub REST path so tests never
@@ -67,10 +78,7 @@ export const realFetchTransport: FetchTransport = (url, init) => fetch(url, init
  */
 function getRemoteUrl(repoRoot: string, remote = 'origin'): string | null {
   try {
-    return execFileSync('git', ['-C', repoRoot, 'remote', 'get-url', remote], {
-      stdio: 'pipe',
-      encoding: 'utf-8',
-    }).trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
+    return runGit(repoRoot, ['remote', 'get-url', remote]).trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
   } catch {
     return null;
   }
@@ -92,7 +100,7 @@ function pushTargetFor(source: GitTokenSource, repoRoot: string, remote: string)
     return { to: url, url, gitArgs: TOKEN_ONLY_ARGS };
   }
   const url = getRemoteUrl(repoRoot, remote);
-  return url === null ? null : { to: remote, url, gitArgs: [] };
+  return url === null ? null : { to: remote, url, gitArgs: NO_REPO_PROGRAMS };
 }
 
 /**
@@ -106,20 +114,14 @@ function pushTargetFor(source: GitTokenSource, repoRoot: string, remote: string)
  * never staged. Returns the number of commits made (0 or 1).
  */
 function commitWorktreeWork(repoRoot: string): number {
-  execFileSync('git', ['-C', repoRoot, 'add', '--all'], { stdio: 'pipe' });
-  const status = execFileSync('git', ['-C', repoRoot, 'status', '--porcelain'], {
-    stdio: 'pipe', encoding: 'utf-8',
-  }).trim();
-  if (status.length === 0) return 0;
-  execFileSync('git', ['-C', repoRoot, 'commit', '-m', 'feat: deliver tree work'], { stdio: 'pipe' });
+  runGit(repoRoot, ['add', '--all']);
+  if (runGit(repoRoot, ['status', '--porcelain']).trim().length === 0) return 0;
+  runGit(repoRoot, ['commit', '-m', 'feat: deliver tree work']);
   return 1;
 }
 
-/** Room for a diff that vendors a large text file, which git prints in full. */
-const DIFF_MAX_BYTES = 256 * 1024 * 1024;
-
 /**
- * What this push would add: the diff against the remote branch, or, before that
+ * What pushing `sha` would add: the diff against the remote branch, or, before that
  * branch exists, against the newest commit the remote already has. Used by the
  * process-clean gate before pushing. Unmodified downloads are left out — their
  * text was written outside, so the factory's own vocabulary rules do not apply.
@@ -128,36 +130,32 @@ const DIFF_MAX_BYTES = 256 * 1024 * 1024;
  */
 async function getDiffForCleanCheck(
   repoRoot: string,
+  sha: string,
   branch: string,
   remote: string,
   store: EventStore,
 ): Promise<string> {
-  const range = pushRange(repoRoot, branch, remote);
-  if (range === null) return '';
+  const range = pushRange(repoRoot, sha, branch, remote);
   const downloads = await unmodifiedDownloads(repoRoot, store);
   const exclusions = downloads.map((path) => `:(exclude,literal)${path}`);
-  return execFileSync('git', ['-C', repoRoot, 'diff', '--unified=0', range, '--', '.', ...exclusions], {
-    stdio: 'pipe',
-    encoding: 'utf-8',
-    maxBuffer: DIFF_MAX_BYTES,
-  });
+  return runGit(repoRoot, ['diff', '--unified=0', ...PLAIN_DIFF, range, '--', '.', ...exclusions]);
 }
 
-/** The commits a push would send, or null for a repo with no commit to compare. */
-function pushRange(repoRoot: string, branch: string, remote: string): string | null {
+/** The commits a push would send: since what the remote has, or since the first commit when it has none of them. */
+function pushRange(repoRoot: string, sha: string, branch: string, remote: string): string {
   const revision = (args: string[]): string | null => {
     try {
-      return execFileSync('git', ['-C', repoRoot, ...args], { stdio: 'pipe', encoding: 'utf-8' }).trim();
+      return runGit(repoRoot, args).trim();
     } catch {
       return null;
     }
   };
   const remoteBranch = `${remote}/${branch}`;
-  if (revision(['rev-parse', '--verify', remoteBranch]) !== null) return `${remoteBranch}...HEAD`;
+  if (revision(['rev-parse', '--verify', remoteBranch]) !== null) return `${remoteBranch}...${sha}`;
   const remoteRefs = revision(['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`]) ?? '';
-  const shared = remoteRefs.length > 0 ? revision(['merge-base', 'HEAD', ...remoteRefs.split('\n')]) : null;
-  const base = shared ?? revision(['rev-list', '--max-parents=0', 'HEAD'])?.split('\n')[0];
-  return base === undefined ? null : `${base}..HEAD`;
+  const shared = remoteRefs.length > 0 ? revision(['merge-base', sha, ...remoteRefs.split('\n')]) : null;
+  const base = shared ?? runGit(repoRoot, ['rev-list', '--max-parents=0', sha]).split('\n')[0]!;
+  return `${base}..${sha}`;
 }
 
 async function unmodifiedDownloads(repoRoot: string, store: EventStore): Promise<string[]> {
@@ -170,13 +168,13 @@ async function unmodifiedDownloads(repoRoot: string, store: EventStore): Promise
   return paths;
 }
 
-/** Run `git push`, the token its sole credential. */
-async function pushWithToken(repoRoot: string, branch: string, target: PushTarget, token: string): Promise<void> {
+/** Run `git push` of one commit to the branch, the token its sole credential. */
+async function pushWithToken(repoRoot: string, sha: string, branch: string, target: PushTarget, token: string): Promise<void> {
   await withGitToken(
     token,
     (env) =>
       new Promise<void>((resolve, reject) => {
-        execFile('git', [...target.gitArgs, '-C', repoRoot, 'push', target.to, `${branch}:${branch}`], { env }, (err) => {
+        execFile('git', [...target.gitArgs, '-C', repoRoot, 'push', target.to, `${sha}:refs/heads/${branch}`], { env }, (err) => {
           // Git's own stderr rides on the message; nothing in it may carry the token out.
           if (err) reject(new Error(`git push failed: ${err.message.replaceAll(token, '***')}`));
           else resolve();
@@ -190,9 +188,9 @@ async function pushWithToken(repoRoot: string, branch: string, target: PushTarge
  * but not for one to a URL. It is how the next push knows what it adds, and how
  * anyone tidying the checkout knows the branch's commits are safe elsewhere.
  */
-function recordPushed(repoRoot: string, branch: string, remote: string): void {
+function recordPushed(repoRoot: string, sha: string, branch: string, remote: string): void {
   try {
-    execFileSync('git', ['-C', repoRoot, 'update-ref', `refs/remotes/${remote}/${branch}`, `refs/heads/${branch}`], { stdio: 'pipe' });
+    runGit(repoRoot, ['update-ref', `refs/remotes/${remote}/${branch}`, sha]);
   } catch {
     // The push stands either way.
   }
@@ -209,6 +207,8 @@ function recordPushed(repoRoot: string, branch: string, remote: string): void {
 export interface PushBranchDeps {
   /** The tree's sandbox worktree root — where git commands are run. */
   worktreeRoot: string;
+  /** The commit the tree branched from; everything after it is this tree's to answer for. */
+  baseSha: string;
   /** The tree's branch name (e.g. `tree/<treeId>`). */
   branch: string;
   /** The treeId for event emission. */
@@ -252,13 +252,13 @@ export interface PushBranchDeps {
  * tool:
  *   1. Asks its {@link GitTokenSource} for the token at execute time, and
  *      pushes nothing when there is none.
- *   2. Runs the process-clean gate over the diff.
- *   3. Pushes via `GIT_ASKPASS` — token never in argv.
+ *   2. Commits the tree's work and runs the gates over the commit it will push.
+ *   3. Pushes that commit via `GIT_ASKPASS` — token never in argv.
  *   4. Appends a `branch-pushed` event.
  *   5. A fast-forward repeat is allowed (git is idempotent for ff pushes).
  */
 export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
-  const { worktreeRoot, branch, treeId, store, repoSlug, factoryRepoSlug } = deps;
+  const { worktreeRoot, baseSha, branch, treeId, store, repoSlug, factoryRepoSlug } = deps;
   const remote = deps.remote ?? 'origin';
   const gitToken = deps.gitToken ?? operatorGitToken();
 
@@ -266,7 +266,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
     def: {
       name: 'push_branch',
       description:
-        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed.',
+        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed. A diff or a commit message that adds a secret value is refused with its file, line, and kind.',
       parameters: {
         type: 'object',
         properties: {},
@@ -294,17 +294,30 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         };
       }
 
+      const elsewhere = offOwnBranch(worktreeRoot, branch);
+      if (elsewhere !== null) return { ok: false, output: `push_branch: ${elsewhere}` };
+
+      // 2a. A secret value is refused before it enters the branch's history.
+      const uncommitted = uncommittedSecretRefusal(worktreeRoot);
+      if (uncommitted !== null) return { ok: false, output: `push_branch: ${uncommitted}` };
+
       // 2b. Commit the tree's uncommitted work onto the branch HEAD BEFORE the
       //     clean gate + push. The build leaves wrote to the shared worktree but
       //     did not commit (collectTree runs only after the whole tree, i.e. after
       //     this open-pr leaf). Without this the branch HEAD has no feature commit
       //     and the PR carries nothing (AC-4 cats run #4).
+      let sha: string;
       try {
         commitWorktreeWork(worktreeRoot);
+        sha = runGit(worktreeRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]).trim();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: failed to commit worktree work: ${msg}` };
       }
+
+      // From here on the commit is what counts, whatever the branch does next.
+      const committed = committedSecretRefusal(worktreeRoot, baseSha, sha);
+      if (committed !== null) return { ok: false, output: `push_branch: ${committed}` };
 
       // 3. Process-clean gate (AC-20, ADR-025). Run over the diff before any
       //    push; a dirty diff refuses naming offending file:line; nothing reaches
@@ -328,7 +341,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       const patterns = isFactoryRepo ? ALWAYS_DANGEROUS_PATTERNS : undefined; // undefined → full set (default)
       let diff: string;
       try {
-        diff = await getDiffForCleanCheck(worktreeRoot, branch, remote, store);
+        diff = await getDiffForCleanCheck(worktreeRoot, sha, branch, remote, store);
       } catch (e) {
         const msg = e instanceof Error ? e.message.split('\n')[0] : String(e);
         return { ok: false, output: `push_branch: could not read the diff for the process-clean gate (${msg})` };
@@ -349,12 +362,12 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
 
       // 4. Push via GIT_ASKPASS — token never in argv.
       try {
-        await pushWithToken(worktreeRoot, branch, target, credential.token);
+        await pushWithToken(worktreeRoot, sha, branch, target, credential.token);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: ${msg}` };
       }
-      if (target.to === target.url) recordPushed(worktreeRoot, branch, remote);
+      if (target.to === target.url) recordPushed(worktreeRoot, sha, branch, remote);
 
       // 5. Append branch-pushed event.
       await store.append({
@@ -364,6 +377,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         treeId,
         branch,
         remote: target.url,
+        sha,
       });
 
       return {

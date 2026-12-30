@@ -19,6 +19,7 @@ import type { Goal } from '../../src/contract/goal.js';
 import type { GitTokenResult, GitTokenSource } from '../../src/engine/git-token.js';
 import { pushBranchTool } from '../../src/engine/pr-tools.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 const TOKEN = 'ghs_JOBSECRETTOKEN42';
 const REPO = 'acme/widgets';
@@ -73,7 +74,7 @@ const source = (...answers: GitTokenResult[]): GitTokenSource => ({
 
 function push(dir: string, gitToken: GitTokenSource) {
   const store = new InMemoryEventStore();
-  const tool = pushBranchTool({ worktreeRoot: dir, branch: BRANCH, treeId: 'job', store, gitToken });
+  const tool = pushBranchTool({ worktreeRoot: dir, baseSha: firstCommit(dir), branch: BRANCH, treeId: 'job', store, gitToken });
   const goal: Goal = {
     id: 'g1',
     type: 'open-pr',
@@ -133,6 +134,7 @@ describe("push_branch on a job's own credential", () => {
     const before = git(bare, 'rev-parse', 'main');
     const tool = pushBranchTool({
       worktreeRoot: dir,
+      baseSha: firstCommit(dir),
       branch: 'main',
       defaultBranch: 'main',
       treeId: 'main',
@@ -176,10 +178,9 @@ describe("push_branch on the operator's token", () => {
     const bare = bareRemote(dir);
     git(dir, 'remote', 'set-url', 'origin', `https://${TOKEN}@github.com/${REPO}.git`);
     git(dir, 'config', `url.${bare}.insteadOf`, `https://${TOKEN}@github.com/${REPO}.git`);
-    const dumped = join(dir, '.git', 'hook-env');
-    const hook = join(dir, '.git', 'hooks', 'pre-push');
-    writeFileSync(hook, `#!/bin/sh\nenv > ${dumped}\n`);
-    chmodSync(hook, 0o755);
+    // Git starts the remote's receiving end itself, so it shows what git was given.
+    const dumped = join(dir, '.git', 'push-env');
+    git(dir, 'config', 'remote.origin.receivepack', `env > ${dumped}; git-receive-pack`);
 
     const before = { ...process.env };
     cleanups.push(() => {
@@ -192,7 +193,7 @@ describe("push_branch on the operator's token", () => {
     process.env['OPENROUTER_API_KEY'] = 'sk-or-house';
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: dir, branch: BRANCH, treeId: 'job', store });
+    const tool = pushBranchTool({ worktreeRoot: dir, baseSha: firstCommit(dir), branch: BRANCH, treeId: 'job', store });
     const result = await tool.execute({ id: 'g1', type: 'open-pr' } as Goal, {});
     expect(result.ok).toBe(true);
     const env = readFileSync(dumped, 'utf8');

@@ -99,7 +99,9 @@ owners, or `*` to accept the exposure below for every org.
 refuses other processes of the same user access to the environment and memory of
 a process whose program that user cannot read. The image makes `node` runnable
 but not readable, and `esbuild`, which `tsx` keeps running with the same
-environment.
+environment. A program that git starts for the factory gets none of them either,
+on any host: git runs no hook of the repo's, and starts without the worker's
+secrets (`src/library/repo-git.ts`).
 
 ## What is still exposed
 
@@ -110,7 +112,8 @@ Every job on a worker runs its repo's code as the worker's user. That code can:
 - leave a process running that outlives its job, and read the next job's token
   from the askpass helper while a git command uses it;
 - change its own clone's git config during the job, and so redirect that job's
-  push and its token, which reaches one repo and dies within the hour;
+  push and its token, which reaches one repo and dies within the hour, or name a
+  filter for git to run, which it could as well run itself;
 - stop the worker;
 - outside the image, where `node` is normally readable, read the worker's
   original environment, with every secret in it, through `/proc`.

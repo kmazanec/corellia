@@ -30,6 +30,7 @@ import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
 import type { CommissionInput, StandingEnvelope } from '../../src/contract/brief.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -401,6 +402,7 @@ describe('improvement-loop e2e: AC 3 — generality routing (bare-repo PR path)'
     // Use the real push_branch tool with the real bare-repo fixture.
     const pushTool = pushBranchTool({
       worktreeRoot: worktreeDir,
+      baseSha: firstCommit(worktreeDir),
       branch: BRANCH,
       treeId: TREE_ID,
       store,
@@ -485,6 +487,7 @@ describe('improvement-loop e2e: AC 3 — generality routing (bare-repo PR path)'
     const storeA = new InMemoryEventStore();
     const pushToolA = pushBranchTool({
       worktreeRoot: worktreeDirA,
+      baseSha: firstCommit(worktreeDirA),
       branch: branchA,
       treeId: 'gate-factory-a',
       store: storeA,
@@ -515,6 +518,7 @@ describe('improvement-loop e2e: AC 3 — generality routing (bare-repo PR path)'
     const storeB = new InMemoryEventStore();
     const pushToolB = pushBranchTool({
       worktreeRoot: worktreeDirB,
+      baseSha: firstCommit(worktreeDirB),
       branch: branchB,
       treeId: 'gate-foreign-b',
       store: storeB,

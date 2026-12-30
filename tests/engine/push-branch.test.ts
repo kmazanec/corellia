@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { pushBranchTool } from '../../src/engine/pr-tools.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -125,7 +126,7 @@ describe('push_branch — token never in output', () => {
     execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', bare], { stdio: 'pipe' });
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'test-token', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'test-token', store });
 
     const goal = {
       id: 'g1',
@@ -159,6 +160,7 @@ describe('push_branch — missing GITHUB_TOKEN', () => {
     const store = new InMemoryEventStore();
     const tool = pushBranchTool({
       worktreeRoot: '/tmp/irrelevant',
+      baseSha: '',
       branch: 'tree/test',
       treeId: 'test',
       store,
@@ -187,6 +189,7 @@ describe('push_branch — missing GITHUB_TOKEN', () => {
     const store = new InMemoryEventStore();
     const tool = pushBranchTool({
       worktreeRoot: '/tmp/irrelevant',
+      baseSha: '',
       branch: 'tree/test',
       treeId: 'test',
       store,
@@ -227,7 +230,7 @@ describe('push_branch — missing origin remote', () => {
     // Do NOT add an origin remote.
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'no-origin', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'no-origin', store });
 
     const goal = {
       id: 'g1',
@@ -272,7 +275,7 @@ describe('push_branch — process-clean gate', () => {
 
     const store = new InMemoryEventStore();
     // No factoryRepoSlug → full gate applies (tree/ is in ALWAYS_DANGEROUS regardless).
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'dirty-diff', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'dirty-diff', store });
 
     const goal = {
       id: 'g1',
@@ -311,7 +314,7 @@ describe('push_branch — process-clean gate', () => {
     );
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'dirty-evt', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'dirty-evt', store });
 
     // Use a foreign-repo goal type so the full PROCESS_CLEAN_PATTERNS set applies
     // (goalid is in FOREIGN_REPO_ONLY_PATTERNS and is blocked on foreign-repo pushes).
@@ -349,7 +352,7 @@ describe('push_branch — process-clean gate', () => {
       const worktreeDir = join(mkdtempSync(join(tmpdir(), 'corellia-push-wt-history-')), 'wt');
       cleanups.push(() => rmSync(worktreeDir, { recursive: true, force: true }));
       makeWorktreeWithBranch(repo, branch, worktreeDir, 'notes.md', content);
-      const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: branch, store: new InMemoryEventStore() });
+      const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: branch, store: new InMemoryEventStore() });
       const goal = {
         id: 'g1', type: 'open-pr', parentId: null as null, title: 't', spec: {},
         intent: 'production' as const, scope: [],
@@ -390,7 +393,7 @@ describe('push_branch — real git push against local bare repo', () => {
 
     const store = new InMemoryEventStore();
     const treeId = 'push-success-abc12345';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store });
 
     const goal = {
       id: 'g-push',
@@ -443,7 +446,7 @@ describe('push_branch — real git push against local bare repo', () => {
 
     const store = new InMemoryEventStore();
     const treeId = 'push-ff-abc12345';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store });
 
     const goal = {
       id: 'g-ff',
@@ -497,7 +500,7 @@ describe('push_branch — commits uncommitted worktree work before pushing', () 
     // feature.ts is uncommitted (untracked) at this point.
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'push-commit-abc12345', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'push-commit-abc12345', store });
 
     const goal = {
       id: 'g-commit', type: 'improve-factory', parentId: null as null, title: 't', spec: {},
@@ -542,7 +545,7 @@ describe('push_branch — configurable remote (non-origin)', () => {
     const store = new InMemoryEventStore();
     const treeId = 'push-remote-abc12345';
     // Bind the `github` remote — origin must be left untouched.
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store, remote: 'github' });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store, remote: 'github' });
 
     const goal = {
       id: 'g-remote',
@@ -594,7 +597,7 @@ describe('push_branch — configurable remote (non-origin)', () => {
 
     const store = new InMemoryEventStore();
     // Bind a remote that does not exist.
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'm', store, remote: 'github' });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'm', store, remote: 'github' });
 
     const goal = {
       id: 'g1', type: 'improve-factory', parentId: null as null, title: 't', spec: {},
