@@ -131,6 +131,8 @@ export interface EngineOptions {
 export interface JobBinding {
   brain?: Brain;
   sandbox?: SandboxConfig;
+  /** Whether the tree may write memory only about the job's own repo, never for other repos to read. */
+  confineMemory?: boolean;
   /**
    * Asked when a tree throws or ends with blockers: the refused credential
    * behind it, or null when the fault is the tree's own. A tree stopped by its

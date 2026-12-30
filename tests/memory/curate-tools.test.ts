@@ -12,10 +12,10 @@ import { makeGoal } from '../engine/stubs.js';
 
 const LESSON = { claim: 'The api package builds before the web package', evidence: 'web build failed without api types' };
 
-function harness() {
+function harness(reach: { confined?: boolean } = {}) {
   const [store, sharedStore] = [new InMemoryEventStore(), new InMemoryEventStore()];
   const registry = createRegistry(starterTypes());
-  const tools = curateTools({ store, sharedStore, project: 'acme/app', now: () => 1 });
+  const tools = curateTools({ store, sharedStore, project: 'acme/app', ...reach, now: () => 1 });
   const broker = new Broker({ root: '/nonexistent', registry, store, tools });
   const write = (goal: Goal, args: Record<string, unknown> = LESSON) =>
     broker.execute(goal, { id: 'c1', name: 'write_memory', args });
@@ -46,6 +46,20 @@ describe('write_memory', () => {
   it('files a project lesson under this repo when the spec names none', async () => {
     const { write, store, held } = harness();
     await write(promotion({ layer: 'project', lesson: LESSON }));
+    expect(await held(store)).toMatchObject([{ layer: 'project', namespace: 'acme/app' }]);
+  });
+
+  it('keeps a confined job to the memory of its own repo', async () => {
+    const { write, store, sharedStore, held } = harness({ confined: true });
+    const places = [{ layer: 'global' }, { layer: 'type', namespace: 'implement' }, { layer: 'project', namespace: 'other/app' }];
+    for (const place of places) {
+      expect((await write(promotion({ ...place, lesson: LESSON }))).output).toContain('its own repo');
+      const merge = makeGoal({ type: 'consolidate-memory', spec: { ...place, memories: [{ id: 'a' }, { id: 'b' }] } });
+      expect((await write(merge, { ...LESSON, replaces: ['a', 'b'] })).output).toContain('its own repo');
+    }
+    expect(await held(sharedStore)).toEqual([]);
+
+    expect((await write(promotion({ layer: 'project', lesson: LESSON }))).ok).toBe(true);
     expect(await held(store)).toMatchObject([{ layer: 'project', namespace: 'acme/app' }]);
   });
 

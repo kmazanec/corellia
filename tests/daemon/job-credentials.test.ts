@@ -22,6 +22,7 @@ import { withholdSecrets } from '../../src/daemon/host-secrets.js';
 import { buildJobEngine } from '../../src/daemon/job-engine.js';
 import { WorkerLoop } from '../../src/daemon/worker-loop.js';
 import type { SandboxConfig } from '../../src/engine/assembly.js';
+import type { JobBinding } from '../../src/engine/options.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { Listener } from '../../src/listener/listener.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
@@ -239,25 +240,27 @@ describe('what a job runs on', () => {
   });
 });
 
+const SETTINGS = { CORELLIA_ASSET_HOSTS: 'cdn.example.com', CORELLIA_EMBEDDINGS_MODEL: 'embed-1' };
+
+/** What the engine is given for a job with these credentials, on a worker with these settings. */
+function bindingOf(credentials: JobCredentials, settings: Record<string, string>): JobBinding {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  Object.assign(process.env, HOST, settings);
+  const jobs = buildJobEngine({
+    store: new InMemoryEventStore(),
+    patterns: new InMemoryPatternStore(),
+    host: withholdSecrets(),
+    workspace: { repoRoot: checkout },
+    gitFor: async () => null,
+  });
+  const bindJob = vi.spyOn(jobs.engine, 'bindJob');
+  jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout });
+  return bindJob.mock.calls[0]![0]!;
+}
+const boundSandbox = (credentials: JobCredentials, settings: Record<string, string>): SandboxConfig =>
+  bindingOf(credentials, settings).sandbox!;
+
 describe("the tools bound with a job", () => {
-  const SETTINGS = { CORELLIA_ASSET_HOSTS: 'cdn.example.com', CORELLIA_EMBEDDINGS_MODEL: 'embed-1' };
-
-  /** The sandbox a job with these credentials runs in, on a worker with these settings. */
-  function boundSandbox(credentials: JobCredentials, settings: Record<string, string>): SandboxConfig {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    Object.assign(process.env, HOST, settings);
-    const jobs = buildJobEngine({
-      store: new InMemoryEventStore(),
-      patterns: new InMemoryPatternStore(),
-      host: withholdSecrets(),
-      workspace: { repoRoot: checkout },
-      gitFor: async () => null,
-    });
-    const bindJob = vi.spyOn(jobs.engine, 'bindJob');
-    jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout });
-    return bindJob.mock.calls[0]![0]!.sandbox!;
-  }
-
   it("follow the operator's settings, with the retrieval tools always there", () => {
     const sandbox = boundSandbox(onOrgKey, SETTINGS);
     expect(sandbox.knowledge).toBe(true);
@@ -269,6 +272,14 @@ describe("the tools bound with a job", () => {
     const settings = { ...SETTINGS, CORELLIA_EMBEDDINGS_API_KEY_ENV: 'EMBED_API_KEY', EMBED_API_KEY: 'house-embedding-key' };
     expect(boundSandbox(onOrgKey, settings).semanticIndex).toBeUndefined();
     expect(boundSandbox(onHouseKey, settings).semanticIndex).toBeDefined();
+  });
+});
+
+describe("what a job may teach", () => {
+  it("is confined to its own repo unless that repo is the factory's", () => {
+    expect(bindingOf(onOrgKey, {}).confineMemory).toBe(true);
+    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: 'factory/corellia' }).confineMemory).toBe(true);
+    expect(bindingOf(onOrgKey, { FACTORY_REPO_SLUG: REPO }).confineMemory).toBe(false);
   });
 });
 

@@ -89,6 +89,14 @@ return by being learned again. An escalated conflict also reaches the
 notification webhook, without the text of either claim, unless it is in a shared
 JSONL log, which has no sinks.
 
+### A job writes only about its own repo
+
+A fleet serves repos of different owners from one database, and a curate goal's
+spec is written by a model that has read one of them. So a queue job may write
+only project memory of its own repo. The type and global layers, which every
+job reads, take writes from the factory's own repo (`FACTORY_REPO_SLUG`), where
+improvement jobs run, and from a process that serves one operator.
+
 ### Consolidation
 
 `corellia consolidate` runs one `consolidate-memory` goal for each namespace that

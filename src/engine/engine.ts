@@ -204,11 +204,12 @@ export class Engine {
 
   private memoryRouting(treeState: TreeState): MemoryRouting {
     const { store, sharedStore, registry, goldenCapture, now } = this;
-    return memoryRoutingFor(
+    const routing = memoryRoutingFor(
       { store, sharedStore, brain: this.job.brain ?? this.brain, registry, goldenCapture, now },
       treeState,
       (this.job.sandbox ?? this.sandbox)?.repoRoot,
     );
+    return { ...routing, confined: this.job.confineMemory ?? false };
   }
 
   private async _run(goal: Goal, treeState: TreeState): Promise<Report> {

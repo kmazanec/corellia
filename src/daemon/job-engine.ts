@@ -88,10 +88,15 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
         ...jobSandbox(claimed, workspace, opts),
         ...jobSemanticSearch(claimed.job, model, workspace, opts.host),
       });
-      engine.bindJob({ brain, refusal, sandbox });
+      engine.bindJob({ brain, refusal, sandbox, confineMemory: !isFactoryRepo(claimed.job.repo, opts.host) });
       return () => engine.bindJob(null);
     },
   };
+}
+
+/** Only the factory's own improvement jobs may teach every repo. */
+function isFactoryRepo(repo: string, host: Readonly<NodeJS.ProcessEnv>): boolean {
+  return host['FACTORY_REPO_SLUG']?.toLowerCase() === repo.toLowerCase();
 }
 
 /** The job's brain, and whether the org's key it runs on has been refused since. */

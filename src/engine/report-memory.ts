@@ -31,6 +31,8 @@ export interface MemoryRouting {
   judge?: ContradictionJudge;
   /** The repo project-layer lessons are about, when it is known. */
   project?: string;
+  /** Whether the tree may write only memory about `project`. */
+  confined?: boolean;
   now: () => number;
 }
 
