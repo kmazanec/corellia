@@ -68,9 +68,8 @@ Events that commit late are also shown now: the live view asks again for the ids
   [git-lfs-files-not-delivered](../../issues/git-lfs-files-not-delivered.md).
 - **Links are followed only inside the worktree.** Work that has to write through a link into
   `node_modules` is refused.
-- **Upgrading a running deployment** reads every user's repo access from GitHub again, and
-  drops a cap set on a login nobody has signed in with. A waiting org job whose repo has left
-  the registry can no longer be claimed.
+- **A job from before this wave names no repo id.** It has no org either, so it is the
+  operator's, and any worker serving a repo with that name may still take it.
 
 ## What still holds only by arrangement
 

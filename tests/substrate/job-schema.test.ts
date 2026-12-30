@@ -1,78 +1,75 @@
 /**
- * What becomes of rows written when jobs named their repo and commissioner, and
- * caps their user, by name alone. Requires a live Postgres (DATABASE_URL);
- * skipped without one.
+ * Upgrading a deployment that has run the queue since its first version: its
+ * tables gain what is new, and the jobs in them go on. Requires a live Postgres
+ * (DATABASE_URL); skipped without one.
  */
 
-import { afterAll, beforeAll, expect, describe, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 
+import { PgEventStore } from '../../src/substrate/pg-event-store.js';
 import { ensureJobSchema } from '../../src/substrate/job-schema.js';
+import { jobFromRow, type JobRow } from '../../src/substrate/pg-job-rows.js';
+import { PgWorkerLink } from '../../src/substrate/pg-worker-link.js';
 import { isolatedPool } from './pg-schema.js';
 
 const DB_URL = process.env['DATABASE_URL'];
+const REPO = 'acme/widgets';
 
-describe.skipIf(!DB_URL)('rows that name repos and users by name alone', () => {
+/** The tables as the queue's first version made them. */
+const FIRST_VERSION = [
+  `CREATE TABLE corellia_jobs (
+     id text PRIMARY KEY, repo text NOT NULL, title text NOT NULL, input jsonb NOT NULL, state text NOT NULL,
+     created_at bigint NOT NULL, updated_at bigint NOT NULL, worker_id text, affinity_worker_id text,
+     lease_until bigint, attempts integer NOT NULL DEFAULT 0, brief jsonb, answer text, detail text
+   )`,
+  'CREATE INDEX corellia_jobs_claim ON corellia_jobs (repo, state, created_at)',
+  `CREATE TABLE corellia_workers (
+     id text PRIMARY KEY, repos text[] NOT NULL, host text NOT NULL,
+     started_at bigint NOT NULL, last_seen_at bigint NOT NULL, current_job_id text
+   )`,
+  'CREATE TABLE corellia_events (id bigserial PRIMARY KEY, at bigint NOT NULL, goal_id text NOT NULL, type text NOT NULL, payload jsonb NOT NULL)',
+];
+
+describe.skipIf(!DB_URL)('the queue of a deployment from before orgs', () => {
   let pool: pg.Pool;
   let drop: () => Promise<void>;
 
   beforeAll(async () => {
-    ({ pool, drop } = await isolatedPool(DB_URL!, 'names'));
-    await ensureJobSchema(pool);
-    await pool.query('ALTER TABLE corellia_jobs DROP COLUMN repo_id, DROP COLUMN commissioned_by_id');
-    await pool.query('ALTER TABLE corellia_spend DROP COLUMN user_id, ADD COLUMN login text');
-    await pool.query("ALTER TABLE corellia_spend_caps DROP COLUMN user_id, ADD COLUMN login text NOT NULL DEFAULT '', ADD PRIMARY KEY (org_id, scope, login)");
-
-    await pool.query(`INSERT INTO corellia_users (id, login, created_at, last_seen_at) VALUES ('7', 'Ada', 0, 2), ('6', 'ada', 0, 1)`);
-    const repo = (slug: string, status: string, githubId: string) =>
+    ({ pool, drop } = await isolatedPool(DB_URL!, 'upgrade'));
+    for (const ddl of FIRST_VERSION) await pool.query(ddl);
+    const job = (id: string, state: string, at: number, worker: string | null) =>
       pool.query(
-        `INSERT INTO corellia_repos (slug, org_id, enabled_by, default_branch, status, github_id, created_at, updated_at) VALUES ($1, 'acme', 'ada', 'main', $2, $3, 0, 0)`,
-        [slug, status, githubId],
+        `INSERT INTO corellia_jobs (id, repo, title, input, state, created_at, updated_at, worker_id, attempts) VALUES ($1, $2, $1, $3, $4, $5, $5, $6, 1)`,
+        [id, REPO, { id, title: id, spec: {}, scope: [`${id}/`], budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 } }, state, at, worker],
       );
-    await repo('acme/ready', 'ready', '1');
-    await repo('acme/disabled', 'disabled', '2');
-    await repo('acme/revoked', 'revoked', '3');
-    const job = (id: string, slug: string, orgId: string | null, by: string | null) =>
-      pool.query(
-        `INSERT INTO corellia_jobs (id, repo, title, input, state, created_at, updated_at, org_id, commissioned_by) VALUES ($1, $2, 't', '{}', 'queued', 0, 0, $3, $4)`,
-        [id, slug, orgId, by],
-      );
-    await job('ready', 'acme/ready', 'acme', 'ada');
-    await job('disabled', 'acme/disabled', 'acme', 'someone-renamed');
-    await job('revoked', 'acme/revoked', 'acme', null);
-    await job('another-org', 'acme/ready', 'zeta', null);
-    await job('operator', 'acme/ready', null, null);
-    await pool.query(`INSERT INTO corellia_spend (job_id, run, org_id, login, cost_micros, counted_micros, at) VALUES ('ready', 1, 'acme', 'ada', 1, 1, 0)`);
-    await pool.query(
-      `INSERT INTO corellia_spend_caps (org_id, scope, login, cap_micros, set_by, set_at)
-       VALUES ('acme', 'org', '', 9, 'ada', 0), ('acme', 'user', 'ada', 5, 'ada', 0), ('acme', 'user', 'nobody', 5, 'ada', 0)`,
-    );
-    await ensureJobSchema(pool);
+    await job('waiting', 'queued', 1, null);
+    await job('finished', 'done', 0, 'w0');
+    await pool.query(`INSERT INTO corellia_events (at, goal_id, type, payload) VALUES (0, 'finished', 'repair-applied', $1)`, [
+      { type: 'repair-applied', at: 0, goalId: 'finished', prescriptions: ['x'] },
+    ]);
+    // Every process does this when it starts, and several may at once.
+    await Promise.all([ensureJobSchema(pool), ensureJobSchema(pool)]);
   });
   afterAll(async () => {
     await drop();
   });
 
-  const repoIds = async () => Object.fromEntries((await pool.query('SELECT id, repo_id FROM corellia_jobs')).rows.map((r: { id: string; repo_id: string | null }) => [r.id, r.repo_id]));
-
-  it('gives a job the id of the repo its org has registered, once, and never that of a repo no longer reachable', async () => {
-    const filled = { ready: '1', disabled: '2', revoked: null, 'another-org': null, operator: null };
-    expect(await repoIds()).toEqual(filled);
-    await pool.query(`UPDATE corellia_repos SET status = 'ready', github_id = '30' WHERE slug = 'acme/revoked'`);
-    await ensureJobSchema(pool);
-    expect(await repoIds()).toEqual(filled);
+  it("keeps its jobs, as the operator's own", async () => {
+    const { rows } = await pool.query<JobRow>('SELECT * FROM corellia_jobs ORDER BY id');
+    expect(rows.map(jobFromRow)).toMatchObject([
+      { id: 'finished', state: 'done', orgId: null, repoId: null, kind: 'product' },
+      { id: 'waiting', state: 'queued', orgId: null, repoId: null, kind: 'product' },
+    ]);
   });
 
-  it('gives commissions, spend, and caps to the user last seen with the login, and drops a cap that would bind nobody', async () => {
-    const rows = async (sql: string) => (await pool.query(sql)).rows;
-    expect(await rows(`SELECT id, commissioned_by_id AS by FROM corellia_jobs WHERE commissioned_by IS NOT NULL ORDER BY id`)).toEqual([
-      { id: 'disabled', by: null },
-      { id: 'ready', by: '7' },
-    ]);
-    expect(await rows('SELECT user_id FROM corellia_spend')).toEqual([{ user_id: '7' }]);
-    expect(await rows('SELECT scope, user_id FROM corellia_spend_caps ORDER BY scope')).toEqual([
-      { scope: 'org', user_id: '' },
-      { scope: 'user', user_id: '7' },
-    ]);
+  it('keeps its log', async () => {
+    expect((await new PgEventStore(pool).list()).map((e) => e.goalId)).toEqual(['finished']);
+  });
+
+  it('gives its waiting job to a worker', async () => {
+    const link = new PgWorkerLink(pool);
+    await link.register({ id: 'w1', repos: [REPO], host: 'h' });
+    expect((await link.claim('w1', [REPO]))?.job).toMatchObject({ id: 'waiting', state: 'running', attempts: 2 });
   });
 });

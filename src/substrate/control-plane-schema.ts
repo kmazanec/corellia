@@ -10,11 +10,7 @@
 
 import type pg from 'pg';
 
-import { applySchema, columnExists } from './apply-schema.js';
-
-/** SQL for the id of the user last seen with the login in `column`, or null. A login given up on GitHub can be on record for two. */
-export const userWithLogin = (column: string): string =>
-  `(SELECT u.id FROM corellia_users u WHERE lower(u.login) = lower(${column}) ORDER BY u.last_seen_at DESC LIMIT 1)`;
+import { applySchema } from './apply-schema.js';
 
 const CONTROL_PLANE_DDL = [
   // The one GitHub App this deployment acts as. Seal contexts:
@@ -53,7 +49,8 @@ const CONTROL_PLANE_DDL = [
      created_at    bigint  NOT NULL,
      last_seen_at  bigint  NOT NULL
    )`,
-  // Caches of GitHub facts, never grants: `verified_at` bounds their use.
+  // Caches of GitHub facts, never grants: `verified_at` bounds their use. A repo
+  // is its `repo_id`, GitHub's; `repo` is the name it had.
   `CREATE TABLE IF NOT EXISTS corellia_memberships (
      user_id     text   NOT NULL,
      org_id      text   NOT NULL,
@@ -64,20 +61,12 @@ const CONTROL_PLANE_DDL = [
   `CREATE TABLE IF NOT EXISTS corellia_repo_access (
      user_id     text   NOT NULL,
      repo        text   NOT NULL,
+     repo_id     text   NOT NULL,
      org_id      text   NOT NULL,
      permission  text   NOT NULL,
      verified_at bigint NOT NULL,
      PRIMARY KEY (user_id, repo)
    )`,
-  // GitHub's id for the repo: the repo itself, where `repo` is the name it had. A
-  // copy made without ids is dropped, and its users' access is read from GitHub again.
-  `DO $$ BEGIN
-     IF NOT ${columnExists('corellia_repo_access', 'repo_id')} THEN
-       DELETE FROM corellia_repo_access;
-       ALTER TABLE corellia_repo_access ADD COLUMN repo_id text NOT NULL;
-       UPDATE corellia_memberships SET verified_at = 0;
-     END IF;
-   END $$`,
   // `id` is the sha256 of the cookie value. Seal contexts:
   // `session:<id>:access`, `session:<id>:refresh`.
   `CREATE TABLE IF NOT EXISTS corellia_sessions (
@@ -183,19 +172,6 @@ const CONTROL_PLANE_DDL = [
      PRIMARY KEY (job_id, run)
    )`,
   `CREATE INDEX IF NOT EXISTS corellia_spend_org ON corellia_spend (org_id, at)`,
-  // Caps and spend recorded by login go to the user who has that login. A cap on a
-  // login no user on record has is dropped, since it could bind nobody.
-  `DO $$ BEGIN
-     IF ${columnExists('corellia_spend_caps', 'login')} THEN
-       ALTER TABLE corellia_spend ADD COLUMN user_id text;
-       UPDATE corellia_spend s SET user_id = ${userWithLogin('s.login')};
-       ALTER TABLE corellia_spend DROP COLUMN login;
-       ALTER TABLE corellia_spend_caps ADD COLUMN user_id text;
-       UPDATE corellia_spend_caps c SET user_id = CASE WHEN scope = 'user' THEN ${userWithLogin('c.login')} ELSE '' END;
-       DELETE FROM corellia_spend_caps WHERE user_id IS NULL;
-       ALTER TABLE corellia_spend_caps DROP COLUMN login, ALTER COLUMN user_id SET DEFAULT '', ADD PRIMARY KEY (org_id, scope, user_id);
-     END IF;
-   END $$`,
   // Whether this deployment bills orgs, which only the control plane's host can
   // say, and the markup a factory admin offers them.
   `CREATE TABLE IF NOT EXISTS corellia_billing (

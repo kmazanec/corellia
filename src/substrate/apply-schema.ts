@@ -20,7 +20,3 @@ export async function applySchema(pool: pg.Pool, statements: readonly string[]):
     client.release();
   }
 }
-
-/** SQL that is true when `table` has `column`, for a change that has to be made once. */
-export const columnExists = (table: string, column: string): string =>
-  `EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '${table}' AND column_name = '${column}')`;
