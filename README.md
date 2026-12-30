@@ -49,7 +49,7 @@ summary.
 | `src/substrate/` | Durable stores on PostgreSQL (events, patterns, vectors) and the job queue workers claim from (ADR-051, ADR-056). |
 | `src/listener/` | The front door: admits commissions, issues, and answers, and commissions improvement jobs. |
 | `src/daemon/` | The two processes that run the factory: the single-repo daemon and the queue worker. |
-| `src/workspace/` | The clones a worker keeps of the repos it serves: fetch, install, evict (ADR-064). |
+| `src/workspace/` | The clones a worker keeps of the repos it serves: fetch, install, evict, and delete once the repo is removed (ADR-064). |
 | `src/credentials/` | Each job's GitHub token and model key, sealed at rest (ADR-053). |
 | `src/triage/` | Findings, merges, failing CI, and issues turned into proposals a person decides on (ADR-055). |
 | `src/replay/` | `corellia replay`: runs a recorded log through today's engine and reports where it differs. |

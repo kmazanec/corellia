@@ -131,8 +131,8 @@ async function start(): Promise<void> {
     repos: config.kind === 'pinned' ? config.repos : async () => reposToServe(config.serves, await registeredSlugs(pool)),
     host: hostname(),
     link: jobs.usesCredentials ? credentialed : queue,
-    // A simulated run touches no files, so it needs no clone.
     ...(managed ? { betweenJobs: removedReposPurge({ ...managed, removalsOf: (ids) => readRemovals(pool, ids), log }) } : {}),
+    // A simulated run touches no files, so it needs no clone.
     openJob: managed && jobs.usesCredentials ? managedRuns({ ...runs, ...managed }) : pinnedRuns(where, runs),
     store,
     stamp: eventLog!,

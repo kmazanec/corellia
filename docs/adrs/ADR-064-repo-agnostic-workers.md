@@ -40,7 +40,8 @@ clone with its worktree is kept. A job takes the first free one and holds it to
 the end; two jobs on one repo get one each. Sharing one would let a job move
 HEAD or reinstall dependencies under another. The lock is `flock`, held by a
 helper process that dies with the worker, so a killed worker leaves nothing to
-clean up. A slug must be a plain `owner/name` before it becomes a path.
+clean up. A slug must be a plain `owner/name` before it becomes a path. For a repo that was
+removed and enabled again, `-<removals>` follows the id.
 
 **Never mistaken for whole.** A clone is built under another name and renamed
 into place. One that turns out damaged is replaced, or set aside when it holds
@@ -64,8 +65,22 @@ result has changed, with the environment every repo script gets.
 
 **Room is made only from what nobody would miss.** Before a new clone, the least
 recently used go until the clone limit and the free-disk reserve both hold. A
-clone in use, with a worktree, or with a commit GitHub lacks is never removed. If
+clone in use, with a worktree, or with a commit GitHub lacks is never evicted. If
 that leaves no room, the job waits.
+
+**The clones of a removed repo go, whatever they hold** (`src/workspace/purge.ts`). When an
+admin removes a repo (ADR-054), each worker deletes the clones it has of it. It looks between
+jobs, at most once a minute. Unlike eviction this takes worktrees and unpushed commits too: the
+admin asked, and was told. What could make it delete the wrong thing is closed off:
+
+- **Only a record deletes.** A repo missing from what was read, or a read that failed, says
+  nothing. The worker asks for the removals of the ids it holds, and acts on what is there.
+- **An old removal cannot reach a new clone.** The record counts removals, and a clone's
+  directory says how many there had been when it was made. Only a lower count is deleted.
+- **A clone in use is left** for a later pass, by the same lock a job holds.
+- **Only the workspace's own names, where they say they are.** The directory must resolve to
+  its place in the workspace root. A link is neither followed nor deleted, and neither is
+  anything the workspace did not make.
 
 **The shared log is narrowed for each job** (`src/daemon/job-runs.ts`):
 
@@ -153,7 +168,7 @@ name only owners who may see and change each other's code.
 - **More disk than one mirror per repo.** Concurrent jobs on a repo each have a
   full clone and install. A shared mirror would need its own locking, and
   worktrees would still need an install each.
-- **Preserved work is never cleaned up for the operator.** A root full of
+- **Preserved work is cleaned up only by removing its repo.** A root full of
   abandoned worktrees stops taking new repos, with a message saying so.
 - **Memory carries less.** What an org's repos teach stays with the repo it is
   about, even within the org.
@@ -165,6 +180,8 @@ name only owners who may see and change each other's code.
 
 - Anything new a worker keeps between jobs must be narrowed in
   `src/daemon/job-runs.ts` and undone on release.
+- The clones of a repo with no GitHub id in the registry are never purged, because a name may
+  be another repo's by then. Eviction takes them in time.
 - Another clone of a repo is another path, so nothing a job leaves for the next
   one may be filed by path (ADR-065 for knowledge, ADR-060 for memory).
 - Resuming from the parked files themselves, on any host, needs them pushed or
