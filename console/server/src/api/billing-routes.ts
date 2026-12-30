@@ -95,7 +95,7 @@ export function billingRoutes(identity: Identity | undefined) {
       await requireOrgAdmin(c, orgId);
       const service = billing();
       if ((await identity!.spendCaps.budget(orgId))?.org.capMicros === null) refuse(409, 'set a spend cap for the org first, so that its bill has a limit');
-      const setup = { markupBps: toBps(c.req.valid('json').markupPercent), by: actorOf(c), returnUrl: home(c, identity!) };
+      const setup = { markupBps: toBps(c.req.valid('json').markupPercent), by: actorOf(c), returnUrl: orgPage(c, identity!, orgId) };
       const result = await asked(() => service.beginSetup(orgId, setup));
       if ('url' in result) return c.json({ url: result.url }, 200);
       switch (result.problem) {
@@ -111,7 +111,7 @@ export function billingRoutes(identity: Identity | undefined) {
       const { orgId } = c.req.valid('param');
       await requireOrgAdmin(c, orgId);
       const service = billing();
-      const url = await asked(() => service.portalUrl(orgId, home(c, identity!)));
+      const url = await asked(() => service.portalUrl(orgId, orgPage(c, identity!, orgId)));
       return url === null ? refuse(409, 'billing is not set up for this org') : c.json({ url }, 200);
     })
     .openapi(acceptMarkup, async (c) => {
@@ -172,7 +172,8 @@ function refuseRate(problem: RateProblem): never {
   return refuse(409, `the markup on offer is ${toPercent(problem.offeredBps)}%: send that to accept it`);
 }
 
-const home = (c: Context, identity: Identity): string => `${identity.originOf(c)}/`;
+/** The org's page in the console, where someone coming back from the billing provider sees how the org now stands. */
+const orgPage = (c: Context, identity: Identity, orgId: string): string => `${identity.originOf(c)}/orgs/${encodeURIComponent(orgId)}`;
 
 const toBps = (percent: number): number => Math.round(percent * 100);
 

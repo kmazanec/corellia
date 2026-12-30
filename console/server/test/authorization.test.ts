@@ -188,10 +188,21 @@ describe.skipIf(!DB_URL)('authorization', () => {
     expect(cursor).toBeLessThan(model.cursor);
     expect(await ada.json('/api/workers')).toMatchObject({ workers: [{ id: 'w1', repos: ['acme/widgets'], currentJobId: null }] });
     expect(await ada.json('/api/repos')).toEqual({
-      repos: [{ repo: 'acme/widgets', workers: 1, alive: 1, busy: 0, permission: 'write', registration: { status: 'ready', defaultBranch: 'main', ceilingUsd: null } }],
+      repos: [{ repo: 'acme/widgets', workers: 1, alive: 1, busy: 0, permission: 'write', registration: { orgId: String(acme.id), status: 'ready', defaultBranch: 'main', ceilingUsd: null } }],
     });
     expect(await ada.json('/api/health')).toEqual({ ok: true, queue: true });
     await link.deregister('w1');
+  });
+
+  it('names the org a repo is registered to, to those who may see the repo and nobody else', async () => {
+    const registeredTo = (repos: { repo: string; registration?: { orgId: string } }[]) => repos.flatMap((r) => (r.registration ? [`${r.repo} ${r.registration.orgId}`] : []));
+    const seenBy = async (login: string) => registeredTo((await (await console_.signIn(login)).json<{ repos: { repo: string }[] }>('/api/repos')).repos);
+    const theirs = [`acme/widgets ${acme.id}`];
+    expect(await seenBy('ada')).toEqual(theirs);
+    expect(await seenBy('rita')).toEqual(theirs);
+    expect(await seenBy('olaf')).toEqual([]);
+    expect(await seenBy('gus')).toEqual([]);
+    expect(registeredTo(((await (await console_.operator('/api/repos')).json()) as { repos: { repo: string }[] }).repos)).toEqual(theirs);
   });
 
   it('counts goal-type stats over the jobs the caller may see and no others', async () => {

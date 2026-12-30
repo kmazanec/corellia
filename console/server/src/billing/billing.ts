@@ -93,13 +93,15 @@ export class Billing {
     const agreed = { markupBps: o.markupBps, agreedBy: o.by, agreedAt: this.#now() };
     await this.#db.insert(corelliaOrgBilling).values({ orgId, reference: randomUUID(), ...agreed }).onConflictDoNothing();
     // What the org last started may be finished by now, or its customer gone.
-    const { account, setupUrl } = await this.#reread((await this.#account(orgId))!);
+    const found = (await this.#account(orgId))!;
+    const { account, setupUrl } = await this.#reread(found);
     if (account.subscriptionId !== null) return { problem: 'already-set-up' };
 
     await this.#db.update(corelliaOrgBilling).set(agreed).where(eq(corelliaOrgBilling.orgId, orgId));
     if (setupUrl !== null) return { url: setupUrl };
     const customerId = account.customerId ?? (await this.#createCustomer(account, org.login));
-    const setup = await this.#provider.beginSetup({ ...account, customerId }, o.returnUrl);
+    // The setup named is the one that was read. `account` may by now hold one that another request has just begun, and naming that would open a second page.
+    const setup = await this.#provider.beginSetup({ ...account, setupId: found.setupId, customerId }, o.returnUrl);
     await this.#db.update(corelliaOrgBilling).set({ setupId: setup.id, setupOpen: true }).where(eq(corelliaOrgBilling.orgId, orgId));
     return { url: setup.url };
   }

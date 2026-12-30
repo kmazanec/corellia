@@ -44,7 +44,7 @@ interface RepoRow {
   alive: number;
   busy: number;
   permission?: RepoPermission;
-  registration?: Pick<RegisteredRepo, 'status' | 'defaultBranch' | 'ceilingUsd'>;
+  registration?: Pick<RegisteredRepo, 'orgId' | 'status' | 'defaultBranch' | 'ceilingUsd'>;
 }
 
 export function fleetView(model: ReadModel, now: number, view: View) {
@@ -82,7 +82,7 @@ function repoRow(repo: string, workers: readonly { alive: boolean; currentJobId:
     ...(permission === undefined ? {} : { permission }),
     ...(registered === undefined
       ? {}
-      : { registration: { status: registered.status, defaultBranch: registered.defaultBranch, ceilingUsd: registered.ceilingUsd } }),
+      : { registration: { orgId: registered.orgId, status: registered.status, defaultBranch: registered.defaultBranch, ceilingUsd: registered.ceilingUsd } }),
   };
 }
 

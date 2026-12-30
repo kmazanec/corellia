@@ -37,6 +37,7 @@ interface Subscription {
 }
 
 type Answer = [status: number, body: unknown];
+type Fate = 'lost' | 'unanswered' | null;
 
 const error = (status: number, code: string, message = code): Answer => [status, { error: { code, message } }];
 const missing = (id: string): Answer => error(404, 'resource_missing', `No such object: '${id}'`);
@@ -46,6 +47,8 @@ export class FakeStripe {
   readonly calls: string[] = [];
   readonly customers = new Map<string, Customer>();
   readonly subscriptions = new Map<string, Subscription>();
+  /** Where people who leave each page are sent, in the order the pages were made. */
+  readonly returnUrls: string[] = [];
   /** Every meter event counted, once each. */
   readonly usage: Array<{ identifier: string; customer: string; micros: number }> = [];
   price: Record<string, unknown> = {
@@ -58,9 +61,10 @@ export class FakeStripe {
   };
   /**
    * What happens to a request on its way: null lets it through, `lost` drops it
-   * before it arrives, `unanswered` lets it take effect and drops the answer.
+   * before it arrives, `unanswered` lets it take effect and drops the answer. A
+   * promise holds it on its way.
    */
-  network: (call: string) => 'lost' | 'unanswered' | null = () => null;
+  network: (call: string) => Fate | Promise<Fate> = () => null;
   /** An answer to give in place of the real one. */
   refusal: ((call: string) => Answer | null) | null = null;
 
@@ -81,7 +85,7 @@ export class FakeStripe {
     const url = new URL(String(input));
     const call = `${init?.method ?? 'GET'} ${url.pathname}`;
     this.calls.push(call);
-    const fate = this.network(call);
+    const fate = await this.network(call);
     if (fate === 'lost') throw new TypeError('fetch failed');
     const [status, body] = this.refusal?.(call) ?? this.#answer(call, url, init ?? {});
     if (fate === 'unanswered') throw new TypeError('terminated');
@@ -158,6 +162,7 @@ export class FakeStripe {
       case 'GET checkout/sessions':
         return this.#readSession(id!, params);
       case 'POST billing_portal/sessions':
+        this.returnUrls.push(params.get('return_url')!);
         return [200, { url: `https://billing.stripe.test/${params.get('customer')}` }];
       case 'POST subscriptions':
         return this.#subscribe(params);
@@ -184,6 +189,7 @@ export class FakeStripe {
   #createSession(params: URLSearchParams): Answer {
     if (params.get('mode') !== 'setup' || params.get('currency') !== 'usd') return error(400, 'parameter_missing');
     const id = this.#id('cs');
+    this.returnUrls.push(params.get('success_url')!, params.get('cancel_url')!);
     const session: Session = { id, object: 'checkout.session', customer: params.get('customer')!, url: `https://checkout.stripe.test/${id}`, status: 'open', payment_method: null };
     this.#sessions.set(id, session);
     return [200, structuredClone(session)];
