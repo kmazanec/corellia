@@ -1,43 +1,76 @@
 /**
- * The control plane's HTTP app: `/api/health` and the OpenAPI document are
- * open; everything else under `/api` requires the operator token.
+ * The control plane's HTTP app.
+ *
+ * Routes come in two groups. The open ones run before authentication: health, the
+ * OpenAPI document, `/me`, and the steps a browser or GitHub takes without a
+ * session, each of which proves itself another way. Everything registered after
+ * `authenticate` has a caller, so a route added there is closed to strangers
+ * without having to ask.
  */
 
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Hono } from 'hono';
 
 import type { JobQueue } from '../factory.js';
+import type { Identity } from '../identity/identity.js';
 import type { ReadModel } from '../read-model/read-model.js';
-import { bearerAuth } from './auth.js';
+import { authenticate, identifier, type ApiEnv } from './auth.js';
 import { commandRoutes } from './commands-routes.js';
 import { fleetRoutes } from './fleet-routes.js';
+import { githubRoutes } from './github-routes.js';
 import { jobsRoutes } from './jobs-routes.js';
-import { streamRoutes } from './streams.js';
+import { meRoutes } from './me-routes.js';
+import { orgsRoutes } from './orgs-routes.js';
+import { signInRoutes, signOutRoutes } from './session-routes.js';
+import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
+import { streamRoutes, type StreamOptions } from './streams.js';
 
-export interface AppDeps {
+export interface AppDeps extends StreamOptions {
   model: ReadModel;
   token: string;
   /** The job queue; absent when the control plane only reads a local log. */
   queue?: JobQueue;
-  now?: () => number;
+  /** GitHub sign-in and access; absent when the host has no database or sealing key. */
+  identity?: Identity | undefined;
 }
 
-export function createApp({ model, token, queue, now = Date.now }: AppDeps) {
-  const api = new OpenAPIHono();
-  for (const path of ['/jobs', '/jobs/*', '/stream', '/workers', '/repos']) api.use(path, bearerAuth(token));
+export function createApp({ model, token, queue, identity, now = Date.now, ...stream }: AppDeps) {
+  const identify = identifier({ token, identity });
+  const api = new OpenAPIHono<ApiEnv>();
+  api.openAPIRegistry.registerComponent('securitySchemes', 'operatorToken', { type: 'http', scheme: 'bearer' });
+  api.openAPIRegistry.registerComponent('securitySchemes', 'session', { type: 'apiKey', in: 'cookie', name: '__Host-corellia-session' });
   api.doc31('/openapi.json', {
     openapi: '3.1.0',
-    info: { title: 'Corellia control plane', version: '0.2.0' },
+    info: { title: 'Corellia control plane', version: '0.3.0' },
+    security: [{ operatorToken: [] }, { session: [] }],
   });
 
   const routes = api
-    .get('/health', (c) => c.json({ ok: true, cursor: model.cursor, queue: queue !== undefined }))
+    .get('/health', async (c) => {
+      // The cursor counts every org's events, so it is public only while there are no orgs.
+      const shared = await hasApp(identity);
+      return c.json({ ok: true, ...(shared ? {} : { cursor: model.cursor }), queue: queue !== undefined });
+    })
+    .route('/', meRoutes(identify, identity))
+    .route('/', signInRoutes(identity))
+    .route('/', setupCallbackRoutes(identity))
+    .route('/', githubRoutes(identify, identity))
+    .use('*', authenticate(identify, identity))
+    .route('/', signOutRoutes(identity))
+    .route('/', setupRoutes(identity))
+    .route('/', orgsRoutes(identity))
     .route('/', jobsRoutes(model))
-    .route('/', commandRoutes(model, queue))
+    .route('/', commandRoutes(model, queue, identity))
     .route('/', fleetRoutes(model, now))
-    .route('/', streamRoutes(model, now));
+    .route('/', streamRoutes(model, { now, ...stream }));
 
   return new Hono().route('/api', routes);
+}
+
+/** Whether orgs may exist. An unreadable database counts as yes, and does not fail the health check. */
+async function hasApp(identity: Identity | undefined): Promise<boolean> {
+  if (identity === undefined) return false;
+  return identity.apps.current().then((app) => app !== null, () => true);
 }
 
 export type AppType = ReturnType<typeof createApp>;

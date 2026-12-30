@@ -1,12 +1,13 @@
 import { Link, Outlet } from '@tanstack/react-router';
 import { Button } from 'react-aria-components';
 
-import { setToken, useToken } from '../api/token';
+import { useMe, useSignOut, type Me } from '../api/me';
+import { AppSetup } from './AppSetup';
 import { TokenGate } from './TokenGate';
 
 /** The masthead and page frame every view sits in. */
 export function Shell() {
-  const token = useToken();
+  const me = useMe();
   return (
     <div className="mx-auto max-w-[1680px] px-4 pb-16 pt-8 sm:px-[clamp(20px,4vw,56px)]">
       <header className="flex flex-wrap items-end justify-between gap-6 border-b-2 border-line pb-3.5">
@@ -20,15 +21,39 @@ export function Shell() {
           <Link to="/" className="text-line-soft hover:text-brass-bright [&.active]:text-brass" activeOptions={{ exact: true }}>
             Jobs
           </Link>
-          {token ? (
-            <Button className="text-line-soft outline-none hover:text-oxblood-bright data-[focus-visible]:text-brass" onPress={() => setToken(null)}>
-              Forget token
-            </Button>
+          {me.data?.viewer && me.data.installUrl ? (
+            <a href={me.data.installUrl} className="text-line-soft hover:text-brass-bright">
+              Grant access
+            </a>
           ) : null}
+          {me.data?.viewer ? <SignOut viewer={me.data.viewer} /> : null}
         </nav>
       </header>
       <div className="ruleline mb-7" />
-      <main>{token ? <Outlet /> : <TokenGate />}</main>
+      <main>
+        <Admission me={me.data} error={me.error} />
+      </main>
     </div>
+  );
+}
+
+/** The console for whoever is signed in, the way in for whoever is not. */
+function Admission({ me, error }: { me: Me | undefined; error: Error | null }) {
+  if (me === undefined) return error ? <p className="font-prose text-[14px] text-paper">The control plane did not answer: {error.message}.</p> : null;
+  if (me.viewer === null) return <TokenGate me={me} />;
+  return (
+    <>
+      <AppSetup me={me} />
+      <Outlet />
+    </>
+  );
+}
+
+function SignOut({ viewer }: { viewer: NonNullable<Me['viewer']> }) {
+  const signOut = useSignOut();
+  return (
+    <Button className="text-line-soft outline-none hover:text-oxblood-bright data-[focus-visible]:text-brass" onPress={() => signOut.mutate()}>
+      {viewer.user ? `Sign out ${viewer.user.login}` : 'Forget token'}
+    </Button>
   );
 }

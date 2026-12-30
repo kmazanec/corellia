@@ -38,6 +38,7 @@ export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
 export { createSecretBox, secretBoxFromEnv, type SecretBox } from '../../../src/credentials/secret-box.js';
 export {
+  GITHUB_API,
   GitHubApiError,
   githubRequest,
   mintRepoToken,

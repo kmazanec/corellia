@@ -15,6 +15,10 @@ export type JobStatus = JobState;
 
 export interface JobQueueView {
   repo: string;
+  /** The org the job belongs to; null for the operator's own jobs. */
+  orgId: string | null;
+  /** The GitHub login that commissioned it. */
+  commissionedBy: string | null;
   workerId: string | null;
   affinityWorkerId: string | null;
   attempts: number;
@@ -47,6 +51,8 @@ export function jobView(summary: JobSummary | undefined, record: JobRecord | und
   const queue: JobQueueView | null = record
     ? {
         repo: record.repo,
+        orgId: record.orgId,
+        commissionedBy: record.commissionedBy,
         workerId: record.workerId,
         affinityWorkerId: record.affinityWorkerId,
         attempts: record.attempts,
