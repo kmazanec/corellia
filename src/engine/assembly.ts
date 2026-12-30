@@ -36,7 +36,7 @@ import { webTools } from './web-tools.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
-import { openTreeWorktree, sanitizeTreeId, type TreeWorktree } from './worktree.js';
+import { openTreeWorktree, type TreeWorktree } from './worktree.js';
 import { reapTreeWorktrees } from './worktree-reaper.js';
 import { retrievalTools, type RetrievalDeps } from '../library/retrieval.js';
 import { scanImports } from '../library/imports.js';
@@ -228,15 +228,15 @@ export async function openSandboxAssembly(
   registry: Registry,
   store: EventStore,
   now: () => number = () => Date.now(),
+  deadlineMs?: number,
 ): Promise<SandboxAssembly> {
   // Reap stale tree worktrees before opening this run's. The default pass removes
   // only worktrees whose branch is fully merged into the current branch (their
   // commits are already in history) and never touches uncommitted salvage;
-  // CORELLIA_REAP_WORKTREES=1 additionally clears clean-but-unmerged trees. The
-  // worktree about to be opened is marked active so it is never a target.
+  // CORELLIA_REAP_WORKTREES=1 additionally clears clean-but-unmerged trees. Trees
+  // held by a live run are never targets.
   const reapAll = process.env['CORELLIA_REAP_WORKTREES'] === '1';
-  const activePath = join(config.repoRoot, '.corellia', 'worktrees', sanitizeTreeId(rootGoalId));
-  const reaped = await reapTreeWorktrees(config.repoRoot, store, { reapAll, activePath, now });
+  const reaped = await reapTreeWorktrees(config.repoRoot, store, { reapAll, now });
   if (reaped.reaped.length > 0 || reaped.skipped.length > 0) {
     console.log(
       `[corellia] worktree reaper: removed ${reaped.reaped.length}, kept ${reaped.skipped.length}` +
@@ -244,7 +244,7 @@ export async function openSandboxAssembly(
     );
   }
 
-  const { treeId, branch, root, baseSha } = await openTreeWorktree(config.repoRoot, rootGoalId, store);
+  const { treeId, branch, root, baseSha } = await openTreeWorktree(config.repoRoot, rootGoalId, store, deadlineMs);
 
   const worktree: TreeWorktree = {
     treeId,

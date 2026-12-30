@@ -2,6 +2,52 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
 
 /**
+ * Put a proposed split into the shape the engine runs, mending what is
+ * mechanically repairable instead of bouncing the split back to the brain.
+ */
+export function normalizeSplit(
+  children: ChildPlan[],
+  resolveType: (type: string) => GoalTypeDef | undefined,
+): ChildPlan[] {
+  return renormalizeShares(pruneJudgeChildren(children, resolveType));
+}
+
+/**
+ * Drop children whose type is a judge. The engine runs judges itself, at the
+ * emit, integrate, and accept edges, and hands them the work under review. A
+ * judge spawned as a child gets no subject: it can only report that it sees
+ * nothing, and that report then stands in the integration as if it were a
+ * finding. A dropped judge's dependents inherit what the judge depended on, so
+ * the order the split asked for is kept.
+ */
+export function pruneJudgeChildren(
+  children: ChildPlan[],
+  resolveType: (type: string) => GoalTypeDef | undefined,
+): ChildPlan[] {
+  const judges = new Map(
+    children
+      .filter((child) => resolveType(child.type)?.kind === 'judge')
+      .map((child) => [child.localId, child.dependsOn]),
+  );
+  if (judges.size === 0) return children;
+
+  const inherited = (localId: string, seen: Set<string>): string[] => {
+    const deps = judges.get(localId);
+    if (deps === undefined) return [localId];
+    if (seen.has(localId)) return [];
+    seen.add(localId);
+    return deps.flatMap((dep) => inherited(dep, seen));
+  };
+
+  return children
+    .filter((child) => !judges.has(child.localId))
+    .map((child) => ({
+      ...child,
+      dependsOn: [...new Set(child.dependsOn.flatMap((dep) => inherited(dep, new Set())))],
+    }));
+}
+
+/**
  * Scale every child's `budgetShare` by `1/total` when the shares sum to more
  * than 1, so the sum becomes exactly 1 while each child keeps its relative
  * allocation. Under-allocation is deliberate and preserved.
@@ -21,7 +67,7 @@ export function validateSplit(
   children: ChildPlan[],
   resolveType?: (type: string) => GoalTypeDef | undefined,
 ): string | null {
-  if (children.length === 0) return 'Split must have at least one child';
+  if (children.length === 0) return 'Split must have at least one producing child (judges run at the edges, never as children)';
 
   const localIds = new Set(children.map((child) => child.localId));
   if (localIds.size !== children.length) return 'Duplicate localIds in split';

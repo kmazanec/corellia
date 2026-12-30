@@ -124,7 +124,10 @@ export interface LiveEngineOptions {
  */
 export function buildLiveEngine(opts: LiveEngineOptions): Engine {
   const { registry, types } = buildLiveRegistry();
-  const brain = new LlmBrain(openRouterConfig(), types.map((t) => t.name));
+  // The names a split may use for its children. Judges are left out: the engine
+  // runs them at the edges, never as goals.
+  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
+  const brain = new LlmBrain(openRouterConfig(), childTypes);
 
   // The shared store holds the compounding type/global layers (ADR-049); the
   // per-project store holds the project layer. Retrieval unions both views so a

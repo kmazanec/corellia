@@ -10,11 +10,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, symlinkSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
-import { join, normalize, isAbsolute } from 'node:path';
+import { dirname, join, normalize, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { EventStore } from '../contract/events.js';
 import type { Artifact } from '../contract/report.js';
 import { isInScope } from './tools.js';
+import { nextAttemptName } from './tree-attempts.js';
+import { holdArgs, releaseTree } from './tree-hold.js';
 
 // ---------------------------------------------------------------------------
 // Sanitize a goal id to a branch/directory-safe string.
@@ -82,7 +84,19 @@ const WORKTREES_PATTERN = '.corellia/worktrees/';
 // matches directories ONLY, so `.venv/` does NOT ignore a `.venv` symlink — and
 // AC-4 run #8 committed exactly that `.venv` symlink into a cats PR. The bare
 // name matches both a directory and a symlink of that name.
-const EXCLUDE_PATTERNS = [WORKTREES_PATTERN, 'node_modules', '.venv'];
+const DEP_DIRS = ['node_modules', '.venv'];
+const EXCLUDE_PATTERNS = [WORKTREES_PATTERN, ...DEP_DIRS];
+
+/** Repo-relative directories holding a tracked package manifest; the root ('.') is always included. */
+function manifestDirs(repoRoot: string): string[] {
+  const listed = execFileSync(
+    'git',
+    ['-C', repoRoot, 'ls-files', '-z', '--', 'package.json', '*/package.json', 'pyproject.toml', '*/pyproject.toml'],
+    { stdio: 'pipe', encoding: 'utf-8' },
+  );
+  const dirs = listed.split('\0').filter((path) => path.length > 0).map((path) => dirname(path));
+  return [...new Set(['.', ...dirs])];
+}
 
 /**
  * Resolve the real .git directory for a repo root, following the `gitdir:`
@@ -153,8 +167,9 @@ export async function openTreeWorktree(
   repoRoot: string,
   rootGoalId: string,
   store: EventStore,
+  deadlineMs?: number,
 ): Promise<{ treeId: string; branch: string; root: string; baseSha: string }> {
-  const treeId = sanitizeTreeId(rootGoalId);
+  const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId));
   const branch = `tree/${treeId}`;
   const root = join(repoRoot, '.corellia', 'worktrees', treeId);
 
@@ -175,7 +190,8 @@ export async function openTreeWorktree(
 
   // Create the worktree on a new branch.
   // execFileSync with args-array (no shell string).
-  execFileSync('git', ['-C', repoRoot, 'worktree', 'add', '-b', branch, root], {
+  const hold = deadlineMs === undefined ? [] : holdArgs(deadlineMs);
+  execFileSync('git', ['-C', repoRoot, 'worktree', 'add', ...hold, '-b', branch, root], {
     stdio: 'pipe',
   });
 
@@ -191,11 +207,16 @@ export async function openTreeWorktree(
   // A symlink is enough: tools resolve the dir by path, and it is never committed
   // (the diff/scope check only sees real changed files). The repo root's install
   // is the source of truth, exactly as the node_modules precedent.
-  for (const depDir of ['node_modules', '.venv']) {
-    const rootDep = join(repoRoot, depDir);
-    const treeDep = join(root, depDir);
-    if (existsSync(rootDep) && !existsSync(treeDep)) {
-      symlinkSync(rootDep, treeDep, 'dir');
+  // Workspace packages can carry their own install beside the root's (a package
+  // whose version conflicts is nested there), so every manifest's directory is
+  // linked, not only the root.
+  for (const packageDir of manifestDirs(repoRoot)) {
+    for (const depDir of DEP_DIRS) {
+      const installed = join(repoRoot, packageDir, depDir);
+      const linked = join(root, packageDir, depDir);
+      if (existsSync(installed) && existsSync(dirname(linked)) && !existsSync(linked)) {
+        symlinkSync(installed, linked, 'dir');
+      }
     }
   }
 
@@ -274,9 +295,8 @@ function uncommittedPaths(worktreeRoot: string): string[] {
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
-  const DEP_LINKS = ['node_modules', '.venv'];
   const isDepLink = (p: string): boolean =>
-    DEP_LINKS.some((d) => p === d || p.startsWith(`${d}/`));
+    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
   const all = new Set<string>();
   for (const p of [...lines(['diff', '--name-only', 'HEAD']), ...lines(['ls-files', '--others', '--exclude-standard'])]) {
     if (!isDepLink(p)) all.add(p);
@@ -341,9 +361,8 @@ export function treeDiffWithinScope(
       return [];
     }
   };
-  const DEP_LINKS = ['node_modules', '.venv'];
   const isDepLink = (p: string): boolean =>
-    DEP_LINKS.some((d) => p === d || p.startsWith(`${d}/`));
+    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
 
   const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
   const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
@@ -414,9 +433,8 @@ export function treeFilesTouchedVsScope(
       return [];
     }
   };
-  const DEP_LINKS = ['node_modules', '.venv'];
   const isDepLink = (p: string): boolean =>
-    DEP_LINKS.some((d) => p === d || p.startsWith(`${d}/`));
+    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
 
   const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
   const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
@@ -462,9 +480,8 @@ export function worktreeFilesArtifact(worktreeRoot: string, baseSha: string): Ar
       return [];
     }
   };
-  const DEP_LINKS = ['node_modules', '.venv'];
   const isDepLink = (p: string): boolean =>
-    DEP_LINKS.some((d) => p === d || p.startsWith(`${d}/`));
+    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
 
   const committed = baseSha ? gitLines(['diff', '--name-only', `${baseSha}..HEAD`]) : [];
   const uncommittedTracked = gitLines(['diff', '--name-only', 'HEAD']);
@@ -592,9 +609,8 @@ export function diffBodiesWithinScope(
 
   // Same dependency-link drop as diffWithinScope: a node_modules/.venv symlink is
   // infrastructure, never a tree's deliverable.
-  const DEP_LINKS = ['node_modules', '.venv'];
   const isDepLink = (p: string): boolean =>
-    DEP_LINKS.some((d) => p === d || p.startsWith(`${d}/`));
+    DEP_DIRS.some((d) => p === d || p.startsWith(`${d}/`) || p.endsWith(`/${d}`));
 
   const paths: string[] = [];
   const seen = new Set<string>();
@@ -686,6 +702,7 @@ export async function collectTree(
   }
 
   // Remove the worktree.
+  releaseTree(repoRoot, root);
   execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', root], { stdio: 'pipe' });
 
   await store.append({
@@ -709,7 +726,8 @@ export async function preserveTree(
   store: EventStore,
   reason: string,
 ): Promise<void> {
-  const { root, branch, treeId, goalId } = worktree;
+  const { root, repoRoot, branch, treeId, goalId } = worktree;
+  releaseTree(repoRoot, root);
 
   await store.append({
     type: 'worktree-preserved',

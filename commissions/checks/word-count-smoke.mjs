@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
-const CLI = 'out/commission-example-word-count/wc.mjs';
+const CLI = 'examples/word-count/wc.mjs';
 
 const cases = [
   { args: ['a b c'], expected: '3\n' },
