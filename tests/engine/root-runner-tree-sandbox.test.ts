@@ -76,3 +76,29 @@ describe('runRootGoal — per-tree declared scripts', () => {
     expect(sandbox.declaredScripts).toEqual({});
   });
 });
+
+describe('runRootGoal — scope git ignores', () => {
+  it('refuses before opening a worktree or running the tree', async () => {
+    const repoRoot = repoWithSmokeCheck();
+    writeFileSync(join(repoRoot, '.gitignore'), 'out/\n');
+    const store = new MemoryEventStore();
+    let ran = false;
+
+    const report = await runRootGoal({
+      goal: makeGoal({ id: 'ignored', scope: ['src/', 'out/widget/'] }),
+      sandbox: { repoRoot, declaredScripts: {} },
+      registry: buildRegistry([]),
+      store,
+      now: () => 1,
+      setActiveAssembly: () => {},
+      runTree: async () => {
+        ran = true;
+        return emptyReport;
+      },
+    });
+
+    expect(ran).toBe(false);
+    expect(report.blockers).toEqual([expect.stringContaining('ignored by git: out/widget/')]);
+    expect(store.types()).toEqual(['emitted']);
+  });
+});

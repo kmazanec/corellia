@@ -11,7 +11,7 @@ import {
 } from '../coverage/split-gate.js';
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
-import { renormalizeShares, validateSplit } from '../split-validation.js';
+import { normalizeSplit, validateSplit } from '../split-validation.js';
 import {
   mustDecomposeCorrectionContext,
   rejectedSplitSatisfyReport,
@@ -63,18 +63,15 @@ export async function acceptSplitDecision(params: {
   let decideUsage = params.decideUsage;
   let budget = params.goal.budget;
   let priorVerdict: Verdict | undefined;
+  const resolveType = (type: string) =>
+    params.registry.has(type) ? params.registry.get(type) : undefined;
 
   while (decision.kind === 'split') {
-    // Over-allocated budgetShares are mechanically repairable — models often
-    // return relative weights (e.g. five children at 1.0 each) rather than
-    // fractions of the whole. Renormalize before validating, exactly as the
-    // coverage gate does, instead of bouncing the split to a re-decide
-    // (observed: live-tail run 2026-07-01, "budgetShares sum to 5.0000").
-    decision = { ...decision, children: renormalizeShares(decision.children) };
-    const structErr = validateSplit(
-      decision.children,
-      (type) => (params.registry.has(type) ? params.registry.get(type) : undefined),
-    );
+    // Mend what is mechanically repairable before validating: judge children, and
+    // budgetShares given as relative weights (five children at 1.0 each) rather
+    // than fractions of the whole. Neither is worth a re-decide.
+    decision = { ...decision, children: normalizeSplit(decision.children, resolveType) };
+    const structErr = validateSplit(decision.children, resolveType);
     if (structErr !== null) {
       budget = await debitAttempt({
         budget,

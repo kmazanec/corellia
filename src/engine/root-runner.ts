@@ -8,6 +8,7 @@ import {
   type SandboxAssembly,
   type SandboxConfig,
 } from './assembly.js';
+import { refuseIgnoredScope } from './ignored-scope.js';
 import { applyRootEmissionGate } from './root-emission-gate.js';
 import { finalizeSandboxedRun } from './sandbox-finalization.js';
 import { treeSandboxFor } from './tree-sandbox.js';
@@ -75,6 +76,9 @@ async function runSandboxedRoot(
   treeState: TreeState,
   sandbox: SandboxConfig,
 ): Promise<Report> {
+  const refusal = await refuseIgnoredScope({ ...params, repoRoot: sandbox.repoRoot });
+  if (refusal !== null) return refusal;
+
   const assembly = await openSandboxAssembly(
     sandbox,
     params.goal.id,

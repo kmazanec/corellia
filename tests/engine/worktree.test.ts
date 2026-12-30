@@ -204,6 +204,21 @@ describe('dependency link', () => {
     expect(existsSync(join(wt.root, 'node_modules', 'fixture-pkg', 'index.js'))).toBe(true);
   });
 
+  it('links a workspace package\'s own node_modules, and never reports the link as a change', async () => {
+    const repo = makeTempRepo();
+    mkdirSync(join(repo, 'packages', 'web', 'node_modules', 'nested-pkg'), { recursive: true });
+    writeFileSync(join(repo, 'packages', 'web', 'node_modules', 'nested-pkg', 'index.js'), 'module.exports = 1;\n');
+    writeFileSync(join(repo, 'packages', 'web', 'package.json'), '{}\n');
+    writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+    execFileSync('git', ['-C', repo, 'add', '.'], { stdio: 'pipe' });
+    execFileSync('git', ['-C', repo, 'commit', '-m', 'workspace'], { stdio: 'pipe' });
+
+    const wt = await openTreeWorktree(repo, 'workspace-goal', new InMemoryEventStore());
+
+    expect(existsSync(join(wt.root, 'packages', 'web', 'node_modules', 'nested-pkg', 'index.js'))).toBe(true);
+    expect(diffWithinScope(wt.root, ['src/'])).toEqual({ ok: true, changedCount: 0 });
+  });
+
   it('links the repo root .venv into a fresh worktree when present (Python toolchain)', async () => {
     // AC-4 cats run #1 finding 1: a fresh worktree without the synced .venv makes
     // `uv run pytest`/`mypy`/`ruff` fail to spawn, so the leaf cannot self-verify.
