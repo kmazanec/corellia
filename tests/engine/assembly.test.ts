@@ -543,3 +543,49 @@ describe('assembly — knowledge wiring', () => {
     expect(types).not.toContain('knowledge-checked');
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────────
+// PR boundary
+// ───────────────────────────────────────────────────────────────────────────
+
+describe('assembly — pull-request boundary', () => {
+  it('serves push_branch behind the secret-value gate and open_pr with a review manifest', async () => {
+    const repo = makeTempRepo();
+    const store = new MemoryEventStore();
+    const posted: string[] = [];
+    const assembly = await openSandboxAssembly(
+      {
+        repoRoot: repo,
+        declaredScripts: {},
+        prBoundary: {
+          repoSlug: 'acme/app',
+          fetchTransport: async (_url, init) => {
+            posted.push(String(init.body));
+            return { ok: true, status: 201, json: async () => ({ html_url: 'https://github.com/acme/app/pull/1' }) };
+          },
+        },
+      },
+      'pr-root',
+      buildRegistry(starterTypes()),
+      store,
+    );
+    const goal = makeGoal({ id: 'pr-root/ship', type: 'open-pr', scope: [] });
+    const previousToken = process.env['GITHUB_TOKEN'];
+    process.env['GITHUB_TOKEN'] = 'fake-token';
+    cleanups.push(() => {
+      if (previousToken === undefined) delete process.env['GITHUB_TOKEN'];
+      else process.env['GITHUB_TOKEN'] = previousToken;
+    });
+
+    const value = ['q7VdRz', 'M2xKp9', 'TbW4sL', 'c8NfJh'].join('');
+    writeFileSync(join(assembly.worktree.root, 'client.ts'), `export const apiKey = '${value}';\n`);
+    const push = await assembly.broker.execute(goal, { id: 'c1', name: 'push_branch', args: {} });
+    expect(push.ok).toBe(false);
+    expect(push.output).toContain('client.ts:1: secret assignment');
+    expect(JSON.stringify(await store.list())).not.toContain(value);
+
+    const opened = await assembly.broker.execute(goal, { id: 'c2', name: 'open_pr', args: { title: 'Ship', body: 'Prose.' } });
+    expect(opened.ok).toBe(true);
+    expect(JSON.parse(posted[0]!).body).toContain('## Review manifest');
+  });
+});

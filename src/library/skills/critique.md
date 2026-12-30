@@ -180,7 +180,11 @@ This is distinct from `judge-integration`, which asks whether the assembly
 coheres. Two things gate `pass`:
 1. Every deterministic check is already green this round (if any is red, you
    cannot pass — the scripts are ground truth, and the loop also checks this
-   independently). Do not pass over a red script.
+   independently). Do not pass over a red script. A check marked PROPOSED is
+   neither green nor red: it looks for a name that was guessed before the code
+   existed, and the line shows the name the code uses instead. Judge its CLAIM. If
+   the code meets the claim, treat the check as green. If it does not, refuse and
+   say what is missing; passing would move the check to the new name.
 2. The assembly is genuinely shippable against the intent — the quality the
    scripts cannot express (the code is sound and not gamed, the green checks
    reflect real behavior rather than a stub that satisfies the letter of the

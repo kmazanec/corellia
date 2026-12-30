@@ -14,6 +14,7 @@ import {
 import type { AdrRef } from './iteration-record.js';
 import { recordDelivery } from './iteration-tools.js';
 import { decidePartialDelivery, renderBlockedModules } from './partial-delivery.js';
+import { buildReviewManifest } from './review-manifest.js';
 import {
   collectTree,
   preserveTree,
@@ -85,16 +86,18 @@ async function collectGreenSubtree(params: {
   // Before the delivery's own records are written, so what is reported as touched
   // is what the tree's goals changed.
   await recordFilesTouched(params);
+  await recordReviewManifest(params);
   await recordDeliveredIntent(params);
   const contributing = await gatherContributingGoals(params.store, params.goal.id);
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);
-  const finalMessage = isPartial
-    ? {
-        subject: commitMessage.subject,
-        body: `${commitMessage.body}\n\n${renderBlockedModules(params.report)}`,
-      }
-    : commitMessage;
-  await collectTree(params.worktree, params.store, finalMessage, () => updatePushedBranch(params));
+  const amended = await amendedCriteriaNote(params.store, params.goal.id);
+  const body = [
+    commitMessage.body,
+    amended,
+    isPartial ? renderBlockedModules(params.report) : '',
+  ].filter((section) => section !== '');
+  const message = { subject: commitMessage.subject, body: body.join('\n\n'), evenWhenClean: amended !== '' };
+  await collectTree(params.worktree, params.store, message, () => updatePushedBranch(params));
 }
 
 /**
@@ -116,6 +119,16 @@ async function updatePushedBranch(params: {
   if (!pushed.ok) {
     console.warn(`[corellia] the delivery record for ${params.goal.id} did not reach the pushed branch: ${pushed.output}`);
   }
+}
+
+/** Tells whoever merges the work which acceptance checks moved after it was written. */
+async function amendedCriteriaNote(store: EventStore, goalId: string): Promise<string> {
+  const lines = (await store.list({ type: 'criterion-amended' })).flatMap((event) =>
+    event.type === 'criterion-amended' && event.goalId === goalId
+      ? [`- ${event.criterionId}: "${event.from}" → "${event.to}" (${event.evidence})`]
+      : [],
+  );
+  return lines.length === 0 ? '' : `Acceptance checks moved to the name the code uses:\n${lines.join('\n')}`;
 }
 
 /**
@@ -143,6 +156,29 @@ async function recordFilesTouched(params: {
     scope: params.goal.scope,
     files,
   });
+}
+
+/**
+ * Record what the tree changed as a review manifest, while the worktree still exists.
+ * The work is already accepted at this point, so a manifest that cannot be built is
+ * reported and does not lose it.
+ */
+async function recordReviewManifest(params: {
+  goal: Goal;
+  worktree: TreeWorktree;
+  store: EventStore;
+  now: () => number;
+}): Promise<void> {
+  const { goal, worktree, store, now } = params;
+  try {
+    const manifest = buildReviewManifest({ worktree, scope: goal.scope });
+    if (manifest.files.length === 0) return;
+    await store.append({ type: 'review-manifest', at: now(), goalId: goal.id, treeId: worktree.treeId, manifest });
+  } catch (err) {
+    console.warn(
+      `[corellia] review manifest failed for ${goal.id}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**

@@ -29,7 +29,7 @@ describe('classifyRisk — single match', () => {
     expect(classifyRisk(['auth/session.ts'], [highFact])).toBe('high');
   });
 
-  it('returns high when a path contains the pattern as a substring', () => {
+  it('returns high when a path has the pattern as a segment', () => {
     expect(classifyRisk(['src/auth/session.ts'], [highFact])).toBe('high');
   });
 
@@ -62,15 +62,37 @@ describe('classifyRisk — multi-match takes highest', () => {
   });
 });
 
-// ── Prefix vs substring ───────────────────────────────────────────────────
+// ── Segments and words ────────────────────────────────────────────────────
 
-describe('classifyRisk — prefix and substring both match', () => {
-  it('matches when path starts with pattern (prefix)', () => {
+describe('classifyRisk — matches segments and filename words', () => {
+  it('matches a leading segment', () => {
     expect(classifyRisk(['auth/index.ts'], [highFact])).toBe('high');
   });
 
-  it('matches when pattern appears as substring in path', () => {
+  it('matches a word within a segment', () => {
     expect(classifyRisk(['src/features/auth-service/index.ts'], [highFact])).toBe('high');
+  });
+
+  it.each(['src/UserAuth.ts', 'src/authService.ts', 'src/auth_guard.py', 'lib/auth0.ts', 'src/HTTPAuth/index.ts'])(
+    'matches the word in %s',
+    (path) => {
+      expect(classifyRisk([path], [highFact])).toBe('high');
+    },
+  );
+
+  it.each(['src/author/profile.ts', 'src/library/types/author.ts', 'docs/authoring.md', 'src/coauthors.ts'])(
+    'does not match part of a longer word in %s',
+    (path) => {
+      expect(classifyRisk([path], [highFact])).toBe('low');
+    },
+  );
+
+  it('matches a slashed pattern on whole consecutive segments at any depth', () => {
+    const facts: SensitivityFact[] = [{ pattern: 'src/auth/**', reason: 'auth surface', risk: 'high' }];
+    expect(classifyRisk(['src/auth/login.ts'], facts)).toBe('high');
+    expect(classifyRisk(['packages/api/src/auth/'], facts)).toBe('high');
+    expect(classifyRisk(['src/author/login.ts'], facts)).toBe('low');
+    expect(classifyRisk(['src/web/auth/login.ts'], facts)).toBe('low');
   });
 
   it('does not match when pattern is not in path at all', () => {
@@ -103,6 +125,33 @@ describe('DEFAULT_SENSITIVITY', () => {
 
   it('classifies .github/ paths as medium', () => {
     expect(classifyRisk(['.github/workflows/ci.yml'], DEFAULT_SENSITIVITY)).toBe('medium');
+  });
+
+  it.each([
+    'src/oauth/callback.ts',
+    'src/authorization/policy.ts',
+    'lib/authenticate.py',
+    'config/apiKey.ts',
+    'certs/server.key',
+    'src/api-keys.ts',
+    'aws/credentials',
+    'config/.env',
+  ])('classifies %s as high', (path) => {
+    expect(classifyRisk([path], DEFAULT_SENSITIVITY)).toBe('high');
+  });
+
+  it('classifies deployment paths as medium', () => {
+    expect(classifyRisk(['k8s/deployment.yaml'], DEFAULT_SENSITIVITY)).toBe('medium');
+  });
+
+  it.each([
+    'src/author/bio.ts',
+    'src/keyboard/shortcuts.ts',
+    'src/monkey.ts',
+    'src/environment.ts',
+    'src/secretary/inbox.ts',
+  ])('classifies %s as low: the sensitive word is part of another word', (path) => {
+    expect(classifyRisk([path], DEFAULT_SENSITIVITY)).toBe('low');
   });
 
   it('classifies unrelated paths as low', () => {

@@ -71,7 +71,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 |---|---|---|---|
 | [anthropic-direct-provider](anthropic-direct-provider.md) | idea | fixed-pending-live-proof | brain, provider, anthropic, resilience, cost |
 | [baseline-red-checks](baseline-red-checks.md) | bug | open | engine, acceptance-criteria, milestone-loop, declared-scripts |
-| [collect-review-manifest](collect-review-manifest.md) | idea | partially-fixed | scope-safety, collect, review |
+| [collect-review-manifest](collect-review-manifest.md) | idea | fixed-pending-live-proof | scope-safety, collect, review |
 | [critique-ui-capture-tool](critique-ui-capture-tool.md) | future-work | fixed-pending-live-proof | engine, broker, tool, critique-ui, capture, vision |
 | [daemon-declared-scripts](daemon-declared-scripts.md) | bug | fixed-pending-live-proof | daemon, acceptance-criteria, declared-scripts, milestone-loop, front-door |
 | [deployment-to-live-url](deployment-to-live-url.md) | future-work | open | structural, deploy |
@@ -83,7 +83,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [factory-health-monitor](factory-health-monitor.md) | idea | open | listener, observability, circuit-breaker, improvement-loop, autonomy |
 | [factory-manages-issues](factory-manages-issues.md) | future-work | fixed-pending-live-proof | factory, issues, library, engine, self-hosting |
 | [fleet-compose-deploy](fleet-compose-deploy.md) | future-work | fixed-pending-live-proof | deploy, compose, operator-console, worker, adr-045, adr-051 |
-| [frozen-anchor-criteria-guess-identifiers](frozen-anchor-criteria-guess-identifiers.md) | bug | partially-fixed | engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032 |
+| [frozen-anchor-criteria-guess-identifiers](frozen-anchor-criteria-guess-identifiers.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032 |
 | [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | open | structural, scaffold |
 | [groom-backlog-into-proposals](groom-backlog-into-proposals.md) | future-work | open | listener, admission, triage, issues, prioritization |
 | [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | fixed-pending-live-proof | structural, knowledge, grounding |
@@ -99,7 +99,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [provider-timeout-isomorphic-block](provider-timeout-isomorphic-block.md) | bug | fixed-pending-live-proof | engine, brain, retry, isomorphic-failure, timeout, robustness, step-loop |
 | [repair-integration-rung](repair-integration-rung.md) | idea | fixed-pending-live-proof | in-run-stall, engine, integration |
 | [resume-interrupted-jobs](resume-interrupted-jobs.md) | future-work | open | worker, jobs, worktree, salvage, deploy |
-| [secret-value-diff-gate](secret-value-diff-gate.md) | bug | open | engine, deterministic-gate, secrets, security |
+| [secret-value-diff-gate](secret-value-diff-gate.md) | bug | fixed-pending-live-proof | engine, deterministic-gate, secrets, security |
 | [semantic-retrieval-vector-store](semantic-retrieval-vector-store.md) | future-work | open | library, engine, retrieval, knowledge, embeddings, comprehend |
 | [structure-flywheel-barely-turns](structure-flywheel-barely-turns.md) | bug | open | engine, flywheel, split-memo, terraced-scan, brain |
 | [tune-policy-from-traces](tune-policy-from-traces.md) | idea | open | engine, tiers, model-catalog, terraced-scan, calibration, improvement-loop |

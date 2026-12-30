@@ -67,6 +67,10 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
 import { scopeWatchedTool } from './scope-watch.js';
+import { secretGatedPush } from './secret-gate.js';
+import { reviewablePr } from './reviewable-pr.js';
+import { rootGoal } from './root-goal.js';
+import { goalText } from '../library/anchor-grounding.js';
 
 export { scrubEnv };
 
@@ -284,34 +288,40 @@ export async function openSandboxAssembly(
   // pre-derived from the origin URL at config time (operator-supplied).
   const prTools: ToolImpl[] = config.prBoundary
     ? [
-        pushBranchTool({
-          worktreeRoot: root,
-          branch,
-          treeId,
-          store,
-          repoSlug: config.prBoundary.repoSlug,
-          ...(config.prBoundary.factoryRepoSlug !== undefined
-            ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
-            : {}),
-          ...(config.prBoundary.remote !== undefined
-            ? { remote: config.prBoundary.remote }
-            : {}),
-          ...(config.prBoundary.gitToken !== undefined
-            ? { gitToken: config.prBoundary.gitToken }
-            : {}),
-        }),
-        openPrTool({
-          branch,
-          treeId,
-          repoSlug: config.prBoundary.repoSlug,
-          store,
-          ...(config.prBoundary.fetchTransport !== undefined
-            ? { fetchTransport: config.prBoundary.fetchTransport }
-            : {}),
-          ...(config.prBoundary.gitToken !== undefined
-            ? { gitToken: config.prBoundary.gitToken }
-            : {}),
-        }),
+        secretGatedPush(
+          pushBranchTool({
+            worktreeRoot: root,
+            branch,
+            treeId,
+            store,
+            repoSlug: config.prBoundary.repoSlug,
+            ...(config.prBoundary.factoryRepoSlug !== undefined
+              ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
+              : {}),
+            ...(config.prBoundary.remote !== undefined
+              ? { remote: config.prBoundary.remote }
+              : {}),
+            ...(config.prBoundary.gitToken !== undefined
+              ? { gitToken: config.prBoundary.gitToken }
+              : {}),
+          }),
+          worktree,
+        ),
+        reviewablePr(
+          openPrTool({
+            branch,
+            treeId,
+            repoSlug: config.prBoundary.repoSlug,
+            store,
+            ...(config.prBoundary.fetchTransport !== undefined
+              ? { fetchTransport: config.prBoundary.fetchTransport }
+              : {}),
+            ...(config.prBoundary.gitToken !== undefined
+              ? { gitToken: config.prBoundary.gitToken }
+              : {}),
+          }),
+          { worktree, rootGoalId, store },
+        ),
       ]
     : [];
   const pushTool = prTools.find((tool) => tool.def.name === 'push_branch');
@@ -365,6 +375,10 @@ export async function openSandboxAssembly(
       runScript: (name: string): Promise<ScriptResult> =>
         perGoalRunner.run(name, undefined, CHECK_SCRIPT_TIME_LIMIT_MS),
       declaredScriptNames: Object.keys(config.declaredScripts),
+      commissionText: async () => {
+        const root = await rootGoal(store, rootGoalId);
+        return root === undefined ? '' : goalText(root);
+      },
       // A capture criterion runs its declared capture through a worktree-pinned,
       // env-scrubbed, time-bounded runner (ADR-042). The render/start scripts go
       // through the same per-goal logging script runner, so a capture's subprocess

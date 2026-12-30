@@ -123,8 +123,10 @@ export function createSplitRunner(deps: {
     goal: Goal,
     criteriaArtifact: Artifact | null,
     mergedArtifact: Artifact | null,
+    movedAnchors: Map<string, string>,
     treeState: TreeState,
   ) => {
+    const worktree = deps.activeWorktree();
     const brainConfig = (deps.brain as { config?: { modelByTier?: Record<string, string> } }).config;
     return assessMilestoneRound({
       goal,
@@ -136,6 +138,7 @@ export function createSplitRunner(deps: {
       now: deps.now,
       checkContext: deps.checkContextFor(goal.id),
       goldenCapture: deps.goldenCapture,
+      ...(worktree !== undefined ? { amendable: { worktree, moved: movedAnchors } } : {}),
       ...(brainConfig !== undefined ? { brainConfig } : {}),
       debitUsage: (usage: Usage) => debitTreeState(treeState, usage),
     });
@@ -151,6 +154,7 @@ export function createSplitRunner(deps: {
     async runMilestone(goal, children, treeState) {
       const iterative = deps.registry.get(goal.type).iterative!; // dispatch guard guarantees presence
       const effectiveMaxRounds = goal.maxRounds ?? iterative.maxRounds;
+      const movedAnchors = new Map<string, string>();
       return runMilestoneLoop({
         goal,
         initialChildren: children,
@@ -164,7 +168,7 @@ export function createSplitRunner(deps: {
         persistCriteria: (artifact) => deps.persistLeafKnowledge(goal, artifact),
         commitRound: (roundIndex) => commitScopedRound(deps, goal, roundIndex),
         assessRound: (criteriaArtifact, mergedArtifact) =>
-          assessRound(goal, criteriaArtifact, mergedArtifact, treeState),
+          assessRound(goal, criteriaArtifact, mergedArtifact, movedAnchors, treeState),
         raiseBrief: (brief) => deps.raiseBrief(goal, brief),
         ceilingReachedOnce: () => deps.ceilingReachedOnce(goal, treeState),
         ceilingReport: () => deps.ceilingReport(goal, treeState),

@@ -43,3 +43,8 @@ tracked issue; none is silently dropped with the roadmap.
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): the pattern-trust CLI (`corellia patterns|trust|distrust`) and the decision-brief notification sink (`src/eventlog/notification-sink.ts`) are built; replay is partial (`corellia logs`, `conform`, `calibrate`, no general replay harness). Remaining: path-segment risk matching (`src/library/risk.ts` still matches substrings) and pgvector.
+
+**2026-12-30 — risk-sensitivity segment matching landed.** `src/library/risk.ts` matches
+patterns by path segment and by whole word, so `author/` no longer matches `auth`, while
+`src/auth/`, `UserAuth.ts`, and `oauth.ts` still do. A trailing `*` matches a word stem.
+Remaining: pgvector.

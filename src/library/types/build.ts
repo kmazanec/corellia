@@ -2,6 +2,7 @@ import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
 import { declaredAssetsVendored, declaredFactsCited } from '../declared-needs-checks.js';
 import { specWithExternalFacts, specWithExternalNeeds } from '../external-needs.js';
+import { noSecretValues } from '../secret-diff.js';
 
 export function buildTypes(): GoalTypeDef[] {
   return [
@@ -11,7 +12,7 @@ export function buildTypes(): GoalTypeDef[] {
       family: 'build',
       leafOnly: true,
       tier: { default: 'high', ladder: ['high'] },
-      deterministic: [artifactPresent, filesWithinScope, processClean, declaredFactsCited],
+      deterministic: [artifactPresent, filesWithinScope, processClean, noSecretValues, declaredFactsCited],
       judgeType: 'critique-code',
       grants: ['fs.read', 'fs.write', 'test.run_scoped', 'repo.command'],
       validateInput: specWithExternalFacts,
@@ -29,6 +30,7 @@ export function buildTypes(): GoalTypeDef[] {
         artifactPresent,
         filesWithinScope,
         processClean,
+        noSecretValues,
         declaredAssetsVendored,
         declaredFactsCited,
       ],
@@ -58,7 +60,7 @@ export function buildTypes(): GoalTypeDef[] {
       family: 'build',
       leafOnly: true,
       tier: { default: 'mid', ladder: ['mid', 'high'] },
-      deterministic: [artifactPresent, filesWithinScope],
+      deterministic: [artifactPresent, filesWithinScope, noSecretValues],
       judgeType: 'critique-code',
       // Characterize writes only to test directories; no production-code writes.
       grants: ['fs.read', 'fs.write_test_dirs', 'test.run_impacted', 'repo.command'],

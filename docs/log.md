@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Four deterministic gates** landed (live proof pending): a secret-value scan on
+  build leaves, pushes, and emission; risk matching by path segment; a review
+  manifest in the log and the PR body; and grounded criterion anchors that may move
+  once on evidence (ADR-062). Issues `secret-value-diff-gate`,
+  `collect-review-manifest`, and `frozen-anchor-criteria-guess-identifiers` →
+  fixed-pending-live-proof. [Detail](iterations/2026-12-30-02-roadmap-wave/04-gates.md).
 - **Improvement loop on the queue** landed (ADR-056): a blocked job queues one
   improvement job, which waits for product work and stops with the envelope.
   `improve-factory` can reach a PR (scripted model). Repo-specific lessons are not

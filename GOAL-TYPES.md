@@ -120,7 +120,7 @@ eval:
     - compile, lint, typecheck
     - impacted test slice green
     - diff ⊆ scope
-    - vault-ref scan (no secret values)
+    - vault-ref scan (no secret values in added lines; references to one pass)
     - process-reference grep (no goal IDs or factory language in code/comments)
     - declared external files present with their recorded digest (ADR-058)
     - declared external facts on record, their values in the work (ADR-058)
@@ -158,7 +158,7 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 | --- | --- | --- | --- | --- | --- | --- |
 | **`deliver-intent`** (deliver) · **core** | commissioned intent (the *only* type that accepts free text) → integrated product increment as PR(s) + typed completion report | PR-View projection; full suite green at root | `retrieval.api`, `classify_risk`, `spawn` — **no code tools**: the root literally cannot satisfy directly; the grant enforces it | `judge-integration` against the parsed intent | high | no |
 | **`open-pr`** (deliver) | the tree's finished, verified branch → that branch pushed and exactly one PR opened | the PR's URL, recorded as an event | `repo.branch`, `repo.pr` | deterministic (a report is present) | high | yes |
-| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032) | `fs.read`, `retrieval.api` | `criteriaWellFormed` (deterministic; no judge) | high | yes |
+| **`author-acceptance-criteria`** (author) | a milestone goal's intent → a SHA-anchored acceptance-criteria checklist `[{id, claim, check}]` where every `check` names a runnable predicate (script command or file/anchor assertion) | `criteriaWellFormed`: rejects any criterion whose only check is a judge rubric line — the deterministic floor under the loop's done-condition (ADR-032). `anchorsGrounded`: rejects a file anchor found in neither the spec nor the worktree (ADR-062) | `fs.read`, `retrieval.api` | `criteriaWellFormed`, `anchorsGrounded` (deterministic; no judge) | high | yes |
 | **`write-prd`** (author) | typed intent + injected research findings → numbered, behavior-focused PRD | every requirement traceable to intent or a finding | `fs.read`, `fs.write`, `retrieval.api` | schema/completeness lints → `critique-doc` (testability, no solutioning) | mid → high | yes |
 | **`design-arch`** (author) | PRD slice + knowledge artifacts → design/ADR set | each decision lists alternatives considered + the requirement it serves — the scan's losing candidates, explored rather than retrofitted | `fs.read`, `fs.write`, `retrieval.api` | coverage lints (every requirement addressed) → **terraced scan by default**: k candidate architectures, one per lens and all at the type's band, ranked by `critique-doc`; the best goes on | high | yes |
 | **`implement`** (build) | spec + scope + memories → diff within scope | impacted slice green; tests for new behavior; screenshots for UI | `fs.read`, `fs.write`, `test.run_impacted`, `repo.command`, `knowledge.find_symbol`, `knowledge.find_exemplar`, `knowledge.impact`, `knowledge.conventions_for`, `knowledge.stack_versions`, `asset.fetch` (allow-listed hosts only) | deterministic gate → `critique-code` | mid → high | yes |
@@ -173,7 +173,9 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 > the per-tree dollar ceiling and a no-progress halt (deterministic `passingCount`
 > failing to strictly increase for two consecutive rounds), with `maxRounds`
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits
-> the worktree so verify-on-read anchors across rounds (ADR-032).
+> the worktree so verify-on-read anchors across rounds (ADR-032). The criteria are
+> frozen, with one exception: a file anchor that guessed a name may move once to the
+> name the code uses, on deterministic evidence and a passing judge (ADR-062).
 
 ### learn
 

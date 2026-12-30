@@ -651,6 +651,13 @@ export function diffBodiesWithinScope(
 // collectTree / preserveTree
 // ---------------------------------------------------------------------------
 
+export interface CollectCommitMessage {
+  subject: string;
+  body: string;
+  /** Commit the message even when the rounds left no file to commit: it says something the merger must see. */
+  evenWhenClean?: boolean;
+}
+
 /**
  * For a completed (successful) tree: stage all changes, commit them onto the
  * branch, remove the worktree, and append a worktree-collected event.
@@ -662,7 +669,7 @@ export function diffBodiesWithinScope(
 export async function collectTree(
   worktree: TreeWorktree,
   store: EventStore,
-  commitMessage?: { subject: string; body: string },
+  commitMessage?: CollectCommitMessage,
   onCommitted?: () => Promise<void>,
 ): Promise<{ commits: string[] }> {
   const { root, repoRoot, branch, treeId, goalId } = worktree;
@@ -681,7 +688,7 @@ export async function collectTree(
 
   const commits: string[] = [];
 
-  if (statusOutput.length > 0) {
+  if (statusOutput.length > 0 || commitMessage?.evenWhenClean === true) {
     // Commit the staged changes with a descriptive, conventional-commit message
     // derived from the goal's intent (D1); fall back to the generic subject when
     // the caller supplied none.
@@ -691,7 +698,7 @@ export async function collectTree(
         : ['-m', `feat(tree): collect worktree ${treeId}`];
     execFileSync(
       'git',
-      ['-C', root, 'commit', ...commitArgs],
+      ['-C', root, 'commit', '--allow-empty', ...commitArgs],
       { stdio: 'pipe' },
     );
 
