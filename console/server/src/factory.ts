@@ -25,7 +25,7 @@ export {
 export { goalRuns, recordByGoalType, type GoalRun, type GoalTypeRecord } from '../../../src/eventlog/goal-runs.js';
 export { projectAssets, projectFacts } from '../../../src/eventlog/external-world.js';
 export type { FactStanding } from '../../../src/contract/external-evidence.js';
-export { parseAcceptanceCriteria } from '../../../src/library/acceptance-criteria.js';
+export { criteriaHeldTo } from '../../../src/library/carried-criteria.js';
 export { externalNeedsProblem } from '../../../src/library/external-needs.js';
 export type { ExternalNeeds } from '../../../src/contract/external-needs.js';
 export { loadDotEnv } from '../../../src/env.js';
@@ -63,6 +63,7 @@ export {
 export { findingProposal, proposableFindings } from '../../../src/triage/finding-proposals.js';
 export { driftedCategories, type ChangedPath } from '../../../src/triage/knowledge-drift.js';
 export type { Place, ProposalRecord, Subject } from '../../../src/triage/proposal-records.js';
+export { quotedText } from '../../../src/triage/quoted-evidence.js';
 export { refreshProposal } from '../../../src/triage/refresh-proposal.js';
 export { CI_KEY, failingCiProposal, issueKey, issueProposal } from '../../../src/triage/signal-proposals.js';
 export {
@@ -86,6 +87,7 @@ export {
   lastDirection,
   nextRound,
   parsePullRequestUrl,
+  projectPullRequests,
   REVERT_WINDOW_MS,
   revertsIn,
   revisionCommission,
@@ -93,13 +95,14 @@ export {
   type Direction,
   type Feedback,
   type LandedCommit,
+  type LoggedEvent,
   type PrDecision,
   type PullRequestRecord,
   type PullRequestSnapshot,
   type Revert,
   type RevisionTerms,
 } from '../../../src/pull-requests/index.js';
-export { DEFAULT_SPEND_CEILING_USD } from '../../../src/engine/tree-spend.js';
+export { debitedUsd, DEFAULT_SPEND_CEILING_USD } from '../../../src/engine/tree-spend.js';
 export { digestOf } from '../../../src/triage/candidate.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';

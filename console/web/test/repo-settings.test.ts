@@ -19,6 +19,7 @@ const REPO = {
   defaultBranch: 'trunk',
   defaultBranchPinned: false,
   ceilingUsd: 5,
+  followPullRequests: true,
   declaredScripts: { render: 'npm-script:render', shoot: 'scripts/shoot.mjs', serve: 'make:serve' },
   declaredCaptures: CAPTURES,
 } as unknown as RegisteredRepo;
@@ -46,6 +47,7 @@ describe('repoChange', () => {
     expect(change(draft({ ceiling: '7.50' }))).toEqual({ ceilingUsd: 7.5 });
     expect(change(draft({ ceiling: '' }))).toEqual({ ceilingUsd: null });
     expect(change(draft({ branch: ' release/2 ' }))).toEqual({ defaultBranch: 'release/2' });
+    expect(change(draft({ followPullRequests: false }))).toEqual({ followPullRequests: false });
   });
 
   it('follows GitHub again once a chosen branch is cleared', () => {

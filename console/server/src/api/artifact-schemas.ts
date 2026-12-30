@@ -69,7 +69,7 @@ const AcceptanceSheet = z.object({
       id: z.string(),
       claim: z.string(),
       check: z.string().nullable(),
-      result: z.enum(['met', 'unmet', 'not-run']),
+      result: z.enum(['met', 'unmet', 'not-run', 'overruled']).openapi({ description: '`overruled`: a pull request was delivered against it, and its reviewer has since asked to undo it' }),
       amended: z.object({ from: z.string(), to: z.string(), evidence: z.string() }).nullable(),
     }),
   ),
@@ -79,7 +79,7 @@ const AcceptanceSheet = z.object({
       outcome: z.string(),
       passing: z.number().int(),
       total: z.number().int(),
-      passingUnlisted: z.number().int().openapi({ description: "Passing checks the commission declared, which are not on the author's list" }),
+      passingUnlisted: z.number().int().openapi({ description: "Passing checks the commission requires, which are not on the author's list" }),
       judge: z.object({ pass: z.boolean(), findings: z.array(z.string()) }),
     })
     .nullable(),

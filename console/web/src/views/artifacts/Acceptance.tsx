@@ -9,6 +9,7 @@ type Criterion = Sheet['criteria']['items'][number];
 const RESULT = {
   met: { glyph: '✓', label: 'met', className: 'text-moss' },
   unmet: { glyph: '✗', label: 'not met', className: 'text-oxblood' },
+  overruled: { glyph: '—', label: 'overruled by a reviewer', className: 'text-ink-soft' },
   'not-run': { glyph: '◇', label: 'not checked yet', className: 'text-ink-soft' },
 } as const;
 
@@ -36,7 +37,7 @@ function SheetPlate({ sheet, titled }: { sheet: Sheet; titled: boolean }) {
       {criteria.total > criteria.items.length ? <p className="mt-2 font-mono text-[10.5px] text-ink-soft">{criteria.total - criteria.items.length} more not shown</p> : null}
       {round && round.passingUnlisted > 0 ? (
         <p className="mt-3 font-prose text-[13.5px] italic text-ink-soft">
-          {round.passingUnlisted === 1 ? 'One more check' : `${round.passingUnlisted} more checks`}, declared by the commission, passed.
+          {round.passingUnlisted === 1 ? 'One more check' : `${round.passingUnlisted} more checks`}, required by the commission, passed.
         </p>
       ) : null}
       {round && round.judge.findings.length > 0 ? (

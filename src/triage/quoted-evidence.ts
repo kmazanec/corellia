@@ -48,6 +48,14 @@ export function quoteEvidence(source: string, text: string, maxChars: number = M
   ].join('\n');
 }
 
+/** What a {@link quoteEvidence} quotes, for a person to read: without its markers, its notice, and what each line starts with. Any other text is given back as it is. */
+export function quotedText(quotation: string): string {
+  const lines = quotation.split('\n');
+  const source = /^BEGIN QUOTED EVIDENCE: (.*)$/.exec(lines[0]!)?.[1];
+  if (source === undefined || lines.at(-1) !== `END QUOTED EVIDENCE: ${source}`) return quotation;
+  return lines.slice(2, -1).map((line) => line.replace(/^> /, '')).join('\n');
+}
+
 /** `text` with one kind of line break and nothing in it that hides, or that a provider reads as its own. */
 export function plainText(text: string): string {
   return text.replace(LINE_BREAKS, '\n').replace(INVISIBLE, '').replace(CONTROL_TOKEN, '< $1');

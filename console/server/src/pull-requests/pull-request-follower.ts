@@ -60,6 +60,11 @@ export class PullRequestFollower {
     for (const { pullRequest } of about) void this.#look(pullRequest.url);
   }
 
+  /** Look at one soon, because a person told the factory something about it, without keeping them waiting for the look. */
+  lookAt(url: string): void {
+    void this.#look(url);
+  }
+
   /** Look at every open pull request, for hosts GitHub cannot reach and deliveries that were lost. */
   async poll(): Promise<void> {
     for (const url of await this.#open()) await this.#look(url);

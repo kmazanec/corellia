@@ -15,6 +15,7 @@ import type { JobQueue } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import type { PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import type { ReadModel } from '../read-model/read-model.js';
+import type { PullRequestDirections } from '../pull-requests/pull-request-directions.js';
 import type { PullRequestFollower } from '../pull-requests/pull-request-follower.js';
 import type { GitHubSignals } from '../signals/github-signals.js';
 import { artifactsRoutes } from './artifacts-routes.js';
@@ -31,6 +32,7 @@ import { meRoutes } from './me-routes.js';
 import { modelKeyRoutes } from './model-key-routes.js';
 import { orgsRoutes } from './orgs-routes.js';
 import { proposalsRoutes } from './proposals-routes.js';
+import { pullRequestRoutes } from './pull-request-routes.js';
 import { repoRoutes } from './repo-routes.js';
 import { signInRoutes, signOutRoutes } from './session-routes.js';
 import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
@@ -52,9 +54,11 @@ export interface AppDeps extends StreamOptions {
   signals?: GitHubSignals | undefined;
   /** What webhooks about the factory's pull requests lead to; absent without identity. */
   pullRequests?: PullRequestFollower | undefined;
+  /** What people tell the factory about its pull requests; absent when there is no database. */
+  directions?: PullRequestDirections | undefined;
 }
 
-export function createApp({ model, token, queue, identity, proposals, signals, pullRequests, now = Date.now, ...stream }: AppDeps) {
+export function createApp({ model, token, queue, identity, proposals, signals, pullRequests, directions, now = Date.now, ...stream }: AppDeps) {
   const identify = identifier({ token, identity });
   const api = new OpenAPIHono<ApiEnv>();
   api.onError(onUnexpected);
@@ -92,6 +96,7 @@ export function createApp({ model, token, queue, identity, proposals, signals, p
     .route('/', statsRoutes(model, now))
     .route('/', commandRoutes(model, queue, identity))
     .route('/', proposalsRoutes(model, proposals))
+    .route('/', pullRequestRoutes(model, directions))
     .route('/', fleetRoutes(model, now))
     .route('/', streamRoutes(model, { now, ...stream }));
 

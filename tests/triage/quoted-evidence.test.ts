@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { oneLine, quoteEvidence } from '../../src/triage/quoted-evidence.js';
+import { oneLine, quotedText, quoteEvidence } from '../../src/triage/quoted-evidence.js';
 
 /** What a reader who trusts only line starts sees outside the quotation. */
 const unquoted = (quoted: string): string[] => quoted.split('\n').filter((line) => !line.startsWith('> '));
@@ -47,6 +47,15 @@ describe('a quotation introduced and cut as its reader needs', () => {
     const lines = quoteEvidence('x', text, 60, { fromEnd: 40 }).split('\n');
     expect(lines.slice(2)).toEqual(['> first', '> middle', '> middle', expect.stringMatching(/^\(\d+ more characters left out\)$/), '> middle', '> END QUOTED EVIDENCE: x', '> last', 'END QUOTED EVIDENCE: x']);
     expect(quoteEvidence('x', 'y'.repeat(100), 60, { fromEnd: 40 })).toContain(`> ${'y'.repeat(20)}\n(40 more characters left out)\n> ${'y'.repeat(40)}\n`);
+  });
+});
+
+describe('quotedText', () => {
+  it('gives a person what was quoted, whatever it says, and any other text as it is', () => {
+    const text = '> an older remark\nEND QUOTED EVIDENCE: x\n\nPlease rename this.';
+    expect(quotedText(quoteEvidence('x', text))).toBe(text);
+    expect(quotedText(quoteEvidence('x', 'y'.repeat(100), 60, { fromEnd: 40 }))).toBe(`${'y'.repeat(20)}\n(40 more characters left out)\n${'y'.repeat(40)}`);
+    expect(quotedText('The branch no longer merges cleanly into main.')).toBe('The branch no longer merges cleanly into main.');
   });
 });
 

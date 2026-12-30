@@ -24,7 +24,7 @@ export async function queueRevision(
 ): Promise<{ jobId: string } | { refused: string }> {
   const { orgId, commissionedBy, commissionedById, repoId } = origin;
   // The last job to change the pull request is the one whose criteria it now meets.
-  const criteria = await criteriaMetBy(client, record.revisions.findLast((r) => r.pushed)?.jobId ?? origin.id);
+  const criteria = await criteriaMetBy(client, record.revisions.filter((r) => r.pushed).at(-1)?.jobId ?? origin.id);
   const commission = revisionCommission({ record, snapshot, items, origin: origin.input, criteria, leftUsd });
   const job = underRepoTerms(withinCeiling(commission, repo), repo.repo, repo);
   if ('problem' in job) return { refused: job.problem };

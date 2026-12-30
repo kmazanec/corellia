@@ -2,6 +2,8 @@ import { Link, Outlet } from '@tanstack/react-router';
 import { Button } from 'react-aria-components';
 
 import { useMe, useSignOut, type Me } from '../api/me';
+import { useKeptCurrent, usePullRequests } from '../api/pull-requests';
+import { saidOf } from '../lib/pull-request-words';
 import { AppSetup } from './AppSetup';
 import { TokenGate } from './TokenGate';
 
@@ -49,6 +51,7 @@ function SignedInLinks({ factoryAdmin }: { factoryAdmin: boolean }) {
       <Link to="/proposals" className={NAV_LINK}>
         Proposals
       </Link>
+      <PullRequestsLink />
       <Link to="/orgs" className={NAV_LINK}>
         Orgs
       </Link>
@@ -58,6 +61,19 @@ function SignedInLinks({ factoryAdmin }: { factoryAdmin: boolean }) {
         </Link>
       ) : null}
     </>
+  );
+}
+
+/** The link to the pull requests, with how many need a person. It is on every page, so it also keeps every page's current. */
+function PullRequestsLink() {
+  const { data } = usePullRequests();
+  useKeptCurrent(data);
+  const waiting = data?.filter((p) => saidOf(p).turn === 'person').length ?? 0;
+  return (
+    <Link to="/pull-requests" className={NAV_LINK} {...(waiting === 0 ? {} : { 'aria-label': `Pull requests, ${waiting} ${waiting === 1 ? 'needs' : 'need'} a person` })}>
+      Pull requests
+      {waiting === 0 ? null : <span className="ml-1.5 border border-brass/60 px-1 text-brass-bright">{waiting}</span>}
+    </Link>
   );
 }
 

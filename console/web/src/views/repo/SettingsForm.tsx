@@ -1,7 +1,7 @@
 /** Changing what a repo's jobs start from, may spend, may run, and may capture. */
 
-import { useState, type ReactNode } from 'react';
-import { Button, Form } from 'react-aria-components';
+import { useId, useState, type ReactNode } from 'react';
+import { Button, Checkbox, Form } from 'react-aria-components';
 
 import { useConfigureRepo, type RegisteredRepo } from '../../api/repos';
 import { LineField } from '../../components/fields';
@@ -64,6 +64,7 @@ export function SettingsForm({ repo }: { repo: RegisteredRepo }) {
             hint="Blank uses the factory's own limit. The org's monthly cap still applies."
           />
         </div>
+        <FollowPullRequests isOn={draft.followPullRequests} onChange={(followPullRequests) => edit({ followPullRequests })} />
         <Scripts rows={draft.scripts} onChange={(scripts) => edit({ scripts })} errors={errors} />
         <Rows
           label="Captures"
@@ -85,6 +86,20 @@ export function SettingsForm({ repo }: { repo: RegisteredRepo }) {
         </div>
       </Form>
     </Plate>
+  );
+}
+
+function FollowPullRequests({ isOn, onChange }: { isOn: boolean; onChange: (isOn: boolean) => void }) {
+  const hint = useId();
+  return (
+    <div>
+      <Checkbox isSelected={isOn} onChange={onChange} className="check" aria-describedby={hint}>
+        Follow the pull requests it opens here
+      </Checkbox>
+      <p id={hint} className="field-hint">
+        The factory answers reviews and fixes failing checks until a pull request is ready for a person to merge, and pays for that out of what the job that opened it may spend.
+      </p>
+    </div>
   );
 }
 
@@ -118,7 +133,7 @@ function Outcome({ error, saved, wrong }: { error: Error | null; saved: boolean;
   if (wrong) return bad('Nothing is saved yet: put right the fields marked above.');
   return (
     <p role="status" className="font-prose text-[14px] text-ink empty:hidden">
-      {saved ? 'Saved. Jobs that start from now on use these settings.' : null}
+      {saved ? 'Saved. Jobs that start from now on use these settings, and so will pull requests that are open already.' : null}
     </p>
   );
 }

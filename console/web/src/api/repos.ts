@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { accepted, api, json } from './client';
 import { FLEET_KEY } from './live';
+import { PULL_REQUESTS_KEY } from './pull-requests';
 
 const AVAILABLE = ['repos', 'available'] as const;
 const repoKey = (slug: string) => ['repos', 'registered', slug] as const;
@@ -55,7 +56,7 @@ export function useRemoveRepo(slug: string, leave: () => Promise<void>) {
     onSuccess: async () => {
       await leave();
       queryClient.removeQueries({ queryKey: repoKey(slug) });
-      await Promise.all([AVAILABLE, FLEET_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      await Promise.all([AVAILABLE, FLEET_KEY, PULL_REQUESTS_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
     },
   });
 }
@@ -65,7 +66,7 @@ function useRepoSettled() {
   const queryClient = useQueryClient();
   return (repo: RegisteredRepo) => {
     queryClient.setQueryData(repoKey(repo.slug), repo);
-    return Promise.all([AVAILABLE, FLEET_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+    return Promise.all([AVAILABLE, FLEET_KEY, PULL_REQUESTS_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   };
 }
 

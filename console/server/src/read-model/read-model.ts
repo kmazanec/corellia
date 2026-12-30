@@ -1,6 +1,7 @@
 /**
- * The live read-model: the event log folded into a {@link JobIndex}, joined
- * with the job queue's rows and the repo registry, kept current by pulling.
+ * The live read-model: the event log folded into a {@link JobIndex} and a
+ * {@link PullRequestIndex}, joined with the job queue's rows and the repo registry,
+ * kept current by pulling.
  *
  * {@link ReadModel.subscribeJobs} gives the id of every job whose view changed,
  * from a new event, a changed queue row, or a new reason to wait. A subscriber is
@@ -12,10 +13,11 @@
  */
 
 import type { EventSource } from '../events/event-source.js';
-import type { HoldReporter, JobHold, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
+import type { CommissionInput, HoldReporter, JobHold, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
 import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { JobIndex } from './job-index.js';
 import { jobView, type JobView } from './job-view.js';
+import { PullRequestIndex } from './pull-request-index.js';
 
 export type JobSubscriber = (jobId: string) => void;
 
@@ -23,6 +25,7 @@ const PAGE = 1000;
 
 export class ReadModel {
   readonly index = new JobIndex();
+  readonly pullRequests = new PullRequestIndex();
   readonly #source: EventSource;
   readonly #queue: (JobQueue & HoldReporter) | undefined;
   readonly #registry: Pick<RepoRegistry, 'list'> | undefined;
@@ -57,6 +60,11 @@ export class ReadModel {
 
   job(jobId: string): JobView | undefined {
     return jobView(this.index.job(jobId), this.#records.get(jobId), this.#holds.get(jobId));
+  }
+
+  /** What a job was commissioned with, when it came through the queue. */
+  commission(jobId: string): CommissionInput | undefined {
+    return this.#records.get(jobId)?.input;
   }
 
   workers(): WorkerRecord[] {
@@ -117,7 +125,9 @@ export class ReadModel {
       for (const stored of page) {
         this.#cursor = Math.max(this.#cursor, stored.seq);
         const jobId = this.index.ingest(stored);
-        if (jobId !== null) changed.add(jobId);
+        if (jobId === null) continue;
+        changed.add(jobId);
+        this.pullRequests.ingest(jobId, stored);
       }
     }
     if (this.#queue) {

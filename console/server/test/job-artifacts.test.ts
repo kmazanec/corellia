@@ -130,6 +130,26 @@ describe('acceptance results', () => {
     expect(got.round!.passingUnlisted).toBe(2);
   });
 
+  it('holds a revision to what its pull request was delivered against, less what a reviewer overruled', () => {
+    const criterion = (id: string) => ({ id, claim: `${id} holds`, check: { file: 'a.ts', anchor: id } });
+    const spec = {
+      pullRequest: { openedBy: 'j', url: 'https://github.com/acme/widgets/pull/42', number: 42, branch: 'tree/j', base: 'main' },
+      headSha: 'a'.repeat(40),
+      commissioned: { title: 'J', spec: {} },
+      criteria: [criterion('short'), criterion('tested')],
+      items: [{ id: 'comment-1', kind: 'comment', githubId: 1, on: 'conversation', by: 'ada', text: 'Use the long name.' }],
+    };
+    const { goal, ...rest } = received('r', null, 'revise-pr') as Extract<FactoryEvent, { type: 'goal-received' }>;
+    const revision: FactoryEvent = { ...rest, goal: { ...goal, spec } };
+    const read = (...events: FactoryEvent[]) => jobArtifacts([revision, ...events], NOW).acceptance.items[0]!;
+    expect(read().criteria.items.map((c) => [c.id, c.result])).toEqual([['short', 'not-run'], ['tested', 'not-run']]);
+
+    const written = JSON.stringify({ criteria: [criterion('long')], overruled: [{ criterion: 'short', item: 'comment-1' }] });
+    const sheet = read(received('r/c', 'r', 'author-acceptance-criteria'), emitted('r/c', { artifact: { kind: 'text', text: written } }), assessed('r', { passingCount: 4, criteriaTotal: 4 }));
+    expect(sheet.criteria.items.map((c) => [c.id, c.result])).toEqual([['tested', 'met'], ['long', 'met'], ['short', 'overruled']]);
+    expect(sheet.round).toMatchObject({ passing: 4, passingUnlisted: 2 });
+  });
+
   it('keeps the round when the checklist cannot be read', () => {
     const got = sheet(emitted('j/c', { artifact: { kind: 'text', text: 'sorry, no JSON' } }), assessed('j'));
     expect(got).toMatchObject({ criteria: { total: 0 }, round: { passing: 1, passingUnlisted: 1 } });
