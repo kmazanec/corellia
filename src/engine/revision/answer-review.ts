@@ -4,12 +4,14 @@
  *
  * An answer is recorded as soon as it is posted, so a run that dies half-way says
  * nothing twice. What an answer claims is checked before anybody reads it: `done`
- * needs a commit on the pull request to show for it.
+ * needs a commit on the pull request to show for it, and of a conflict that commit has
+ * to have the base branch in it.
  */
 
 import type { EventStore } from '../../contract/events.js';
 import type { ItemOutcome, ReviewItem } from '../../contract/pull-request.js';
 import type { ToolImpl } from '../../contract/tool.js';
+import { isAncestor } from '../../library/repo-git.js';
 import { findSecretValues } from '../../library/secret-values.js';
 import { knownRemoteHead } from '../git-push.js';
 import type { GitTokenSource } from '../git-token.js';
@@ -18,6 +20,7 @@ import { processPatternsFor, scanDiffForProcessLanguage } from '../process-clean
 import type { TreeWorktree } from '../worktree.js';
 import { answerPoster, clipped, MAX_ANSWER_CHARS, type Answer, type Posted } from './answer-post.js';
 import { recordedAnswers } from './answers.js';
+import type { BaseMerge } from './base-merge.js';
 import type { PullRequestRevision } from './pull-request-revision.js';
 import { whatIsUnpushed } from './revised-branch.js';
 
@@ -87,8 +90,11 @@ export function answerReviewTool(deps: AnswerReviewDeps): ToolImpl {
       const answers = given.filter(({ item }) => !recorded.has(item.id));
       if (answers.length === 0) return { ok: true, output: 'answer_review: every item is already answered. There is nothing left to do.' };
 
-      const head = knownRemoteHead(worktree.root, pullRequest.branch, deps.remote) ?? revision.startSha;
-      const wrong = whyNotDone(answers, revision, head, whatIsUnpushed(worktree, pullRequest.branch, deps.remote)) ?? unfitToPost(answers, deps);
+      const head = knownRemoteHead(worktree.root, pullRequest.branch, deps.remote) ?? revision.spec.headSha;
+      const wrong =
+        whyNotOfConflict(answers, revision.merge, (sha) => isAncestor(worktree.root, sha, head)) ??
+        whyNotDone(answers, revision, head, whatIsUnpushed(worktree, pullRequest.branch, deps.remote)) ??
+        unfitToPost(answers, deps);
       if (wrong !== null) return refused(wrong);
 
       const poster = answerPoster({ ...deps, pullRequest, headSha: head });
@@ -129,7 +135,6 @@ function readAnswers(value: unknown, items: readonly ReviewItem[]): Answer[] | s
     if (answers.some((answer) => answer.item === item)) return `${item.id} is answered twice in this call. Give it one answer.`;
     if (!OUTCOMES.includes(outcome as ItemOutcome)) return `the outcome for ${item.id} must be one of ${OUTCOMES.join(', ')}.`;
     if (typeof text !== 'string' || text.trim() === '') return `the answer to ${item.id} has no text.`;
-    if (item.kind === 'conflict' && outcome !== 'declined') return `${item.id} can only be declined: a revision does not merge the base branch.`;
     answers.push({ item, outcome: outcome as ItemOutcome, text: clipped(text.trim(), MAX_ANSWER_CHARS) });
   }
   return answers;
@@ -142,6 +147,23 @@ function whyNotDone(answers: readonly Answer[], { spec }: PullRequestRevision, h
   if (unpushed !== null) return `${done.join(', ')} cannot be done yet: ${unpushed}. Call push_branch first.`;
   if (head !== spec.headSha) return null;
   return `${done.join(', ')} cannot be done: nothing has been pushed since the item was raised. If the item needed no change, its outcome is "answered" or "declined".`;
+}
+
+/** Why the outcome given for the conflict is not what became of it, or null. */
+function whyNotOfConflict(answers: readonly Answer[], merge: BaseMerge | undefined, isOnPullRequest: (sha: string) => boolean): string | null {
+  const answer = answers.find(({ item }) => item.kind === 'conflict');
+  if (answer === undefined) return null;
+  const { item, outcome } = answer;
+  const isMerge = merge?.is === 'drafted' || merge?.is === 'pushed';
+  if (isMerge && isOnPullRequest(merge.baseSha)) {
+    return outcome === 'done' ? null : `the outcome for ${item.id} is "done": the base branch is merged in, and the pull request has the merge.`;
+  }
+  if (outcome === 'declined') return null;
+  if (isMerge) return `${item.id} is not dealt with: the merge of the base branch is not on the pull request. Call push_branch first, or decline the item with the reason.`;
+  if (merge?.is === 'not-needed') {
+    return outcome === 'answered' ? null : `the outcome for ${item.id} is "answered": ${merge.why}, and nothing was merged here.`;
+  }
+  return `${item.id} can only be declined: the base branch is not merged in here${merge === undefined ? '' : `, because ${merge.why}`}.`;
 }
 
 /** Why these words may not go to the pull request, or null: they are held to what a pushed diff is. */

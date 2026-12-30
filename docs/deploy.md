@@ -633,8 +633,10 @@ Two settings on the control plane, both optional:
 A pull request one of the factory's jobs opened is watched until it is merged or closed
 ([ADR-066](adrs/ADR-066-seeing-a-pull-request-through.md)). A failing check, a reviewer's
 comment, or a conflict with the base branch queues a **revision**: a job that works on the
-pull request's own branch and answers each comment. The factory never merges, approves,
-closes, or resolves.
+pull request's own branch and answers each comment. A conflict is resolved by merging the base
+branch into the pull request, unless a file in conflict is binary or outside what the job was
+commissioned to change: then a person has to. The factory never merges a pull request, approves,
+closes, or resolves a thread.
 
 Only people who can push to the repo are heard, asked of GitHub at each look. They can write
 on a line, in a review, or in the conversation in a comment that starts with `/corellia`.

@@ -57,12 +57,12 @@ export function isRevisePrSpec(spec: unknown): spec is RevisePrSpec {
 
 /**
  * What people have asked of a goal, for a rule that goes by their words. For a
- * revision that is the first commission and the items. The carried criteria are left
- * out: the factory wrote those, and each names what it checks.
+ * revision that is the first commission and the items. What the factory wrote is left
+ * out: the carried criteria, each of which names what it checks, and the conflict.
  */
 export function askedOf(goal: Pick<Goal, 'type' | 'title' | 'spec'>): Pick<Goal, 'title' | 'spec'> {
   const revision = revisionOf(goal);
-  return revision === null ? goal : { title: revision.commissioned.title, spec: [revision.commissioned.spec, revision.items] };
+  return revision === null ? goal : { title: revision.commissioned.title, spec: [revision.commissioned.spec, revision.items.filter(({ kind }) => kind !== 'conflict')] };
 }
 
 /** The check that an item has been answered. */

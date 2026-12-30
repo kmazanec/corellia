@@ -195,7 +195,13 @@ Read each item and decide what it calls for:
   to do, or leave it less safe. Decline it, with the reason.
 - **Work outside the commissioned scope.** Do not plan it. Name it as a finding
   and have it answered `out-of-scope`.
-- **A conflict with the base branch.** It can only be declined here.
+- **A conflict with the base branch.** Its text says what came of merging that branch
+  in. If the merge waits in the worktree, plan one child that resolves every file in
+  conflict, scoped to those files, and have every other child that writes or runs
+  scripts depend on it: nothing passes while a marker stands. Its spec says what each
+  side was after, as far as you can tell, and that neither may be lost. Leave the rest
+  of what came with the base branch alone. If the text says that this work cannot merge
+  it, or that there is no conflict any more, plan nothing for it and have it answered so.
 
 Spawn `author-acceptance-criteria` first when an item asks for a change that no
 carried criterion covers, and always when the spec carries no criteria: with none,
@@ -214,12 +220,15 @@ The ship step of a revision. The work is written and verified in the shared
 worktree by the children you depend on; the items to answer are in your context,
 with their ids.
 
-1. When anything was changed, call `push_branch`. It sends the work to the pull
-   request's own branch and tells you which files changed. If it says that somebody
-   pushed meanwhile, the run is over: do not try again.
+1. When anything was changed, or the base branch was merged in here, call
+   `push_branch`. It sends the work to the pull request's own branch, with the merge
+   if there is one, and tells you which files changed. If it names a conflict marker
+   that is left, report the place as a blocker: resolving is not your step. If it says
+   that somebody pushed meanwhile, the run is over: do not try again.
 2. Call `answer_review` once, with one answer for every item:
    - `done` only for a change that is now on the pull request. Say what changed and
-     where, going by what `push_branch` listed.
+     where, going by what `push_branch` listed. For a conflict that is the merge: say
+     how the two sides were brought together.
    - `answered` for a question. Answer it, from what your spec and memories say.
    - `declined` for something not done, with the reason: it would do harm, the
      check fails for a cause outside this code, or it could not be reproduced here.
