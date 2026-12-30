@@ -11,6 +11,7 @@ import { uncommittedPaths } from '../../library/changed-paths.js';
 import { Overtaken } from '../../pull-requests/overtaken.js';
 import { knownRemoteHead, remoteHead, type PushTarget } from '../git-push.js';
 import type { TreeWorktree } from '../worktree.js';
+import type { MergeDraft } from './base-merge.js';
 
 const MAX_FILES_NAMED = 40;
 
@@ -21,6 +22,8 @@ export interface RevisedBranch {
   refusal(): Promise<string | null>;
   /** The run can no longer finish, for this reason. */
   ended(reason: Error): void;
+  /** The merge of the base branch that the tree started at, to be finished and published with its work. */
+  draft?: MergeDraft;
 }
 
 /** Why `sha` cannot go on top of the branch as the remote has it now, or null when it can. */

@@ -205,8 +205,8 @@ export class Engine {
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;
       },
-      runTree: async (treeState) =>
-        this.runJobTree((await this._activeAssembly?.external.withFacts(goal)) ?? goal, treeState),
+      runTree: async (treeState, root) =>
+        this.runJobTree((await this._activeAssembly?.external.withFacts(root)) ?? root, treeState),
     });
   }
 

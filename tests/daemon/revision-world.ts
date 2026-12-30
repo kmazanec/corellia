@@ -158,6 +158,8 @@ export async function startAlone(w: Worker, input: ReturnType<typeof revision>):
 export const eventsOf = async <T extends FactoryEvent['type']>(store: InMemoryEventStore, type: T): Promise<Extract<FactoryEvent, { type: T }>[]> =>
   (await store.list({ type })) as Extract<FactoryEvent, { type: T }>[];
 
+const DIVE = { region: 'src', facts: [{ claim: 'The limits are constants', anchors: [{ path: 'src/limiter.ts', line: 1 }], confidence: 'high' }] };
+
 function reply(body: string, script: Script): Record<string, unknown> {
   const request = JSON.parse(body) as {
     messages: Array<{ role: string }>;
@@ -167,6 +169,9 @@ function reply(body: string, script: Script): Record<string, unknown> {
   const schema = request.response_format?.json_schema?.name;
   const tools = (request.tools ?? []).map((t) => t.function.name);
   const turn = request.messages.filter((m) => m.role === 'tool').length;
+  // The engine has code that is on the default branch already looked at before anything is built on it.
+  if (body.includes('goal of type \\"deep-dive-region\\"')) return { content: JSON.stringify({ kind: 'satisfy' }) };
+  if (body.includes('Type: deep-dive-region')) return { content: JSON.stringify(DIVE) };
   if (tools.includes('push_branch')) {
     if (turn === 0) script.beforeShip?.();
     const next = script.ship[turn];

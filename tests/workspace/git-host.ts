@@ -21,8 +21,8 @@ export interface GitHost {
   stalled: boolean;
   /** How many requests have come in. */
   requests: number;
-  /** Write files to a branch of a repo, making both as needed. Returns the new commit. */
-  commit(repo: string, files: Record<string, string>, branch?: string): string;
+  /** Write files to a branch of a repo, making both as needed. A new branch starts at the last commit made, one that exists at its own head when `from` names it. Returns the new commit. */
+  commit(repo: string, files: Record<string, string>, branch?: string, from?: string): string;
   /** Run git in the hosted repo. */
   git(repo: string, ...args: string[]): string;
   close(): Promise<void>;
@@ -55,7 +55,7 @@ export async function startGitHost(dir: string): Promise<GitHost> {
     down: false,
     stalled: false,
     requests: 0,
-    commit(repo, files, branch = 'main') {
+    commit(repo, files, branch = 'main', from = 'HEAD') {
       const work = join(dir, 'authors', repo);
       if (!existsAsRepo(work)) {
         mkdirSync(work, { recursive: true });
@@ -64,7 +64,7 @@ export async function startGitHost(dir: string): Promise<GitHost> {
         git(bareOf(repo), 'init', '-q', '--bare', '-b', branch);
         git(bareOf(repo), 'config', 'http.receivepack', 'true');
       }
-      git(work, 'checkout', '-q', '-B', branch);
+      git(work, 'checkout', '-q', '-B', branch, ...(from === 'HEAD' ? [] : [from]));
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(dirname(join(work, path)), { recursive: true });
         writeFileSync(join(work, path), content);

@@ -85,10 +85,22 @@ branch of its own. `push_branch` sends that to the pull request's branch as a fa
 not at all. If a person pushed meanwhile, the push fails and the next look starts from their
 commit. The branch must be one the log says the factory opened a pull request from.
 
+**A conflict** is resolved by merging the base branch in. The worker does that before the tree
+opens, with both sides of each conflict between markers, in a commit called the draft. The
+tree starts there, so its scope, manifest, diff, and gates see only the resolution, never what
+came with the base branch. Scripts and carried criteria are still compared with the pull
+request as it was. The draft is never published: the first push makes a merge commit of the
+finished files, on the pull request's head and the base's, and `push_branch` refuses while a
+marker is left. The merge runs apart from the checkout, so no merge driver the repo names can
+run. There is no draft when a file in conflict is outside the commissioned scope or is not
+text. Such a conflict can only be declined, and the rest of the items go on without it. Where a
+draft is not resolved, nothing else of that revision can be pushed either.
+
 The last child is `update-pr`, a leaf that holds `repo.branch` and `repo.review`. Its
 `answer_review` tool (ADR-025: brokered, credentials engine-side) takes one answer for each
 item: done, answered, declined, or out of scope, with a sentence. It refuses while an item
-has no answer, or says done of a change that is not pushed. A line comment is answered in
+has no answer, or says done of a change that is not pushed. A conflict is done only when the
+pull request has the merge, and answered when there is none any more. A line comment is answered in
 its thread; everything else shares one comment. Each answer is an event, so a job that runs
 again answers only what is left. A revision that changes nothing is still a delivery when
 every item has been answered: a question needs only an answer.
@@ -124,6 +136,8 @@ same things within ten minutes.
   that speaks at the boundary for the model: the timing and content would be nobody's.
 - **React to every comment in the conversation.** Two people talking would cost a run each time.
 - **Rebase onto the base branch.** It needs a force push over commits people have reviewed.
+- **Merge inside the tree, as a step of its own.** Every rule that asks what the tree changed
+  would count the base branch's commits, most of them outside its scope.
 
 ## Consequences
 

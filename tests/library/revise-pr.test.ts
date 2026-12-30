@@ -6,7 +6,7 @@ import type { ReviewItem, RevisePrSpec } from '../../src/contract/pull-request.j
 import type { Artifact } from '../../src/contract/report.js';
 import type { AcceptanceCriterion } from '../../src/library/acceptance-criteria.js';
 import { criteriaHeldTo, overrulesGrounded } from '../../src/library/carried-criteria.js';
-import { describeRevision, isRevisePrSpec, PUSHED_CHECK_ID, revisePrInput } from '../../src/library/revise-pr-spec.js';
+import { askedOf, describeRevision, isRevisePrSpec, PUSHED_CHECK_ID, revisePrInput } from '../../src/library/revise-pr-spec.js';
 import { quoteEvidence } from '../../src/triage/quoted-evidence.js';
 import { makeGoal } from '../engine/stubs.js';
 
@@ -50,6 +50,12 @@ describe('the spec of a revision', () => {
     expect(text).toContain('Limit requests\nas rendered');
     expect(text).toContain('- one: one holds {"file":"src/a.ts","anchor":"one"}');
   });
+});
+
+it('is asked for by what people wrote and what broke, not by what the factory says of the base branch', () => {
+  const conflict: ReviewItem = { id: 'conflict', kind: 'conflict', text: 'The base branch is merged in.' };
+  const goal = makeGoal({ type: 'revise-pr', spec: { ...SPEC, items: [...SPEC.items, conflict] } });
+  expect(askedOf(goal)).toEqual({ title: 'Limit requests', spec: [SPEC.commissioned.spec, SPEC.items] });
 });
 
 const revision = makeGoal({ id: 'again', type: 'revise-pr', spec: SPEC });

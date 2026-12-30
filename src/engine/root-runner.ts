@@ -13,6 +13,7 @@ import {
 } from './assembly.js';
 import { refuseIgnoredScope } from './ignored-scope.js';
 import { endedBeforeTree } from './revision/before-tree.js';
+import { forgetDraft } from './revision/merge-draft.js';
 import { applyRootEmissionGate } from './root-emission-gate.js';
 import { finalizeSandboxedRun } from './sandbox-finalization.js';
 import { treeSandboxFor } from './tree-sandbox.js';
@@ -37,7 +38,8 @@ export async function runRootGoal(params: {
   setActiveAssembly: (assembly: SandboxAssembly | undefined) => void;
   /** See {@link TreeState.stopped}. */
   stopped?: (() => Error | null) | undefined;
-  runTree: (treeState: TreeState) => Promise<Report>;
+  /** `goal` is the root as its worktree is, which can say more than what was commissioned. */
+  runTree: (treeState: TreeState, goal: Goal) => Promise<Report>;
 }): Promise<Report> {
   const startedAt = params.now();
   const treeState = createTreeState(
@@ -60,7 +62,7 @@ export async function runRootGoal(params: {
 
 function runInSandbox(params: Parameters<typeof runRootGoal>[0], treeState: TreeState): Promise<Report> {
   if (params.sandbox === undefined) {
-    return params.runTree(treeState);
+    return params.runTree(treeState, params.goal);
   }
 
   if (isLearnRootWithoutScripts(params.goal, params.registry)) {
@@ -90,7 +92,7 @@ async function runLearnRoot(
   );
   params.setActiveAssembly(assembly);
   try {
-    return await params.runTree(treeState);
+    return await params.runTree(treeState, params.goal);
   } finally {
     params.setActiveAssembly(undefined);
   }
@@ -104,9 +106,12 @@ async function runSandboxedRoot(
   const early = (await endedBeforeTree({ ...params, sandbox })) ?? (await refuseIgnoredScope({ ...params, repoRoot: sandbox.repoRoot }));
   if (early !== null) return early;
 
+  const { revision } = sandbox;
+  // What a revision was given, with what came of merging the base branch.
+  const goal = revision === undefined || params.goal.type !== 'revise-pr' ? params.goal : { ...params.goal, spec: revision.spec };
   const assembly = await openSandboxAssembly(
     sandbox,
-    params.goal.id,
+    goal.id,
     params.registry,
     params.store,
     params.now,
@@ -115,13 +120,11 @@ async function runSandboxedRoot(
   );
   params.setActiveAssembly(assembly);
   treeState.stopped = () => params.stopped?.() ?? assembly.stopped?.() ?? null;
-  // The base branch is not merged into a revision's worktree, so its `conflict` item can
-  // only be declined (`answer_review`). This, before the first round, is where a merge goes.
   let report: Report | undefined;
   try {
-    report = await params.runTree(treeState);
+    report = await params.runTree(treeState, goal);
     report = await applyRootEmissionGate({
-      goal: params.goal,
+      goal,
       report,
       worktree: assembly.worktree,
       registry: params.registry,
@@ -131,13 +134,14 @@ async function runSandboxedRoot(
     return report;
   } finally {
     await finalizeSandboxedRun({
-      goal: params.goal,
+      goal,
       report,
       worktree: assembly.worktree,
       store: params.store,
       now: params.now,
       pushBranch: assembly.pushBranch,
     });
+    if (revision?.merge?.is === 'drafted') forgetDraft(assembly.worktree, revision.merge);
     params.setActiveAssembly(undefined);
   }
 }

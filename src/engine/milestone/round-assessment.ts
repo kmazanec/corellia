@@ -318,10 +318,15 @@ function criteriaSummary(params: {
 
 /** Without this a judge reads a small change as an unfinished feature. */
 function revisionNote(goal: Goal): string {
-  if (revisionOf(goal) === null) return '';
+  const revision = revisionOf(goal);
+  if (revision === null) return '';
+  const merged = revision.items.some(({ kind }) => kind === 'conflict')
+    ? ' If the base branch was merged in, the files that were in conflict must keep what each side meant, and the rest of what came with it is not this work.'
+    : '';
   return (
     '\n\nThis work revises a pull request that is already open. The artifact is only what this revision changed, on top of ' +
     'what the pull request already had. Judge whether it deals with each item, and whether the pull request still does what ' +
-    'it was commissioned to do. An item that asked a question needs an answer and no change. An item may be declined with a good reason.'
+    'it was commissioned to do. An item that asked a question needs an answer and no change. An item may be declined with a good reason.' +
+    merged
   );
 }

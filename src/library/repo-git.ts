@@ -23,11 +23,18 @@ const PASSED_ON = [
   'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'GIT_SSL_CAINFO', 'SSL_CERT_FILE',
 ];
 
+export interface GitOptions {
+  input?: string;
+  indexFile?: string;
+  /** Where objects are found and put, when that is not the repo's own store. */
+  objectDir?: string;
+}
+
 /**
  * Run one git command in `root` and return its stdout. Throws when git fails, so
  * an answer that never came is not taken for an empty one.
  */
-export function runGit(root: string, args: readonly string[], options: { input?: string; indexFile?: string } = {}): string {
+export function runGit(root: string, args: readonly string[], options: GitOptions = {}): string {
   return execFileSync('git', ['-C', root, ...NO_REPO_PROGRAMS, '-c', 'core.quotePath=false', ...args], {
     encoding: 'utf-8',
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -40,6 +47,7 @@ export function runGit(root: string, args: readonly string[], options: { input?:
       GIT_NO_REPLACE_OBJECTS: '1',
       GIT_GRAFT_FILE: '/dev/null/none',
       ...(options.indexFile !== undefined ? { GIT_INDEX_FILE: options.indexFile } : {}),
+      ...(options.objectDir !== undefined ? { GIT_OBJECT_DIRECTORY: options.objectDir } : {}),
     },
   });
 }
@@ -47,4 +55,14 @@ export function runGit(root: string, args: readonly string[], options: { input?:
 /** The paths a git command lists with `-z`: exact names, never quoted and never split. */
 export function gitPaths(root: string, command: string, ...args: string[]): string[] {
   return runGit(root, [command, '-z', ...args]).split('\0').filter(Boolean);
+}
+
+/** Whether `of` has everything `ancestor` has. False too when the repo does not have one of them. */
+export function isAncestor(root: string, ancestor: string, of: string): boolean {
+  try {
+    runGit(root, ['merge-base', '--is-ancestor', ancestor, of]);
+    return true;
+  } catch {
+    return false;
+  }
 }

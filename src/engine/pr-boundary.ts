@@ -48,11 +48,16 @@ function deliveringTools({ config, worktree, store }: BoundTree, boundary: Bound
 
 function revisingTools(tree: BoundTree, boundary: Boundary, revision: NonNullable<SandboxConfig['revision']>): ToolImpl[] {
   const { worktree, store, now, ended } = tree;
-  const { pullRequest } = revision.spec;
+  const { merge, spec: { pullRequest } } = revision;
   const refusal = (): Promise<string | null> =>
     whyNotOurs(pullRequest, { store, repoRoot: worktree.repoRoot, repo: boundary.repoSlug, defaultBranch: boundary.defaultBranch });
   return [
-    pushBranchTool({ ...boundary, ...pushedFrom(worktree), store, revises: { name: pullRequest.branch, refusal, ended } }),
+    pushBranchTool({
+      ...boundary,
+      ...pushedFrom(worktree),
+      store,
+      revises: { name: pullRequest.branch, refusal, ended, ...(merge?.is === 'drafted' ? { draft: merge } : {}) },
+    }),
     answerReviewTool({
       revision,
       refusal,

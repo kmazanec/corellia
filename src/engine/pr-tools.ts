@@ -24,7 +24,8 @@
  *   reaches the remote.
  *
  * A tree that revises an open pull request (ADR-066) pushes to that pull request's
- * branch instead of its own, on top of what is there and never over it.
+ * branch instead of its own, on top of what is there and never over it. When the base
+ * branch was merged into the tree, the first push publishes that merge, finished.
  *
  * Idempotence:
  *   - `push_branch`: a fast-forward repeat is allowed; git itself is
@@ -44,6 +45,7 @@ import { PLAIN_DIFF } from '../library/git-snapshot.js';
 import { runGit } from '../library/repo-git.js';
 import { Overtaken } from '../pull-requests/overtaken.js';
 import { processPatternsFor, scanDiffForProcessLanguage } from './process-clean.js';
+import { moveOnto, publishable, type Publishable } from './revision/merge-draft.js';
 import { changedFiles, whyNotOnTop, type RevisedBranch } from './revision/revised-branch.js';
 import { committedSecretRefusal, uncommittedSecretRefusal } from './secret-gate.js';
 import { offOwnBranch } from './worktree.js';
@@ -92,9 +94,9 @@ function commitWorktreeWork(repoRoot: string, message: string): number {
 }
 
 /**
- * What pushing `sha` would add: the diff against the remote branch, or, before that
- * branch exists, against the newest commit the remote already has. Used by the
- * process-clean gate before pushing. Unmodified downloads are left out — their
+ * What pushing `sha` would add: the diff against `since`, or against the remote branch,
+ * or, before that branch exists, against the newest commit the remote already has. Used
+ * by the process-clean gate before pushing. Unmodified downloads are left out — their
  * text was written outside, so the factory's own vocabulary rules do not apply.
  *
  * Throws when the diff cannot be read, so an unreadable diff is never a clean one.
@@ -105,8 +107,9 @@ async function getDiffForCleanCheck(
   branch: string,
   remote: string,
   store: EventStore,
+  since: string | undefined,
 ): Promise<string> {
-  const range = pushRange(repoRoot, sha, branch, remote);
+  const range = since === undefined ? pushRange(repoRoot, sha, branch, remote) : `${since}..${sha}`;
   const downloads = await unmodifiedDownloads(repoRoot, store);
   const exclusions = downloads.map((path) => `:(exclude,literal)${path}`);
   return runGit(repoRoot, ['diff', '--unified=0', ...PLAIN_DIFF, range, '--', '.', ...exclusions]);
@@ -217,6 +220,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         (revises === undefined
           ? 'Push the tree\'s branch to the bound repo\'s origin.'
           : 'Commit the work and push it to the branch of the pull request this work revises.') +
+        (revises?.draft === undefined ? '' : ' The merge of the base branch goes with it: refused while a conflict marker is left, with its file and line.') +
         ' Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed. A diff or a commit message that adds a secret value is refused with its file, line, and kind.',
       parameters: {
         type: 'object',
@@ -259,16 +263,22 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       //     did not commit (collectTree runs only after the whole tree, i.e. after
       //     this open-pr leaf). Without this the branch HEAD has no feature commit
       //     and the PR carries nothing (AC-4 cats run #4).
-      let sha: string;
+      let tip: string;
+      let work: Publishable;
       try {
         commitWorktreeWork(worktreeRoot, revises === undefined ? 'feat: deliver tree work' : 'fix: revise after review');
-        sha = runGit(worktreeRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]).trim();
+        tip = runGit(worktreeRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]).trim();
+        const to = { branch: remoteBranch, head: knownRemoteHead(worktreeRoot, remoteBranch, remote) };
+        work = revises?.draft === undefined ? { sha: tip } : publishable(worktreeRoot, tip, revises.draft, to);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: failed to commit worktree work: ${msg}` };
       }
 
+      if ('refusal' in work) return { ok: false, output: `push_branch: ${work.refusal}` };
+
       // From here on the commit is what counts, whatever the branch does next.
+      const { sha, since } = work;
       const committed = committedSecretRefusal(worktreeRoot, baseSha, sha);
       if (committed !== null) return { ok: false, output: `push_branch: ${committed}` };
 
@@ -278,7 +288,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
       const patterns = processPatternsFor(repoSlug, factoryRepoSlug);
       let diff: string;
       try {
-        diff = await getDiffForCleanCheck(worktreeRoot, sha, remoteBranch, remote, store);
+        diff = await getDiffForCleanCheck(worktreeRoot, sha, remoteBranch, remote, store, since);
       } catch (e) {
         const msg = e instanceof Error ? e.message.split('\n')[0] : String(e);
         return { ok: false, output: `push_branch: could not read the diff for the process-clean gate (${msg})` };
@@ -312,6 +322,7 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         const blocked =
           revises === undefined ? null : await whyNotOnTop({ worktreeRoot, sha, branch: remoteBranch, remote, target, token: latest.token });
         if (blocked !== null) return end(blocked);
+        moveOnto(worktreeRoot, branch, { sha, tip });
         await pushWithToken(worktreeRoot, sha, remoteBranch, target, latest.token);
       } catch (e) {
         if (revises !== undefined && isBehindRemote(e)) return end(new Overtaken(remoteBranch));

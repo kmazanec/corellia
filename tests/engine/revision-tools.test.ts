@@ -14,6 +14,7 @@ import type { FactoryEvent } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
 import type { ReviewItem, RevisePrSpec } from '../../src/contract/pull-request.js';
 import type { GitTokenResult } from '../../src/engine/git-token.js';
+import type { BaseMerge } from '../../src/engine/revision/base-merge.js';
 import { prBoundaryTools } from '../../src/engine/pr-boundary.js';
 import type { FetchTransport } from '../../src/engine/pr-tools.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
@@ -77,7 +78,7 @@ interface Post {
 }
 
 /** The tools of a revision's tree, bound to the repos above. */
-async function revising(options: { items?: ReviewItem[]; branch?: string; opened?: boolean; tokens?: GitTokenResult[]; github?: (post: Post) => number } = {}) {
+async function revising(options: { items?: ReviewItem[]; merge?: BaseMerge; branch?: string; opened?: boolean; tokens?: GitTokenResult[]; github?: (post: Post) => number } = {}) {
   const { items = ITEMS, branch = BRANCH, tokens = [], github = () => 201 } = options;
   if (options.opened !== false) await store.append(opened);
   const posts: Post[] = [];
@@ -103,7 +104,7 @@ async function revising(options: { items?: ReviewItem[]; branch?: string; opened
         fetchTransport,
         gitToken: { repo: REPO, token: async () => tokens.shift() ?? { ok: true, token: TOKEN } },
       },
-      revision: { spec, startSha: start, beforeSha: start },
+      revision: { spec, startSha: start, beforeSha: start, ...(options.merge === undefined ? {} : { merge: options.merge }) },
     },
     worktree: { treeId: 'again', branch: 'tree/again', root: work, repoRoot: work, goalId: 'again', baseSha: start },
     store,
@@ -247,6 +248,28 @@ describe('answer_review', () => {
     expect(output).not.toContain(SECRET);
     expect(posts).toEqual([]);
     expect(await recorded()).toEqual([]);
+  });
+
+  // What the base branch had when it was merged: on the pull request from the start, or a commit it never got.
+  const [THERE, NOT_THERE] = [(): string => git(work, 'rev-parse', 'main'), (): string => git(work, 'commit-tree', 'main^{tree}', '-m', 'theirs')];
+  const merges: [string, () => BaseMerge | undefined, string, RegExp | null][] = [
+    ['done, once the merge is on the pull request', () => ({ is: 'pushed', baseSha: THERE() }), 'done', null],
+    ['nothing else then', () => ({ is: 'pushed', baseSha: THERE() }), 'declined', /the outcome for conflict is "done"/],
+    ['not done before', () => ({ is: 'pushed', baseSha: NOT_THERE() }), 'done', /not on the pull request\. Call push_branch first/],
+    ['answered, when there is none any more', () => ({ is: 'not-needed', why: 'it merges cleanly' }), 'answered', null],
+    ['not done then', () => ({ is: 'not-needed', why: 'it merges cleanly' }), 'done', /"answered": it merges cleanly, and nothing was merged/],
+    ['declined, when it could not be merged', () => ({ is: 'not-possible', why: 'it is not text' }), 'declined', null],
+    ['nothing else then', () => ({ is: 'not-possible', why: 'it is not text' }), 'answered', /can only be declined[^]*because it is not text/],
+    ['declined, when nobody tried', () => undefined, 'done', /can only be declined/],
+  ];
+  it.each(merges)('says of a conflict: %s', async (_what, merge, outcome, reason) => {
+    const made = merge();
+    const { push, answer, posts } = await revising({ items: [conflict], ...(made === undefined ? {} : { merge: made }) });
+    write('b.ts', 'export const b = 2;\n');
+    await push();
+    const { ok, output } = await answer(saying('conflict', outcome));
+    expect({ ok, output }).toMatchObject({ ok: reason === null, output: expect.stringMatching(reason ?? /answered conflict/) as string });
+    expect(posts).toHaveLength(reason === null ? 1 : 0);
   });
 
   it('is not done while the work is only here', async () => {
