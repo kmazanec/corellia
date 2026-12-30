@@ -63,6 +63,27 @@ export function credentialSpans(content: string, options: SecretScanOptions = {}
   return [...byShape, ...scanned].map(({ start, end }) => ({ startLine: lineAt(start), endLine: lineAt(end) }));
 }
 
+/** What stands in the place of a line that is not shown. */
+export const WITHHELD_LINE = '[withheld: this line may hold a credential]';
+
+/** The 1-based numbers of the lines that hold any part of something shaped like a credential. */
+export function credentialLines(content: string, options: SecretScanOptions = {}): Set<number> {
+  const lines = new Set<number>();
+  for (const { startLine, endLine } of credentialSpans(content, options)) {
+    for (let line = startLine; line <= endLine; line++) lines.add(line);
+  }
+  return lines;
+}
+
+/** `text` with {@link WITHHELD_LINE} in the place of every run of lines that may hold a credential. */
+export function withoutCredentialLines(text: string, options: SecretScanOptions = {}): string {
+  const withheld = credentialLines(text, options);
+  return text
+    .split('\n')
+    .flatMap((line, i) => (!withheld.has(i + 1) ? [line] : withheld.has(i) ? [] : [WITHHELD_LINE]))
+    .join('\n');
+}
+
 /** Gives the 1-based line of a character. The line breaks are found once, however many characters are asked about. */
 function lineFinder(content: string): (at: number) => number {
   const breaks: number[] = [];

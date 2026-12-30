@@ -71,6 +71,13 @@ export function parseAcceptanceCriteria(
   return { ok: true, criteria: criteria as AcceptanceCriterion[] };
 }
 
+/** Whether a parsed value is an {@link AcceptanceCriterion}: an id, a claim, and a check that can be run. */
+export function isWellFormedCriterion(value: unknown): value is AcceptanceCriterion {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, claim, check } = value as Record<string, unknown>;
+  return typeof id === 'string' && id.trim() !== '' && typeof claim === 'string' && isRunnableCheck(check);
+}
+
 /** Whether a parsed value is a well-formed runnable {@link AcceptanceCheck}. */
 function isRunnableCheck(check: unknown): check is AcceptanceCheck {
   if (typeof check !== 'object' || check === null) return false;

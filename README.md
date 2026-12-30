@@ -52,6 +52,7 @@ summary.
 | `src/workspace/` | The clones a worker keeps of the repos it serves: fetch, install, evict, and delete once the repo is removed (ADR-064). |
 | `src/credentials/` | Each job's GitHub token and model key, sealed at rest (ADR-053). |
 | `src/triage/` | Findings, merges, failing CI, and issues turned into proposals a person decides on (ADR-055). |
+| `src/pull-requests/` | Where each pull request the factory opened stands, when it is revised, and how it ended (ADR-066). |
 | `src/replay/` | `corellia replay`: runs a recorded log through today's engine and reports where it differs. |
 | `console/server/` | The control plane (ADR-050/051): a read-model over the event log served as a typed REST + SSE API. Its own npm workspace; the factory never imports it. |
 | `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, goal-type stats, the work the factory proposes, and the settings of orgs, repos, and the factory. |
