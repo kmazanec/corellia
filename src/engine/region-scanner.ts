@@ -11,6 +11,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { exportedSymbols } from '../library/symbol-scan.js';
 import type { RegionFileEntry, RegionScanner } from './structural-floor.js';
 
 /** Skip these directory names outright — never part of a region's source map. */
@@ -88,7 +89,7 @@ function tryFile(full: string, repoRoot: string, out: RegionFileEntry[]): void {
     path: toRepoRelative(full, repoRoot),
     lines,
     bytes,
-    symbols: text.length > 0 ? exportedSymbols(text) : [],
+    symbols: text.length > 0 ? exportedSymbols(text, MAX_SYMBOLS_PER_FILE) : [],
   });
 }
 
@@ -104,38 +105,4 @@ function countLines(text: string): number {
 function toRepoRelative(full: string, repoRoot: string): string {
   const rel = relative(repoRoot, full);
   return rel.split(sep).join('/');
-}
-
-/**
- * Regex-grade scan for exported top-level symbol names across common languages
- * (TS/JS `export`, Python `def`/`class`, Go/Rust `func`/`pub fn`). This is a
- * name index, not a parse: it accepts false positives cheaply and never throws.
- */
-const EXPORT_PATTERNS: readonly RegExp[] = [
-  /^export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm,
-  /^export\s+\{([^}]*)\}/gm,
-  /^(?:async\s+)?def\s+([A-Za-z_][\w]*)/gm,
-  /^class\s+([A-Za-z_][\w]*)/gm,
-  /^(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_][\w]*)/gm,
-  /^func\s+(?:\([^)]*\)\s*)?([A-Za-z_][\w]*)/gm,
-];
-
-function exportedSymbols(text: string): string[] {
-  const names = new Set<string>();
-  for (const pattern of EXPORT_PATTERNS) {
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(text)) !== null) {
-      const captured = match[1];
-      if (captured === undefined) continue;
-      for (const raw of captured.split(',')) {
-        const name = raw.trim().split(/\s+as\s+/)[0]?.trim();
-        if (name && /^[A-Za-z_$][\w$]*$/.test(name)) {
-          names.add(name);
-          if (names.size >= MAX_SYMBOLS_PER_FILE) return [...names];
-        }
-      }
-    }
-  }
-  return [...names];
 }

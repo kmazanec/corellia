@@ -100,7 +100,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [repair-integration-rung](repair-integration-rung.md) | idea | fixed-pending-live-proof | in-run-stall, engine, integration |
 | [resume-interrupted-jobs](resume-interrupted-jobs.md) | future-work | open | worker, jobs, worktree, salvage, deploy |
 | [secret-value-diff-gate](secret-value-diff-gate.md) | bug | fixed-pending-live-proof | engine, deterministic-gate, secrets, security |
-| [semantic-retrieval-vector-store](semantic-retrieval-vector-store.md) | future-work | open | library, engine, retrieval, knowledge, embeddings, comprehend |
+| [semantic-retrieval-vector-store](semantic-retrieval-vector-store.md) | future-work | fixed-pending-live-proof | library, engine, retrieval, knowledge, embeddings, comprehend |
 | [structure-flywheel-barely-turns](structure-flywheel-barely-turns.md) | bug | open | engine, flywheel, split-memo, terraced-scan, brain |
 | [tune-policy-from-traces](tune-policy-from-traces.md) | idea | open | engine, tiers, model-catalog, terraced-scan, calibration, improvement-loop |
 | [type-global-memory-layers](type-global-memory-layers.md) | future-work | fixed-pending-live-proof | engine, memory, layers, promote-memory |

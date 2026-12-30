@@ -17,6 +17,18 @@ export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   'impact',
 ]);
 
+/**
+ * Read tools whose answer follows the worktree as it changes. A repeated call is
+ * a new question, not a duplicate: any edit, by this leaf or a sibling, can move
+ * what it finds. Such a call still counts as reading.
+ */
+const LIVE_READ_TOOL_NAMES: ReadonlySet<string> = new Set(['semantic_search']);
+
+/** Whether a call gathers context rather than producing anything. */
+export function isReadCall(toolName: string): boolean {
+  return READ_ONLY_TOOL_NAMES.has(toolName) || LIVE_READ_TOOL_NAMES.has(toolName);
+}
+
 /** Grants that let a leaf mutate the product/repo. */
 const PRODUCT_WRITE_GRANTS: ReadonlySet<string> = new Set(['fs.write', 'docs.issues.write']);
 

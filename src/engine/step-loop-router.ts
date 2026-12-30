@@ -1,6 +1,6 @@
 import type { StepTranscript } from '../contract/brain.js';
 import type { EventStore } from '../contract/events.js';
-import type { Budget, Goal } from '../contract/goal.js';
+import type { Budget, Goal, Usage } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
 import type { ToolBroker, ToolCall } from '../contract/tool.js';
 import {
@@ -14,6 +14,7 @@ import {
   READ_ONLY_TOOL_NAMES,
   dupKey,
   invalidateReadGuardForPath,
+  isReadCall,
   type ReadOutputCache,
 } from './step-loop-guards.js';
 import { summarizeToolArgs } from './tool-call-summary.js';
@@ -54,6 +55,8 @@ export interface StepToolRoutingParams {
   seenCalls: Set<string>;
   callKeyByCallId: Map<string, string>;
   readOutputCache: ReadOutputCache;
+  /** Charges the tree for a tool that paid a provider; the ceiling is checked after the next step. */
+  debitUsage: (usage: Usage) => void;
   state: StepToolRoutingState;
 }
 
@@ -86,12 +89,13 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
     // The broker is the single logger for dispatched calls (it appends the
     // tool-call event with the true outcome). The router does not re-log here.
     const result = await params.broker.execute(params.goal, call);
+    if (result.usage !== undefined) params.debitUsage(result.usage);
     state.remainingToolCalls--;
     state.toolCallsMade++;
-    if (READ_ONLY_TOOL_NAMES.has(call.name)) {
+    if (isReadCall(call.name)) {
       state.readCalls++;
       if (params.isExploreThenEmit) state.exploreReadCalls++;
-      if (result.ok) {
+      if (result.ok && READ_ONLY_TOOL_NAMES.has(call.name)) {
         params.readOutputCache.set(params.callKeyByCallId.get(call.id) ?? dupKey(call.name, call.args), result.output);
       }
     }

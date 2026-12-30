@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Semantic retrieval** landed (ADR-057, live proof pending). Leaves can search the
+  target repo by meaning and get ranked pointers. Off until an embedding model is
+  configured, because it sends repo text to a provider.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/08-semantic-retrieval.md).
 - **Greenfield and the deploy kit** landed (ADR-059). `greenfield: true` takes an
   empty directory to a scaffolded, test-green branch; `prepare-deploy` writes a
   config, a script, and a checklist that a human runs. `greenfield-bootstrap` →

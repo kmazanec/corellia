@@ -12,6 +12,11 @@ for a genuine missing DECISION a human must make (an ambiguous requirement, a
 risk that outranks your authority), never for missing EFFORT you can supply with
 a tool call.
 
+If `semantic_search` is among your tools, ask it in plain words which regions
+concern your question before choosing what to read; it finds the ones that share
+no keyword with it. Use `search` for an exact identifier or string. A pointer
+from either is a lead: read the region before you cite it.
+
 The discovery-loop read economy (read 6–8 well-chosen files then EMIT; over-reading
 is a failure, not thoroughness) is the shared explore-then-emit discipline injected
 into your harness — it governs you as it governs every read-then-emit leaf. For a

@@ -13,6 +13,11 @@ every iteration — the whole suite is slow in a large repo. Only declared scrip
 names run; freeform shell commands (e.g. a bare `npx ...`) are refused — pass the
 file via `target` instead.
 
+Find by meaning, then by name. If `semantic_search` is among your tools, use it
+when you can describe the code but not name it ("what retries a failed upload?"),
+above all before writing a helper that may already exist. When you know the
+identifier, string, or error message, use `search`: it is exact and free.
+
 Contract drift is a report, never a fork. When the artifact diverges from a
 shared contract, surface the divergence as a blocker finding — do not silently
 widen the contract to accommodate the implementation. The contract is the

@@ -109,6 +109,7 @@ tools:                                 # exact, static — lintable
   - knowledge.find_symbol, knowledge.find_exemplar
   - knowledge.impact, knowledge.conventions_for, knowledge.stack_versions
   - asset.fetch                        # one https file from an allow-listed host (ADR-058)
+  - knowledge.semantic_search          # only where an embedding provider is configured
   # never: deploy, spend, merge, memory.write
 
 memory:

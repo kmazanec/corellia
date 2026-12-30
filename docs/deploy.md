@@ -126,6 +126,9 @@ Required for a real remote run (see `.env.example` for the full annotated set):
 - `POSTGRES_USER` / `POSTGRES_PASSWORD` — the password **must** match `DATABASE_URL`.
 - `GITHUB_TOKEN` — git auth for the target repo (clone/push/PR).
 - `TARGET_REPO_PATH` — host path to the mounted target repo (§6).
+- `CORELLIA_EMBEDDINGS_MODEL` (optional) — lets leaves search the target repo by
+  meaning. Text from the repo is then sent to the embedding endpoint (OpenRouter
+  unless `CORELLIA_EMBEDDINGS_BASE_URL` says otherwise); see ADR-057 first.
 - `HOST_PORT` (optional; published on loopback only, see §10); `FACTORY_REPO_SLUG` +
   `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` (optional: the improvement
   loop, ADR-027; for the fleet see §9).
@@ -153,6 +156,10 @@ Two substrates, selected by `buildStore()` (`src/daemon/config.ts`):
   volume story is cleaner and the store is concurrency-safe.
 
 Losing this is data loss — it is the factory's memory.
+
+The embedding cache is not: `corellia_region_vectors` in Postgres, or
+`.corellia/semantic-index/` in the target repo without it. Either can be dropped
+at any time and is rebuilt, at the provider's price, by the searches that need it.
 
 **Backup (Postgres volume):**
 

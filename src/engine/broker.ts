@@ -133,8 +133,14 @@ export class Broker {
       outcome: outcome.ok ? 'ran' : 'refused',
       ...(outcome.ok ? {} : { reason: outcome.output }),
       ...(summary !== undefined ? { args: summary } : {}),
+      ...(outcome.usage !== undefined ? { usage: outcome.usage } : {}),
     });
-    return { callId: call.id, ok: outcome.ok, output: outcome.output };
+    return {
+      callId: call.id,
+      ok: outcome.ok,
+      output: outcome.output,
+      ...(outcome.usage !== undefined ? { usage: outcome.usage } : {}),
+    };
   }
 
   /**

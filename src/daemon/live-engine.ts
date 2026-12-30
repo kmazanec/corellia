@@ -20,6 +20,7 @@
  *   - SandboxConfig.prBoundary: supply repoSlug when open_pr tools are needed
  *     (the open-pr goal type); omit for runs that never open a PR.
  *   - Knowledge wiring: optional; enable for eyes/comprehension runs.
+ *   - semantic_search: only when CORELLIA_EMBEDDINGS_MODEL is set (ADR-057).
  *
  * @module daemon/live-engine
  */
@@ -37,6 +38,7 @@ import {
 } from '../engine/assembly.js';
 import { projectMemory, unionMemoryViews } from '../eventlog/projections.js';
 import { buildExternalAccess, buildSharedStore } from './config.js';
+import { semanticSearchFromEnv } from './semantic-search.js';
 import type { EventStore } from '../contract/events.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
@@ -172,7 +174,9 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
     // per-leaf capability (grant-checked per call), not a run-mode choice, so a
     // leaf granted retrieval.api can always use them. The coverage GATE below is
     // the run-mode choice, kept separate behind opts.knowledge.
+    // semantic_search joins them only when an embedding provider is configured.
     sandbox: {
+      ...semanticSearchFromEnv(opts.sandbox.repoRoot, deriveRepoSlug(opts.sandbox.repoRoot)),
       ...opts.sandbox,
       knowledge: true,
       external: { ...buildExternalAccess(), ...opts.sandbox.external },

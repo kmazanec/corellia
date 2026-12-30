@@ -69,24 +69,8 @@ function hasSegments(path: string, pattern: string): boolean {
   );
 }
 
-/**
- * Sensible project-agnostic defaults covering the surfaces most likely to carry
- * authority-gap risk. Projects supply their own facts on top of these; these
- * cover the common cases that every project inherits unless overridden.
- */
-export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
-  {
-    pattern: 'auth',
-    reason: 'Authentication paths carry identity and session risk.',
-    risk: 'high',
-  },
-  ...['oauth', 'authn', 'authz', 'authority', 'authenticat*', 'authoriz*', 'authoris*'].map(
-    (pattern): SensitivityFact => ({
-      pattern,
-      reason: 'Authentication and authorization paths carry identity and access risk.',
-      risk: 'high',
-    }),
-  ),
+/** Paths presumed to hold live credentials, whatever else they hold. */
+const CREDENTIAL_PATHS: SensitivityFact[] = [
   {
     pattern: '.env',
     reason: 'Environment files routinely contain live secrets.',
@@ -114,6 +98,38 @@ export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
       risk: 'high',
     }),
   ),
+];
+
+/**
+ * Whether a path is presumed to hold credentials, wherever a credential word
+ * appears in it. For callers that would send file content somewhere, so it errs
+ * toward yes: `monkey.ts` is flagged, and that costs less than missing
+ * `prodkeys.json`.
+ */
+export function isCredentialPath(path: string): boolean {
+  const lowered = path.toLowerCase();
+  return CREDENTIAL_PATHS.some((fact) => lowered.includes(fact.pattern));
+}
+
+/**
+ * Sensible project-agnostic defaults covering the surfaces most likely to carry
+ * authority-gap risk. Projects supply their own facts on top of these; these
+ * cover the common cases that every project inherits unless overridden.
+ */
+export const DEFAULT_SENSITIVITY: SensitivityFact[] = [
+  {
+    pattern: 'auth',
+    reason: 'Authentication paths carry identity and session risk.',
+    risk: 'high',
+  },
+  ...['oauth', 'authn', 'authz', 'authority', 'authenticat*', 'authoriz*', 'authoris*'].map(
+    (pattern): SensitivityFact => ({
+      pattern,
+      reason: 'Authentication and authorization paths carry identity and access risk.',
+      risk: 'high',
+    }),
+  ),
+  ...CREDENTIAL_PATHS,
   {
     pattern: 'migration',
     reason: 'Database migrations are irreversible and affect shared data.',
