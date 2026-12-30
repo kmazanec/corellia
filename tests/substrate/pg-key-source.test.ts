@@ -29,17 +29,17 @@ describe.skipIf(!DB_URL)('PgWorkerLink.recordKeySource', () => {
          VALUES ($1, 'acme/widgets', 'Job', '{}', 'running', 0, 0, $2)`,
         [id, worker],
       );
-      await link.recordKeySource(id!, 'w1', 'org');
+      await link.recordKeySource(id!, 'w1', 'org', 'k1');
     }
-    const { rows } = await pool.query('SELECT id, key_source FROM corellia_jobs ORDER BY id');
+    const { rows } = await pool.query('SELECT id, key_source, key_id FROM corellia_jobs ORDER BY id');
     expect(rows).toEqual([
-      { id: 'mine', key_source: 'org' },
-      { id: 'theirs', key_source: null },
+      { id: 'mine', key_source: 'org', key_id: 'k1' },
+      { id: 'theirs', key_source: null, key_id: null },
     ]);
 
     await link.finish('mine', 'w1', 'blocked', 'the key was refused\0');
-    expect((await pool.query(`SELECT state, detail, key_source FROM corellia_jobs WHERE id = 'mine'`)).rows).toEqual([
-      { state: 'blocked', detail: 'the key was refused\ufffd', key_source: 'org' },
+    expect((await pool.query(`SELECT state, detail, key_source, key_id FROM corellia_jobs WHERE id = 'mine'`)).rows).toEqual([
+      { state: 'blocked', detail: 'the key was refused\ufffd', key_source: 'org', key_id: 'k1' },
     ]);
   });
 });

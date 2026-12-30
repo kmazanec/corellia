@@ -13,11 +13,19 @@ import type { ClaimedJob, JobBrief, JobOutcome, JobRecord, WorkerLink } from '..
 import { isOutage } from './outage.js';
 import { credentialFailureReason, credentialFault } from './refusal.js';
 
+/** Writes on a held job whose model key it runs on, the id of the org's, and, when the org is billed for it, the terms. */
+export type RecordKeySource = (
+  jobId: string,
+  workerId: string,
+  source: ModelKeySource,
+  keyId: string | null,
+  billed?: BilledTerms,
+) => Promise<void>;
+
 export interface CredentialedLinkOptions {
   link: WorkerLink;
   provider: CredentialProvider;
-  /** Write on the held job whose model key it runs on and, when its org is billed for that, the terms. */
-  recordKeySource: (jobId: string, workerId: string, source: ModelKeySource, billed?: BilledTerms) => Promise<void>;
+  recordKeySource: RecordKeySource;
   log?: (line: string) => void;
 }
 
@@ -51,9 +59,9 @@ export class CredentialedLink implements WorkerLink {
   async #withCredentials(claimed: ClaimedJob, workerId: string): Promise<ClaimedJob> {
     const credentials = await this.#o.provider.forJob(claimed.job);
     if (credentials.model === null) return { ...claimed, credentials };
-    const { source, billed } = credentials.model;
-    await this.#o.recordKeySource(claimed.job.id, workerId, source, ...(billed ? [billed] : []));
-    return { ...claimed, job: { ...claimed.job, keySource: source }, credentials };
+    const { source, keyId, billed } = credentials.model;
+    await this.#o.recordKeySource(claimed.job.id, workerId, source, keyId, ...(billed ? [billed] : []));
+    return { ...claimed, job: { ...claimed.job, keySource: source, keyId }, credentials };
   }
 
   async #recordTurnedDown(workerId: string): Promise<void> {

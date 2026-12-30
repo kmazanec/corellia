@@ -14,8 +14,17 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
-import { corelliaOrgKeys, corelliaOrgs, type KeyStatus, type ModelProvider } from '../db/schema.js';
-import { MODEL_PROVIDERS, modelKeyChoice, modelKeyProblem, orgKeyContext, readBillingStandings, type BillingStanding, type SecretBox } from '../factory.js';
+import { corelliaJobs, corelliaOrgKeys, corelliaOrgs, type KeyStatus, type ModelProvider } from '../db/schema.js';
+import {
+  MODEL_PROVIDERS,
+  modelKeyChoice,
+  modelKeyProblem,
+  orgKeyContext,
+  readBillingStandings,
+  type BillingStanding,
+  type ModelKeySource,
+  type SecretBox,
+} from '../factory.js';
 import { checkKey } from './key-check.js';
 
 /** A key its provider accepted this recently is believed without asking again. */
@@ -25,6 +34,16 @@ type KeyRow = typeof corelliaOrgKeys.$inferSelect;
 
 /** A stored key, without the key. */
 export type StoredKey = Omit<KeyRow, 'keySealed'>;
+
+/** Which model key a job last ran on, as far as it can be named. */
+export interface KeyOfJob {
+  /** Null until a worker has given the job a key. */
+  source: ModelKeySource | null;
+  /** The org's key, while the org still has it. */
+  key: Pick<StoredKey, 'provider' | 'label' | 'last4'> | null;
+  /** Whether the org has replaced or removed that key since. */
+  gone: boolean;
+}
 
 export type SetKeyResult = { saved: StoredKey } | { problem: 'no-org' | 'unconfirmed' } | { problem: 'refused'; reason: string };
 
@@ -45,6 +64,19 @@ export class ModelKeys {
 
   async list(orgId: string): Promise<StoredKey[]> {
     return (await this.#rows(orgId)).map(withoutKey);
+  }
+
+  /** The key a job's last claim ran on. A key is looked up only among those of the job's own org. */
+  async ofJob(jobId: string): Promise<KeyOfJob> {
+    const [job] = await this.#db
+      .select({ source: corelliaJobs.keySource, keyId: corelliaJobs.keyId, provider: corelliaOrgKeys.provider, label: corelliaOrgKeys.label, last4: corelliaOrgKeys.last4 })
+      .from(corelliaJobs)
+      .leftJoin(corelliaOrgKeys, and(eq(corelliaOrgKeys.keyId, corelliaJobs.keyId), eq(corelliaOrgKeys.orgId, corelliaJobs.orgId)))
+      .where(eq(corelliaJobs.id, jobId));
+    if (job === undefined) return { source: null, key: null, gone: false };
+    const { source, keyId, provider, label, last4 } = job;
+    const key = provider === null || last4 === null ? null : { provider, label, last4 };
+    return { source, key, gone: keyId !== null && key === null };
   }
 
   /** Store `key`, replacing any the org has for `provider`, once the provider has accepted it. */

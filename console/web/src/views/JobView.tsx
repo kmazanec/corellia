@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { ToggleButton } from 'react-aria-components';
 
 import { useJobEvents } from '../api/live';
+import { useViewer } from '../api/me';
 import { Crumbs } from '../components/Crumbs';
 import { Figures, Panel, Plate } from '../components/Frame';
 import { GoalTree } from '../components/GoalTree';
@@ -17,12 +18,15 @@ import { StateMark } from '../components/StateMark';
 import { Trace } from '../components/Trace';
 import { costSummary, type GoalTreeNode } from '../factory';
 import { count, duration, usd } from '../lib/format';
+import { orgStanding } from '../lib/standing';
 import { useNow } from '../lib/use-now';
 import { Inspector } from './Inspector';
+import { JobKey } from './JobKey';
 import { latestBrief, QueueNotice } from './QueueNotice';
 
 export function JobView({ jobId, goal }: { jobId: string; goal: string | undefined }) {
   const live = useJobEvents(jobId);
+  const viewer = useViewer();
   const navigate = useNavigate();
   const now = useNow(1_000);
   const [onlySelected, setOnlySelected] = useState(false);
@@ -52,6 +56,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
   const endedAt = tree?.endedAt ?? job?.endedAt ?? null;
   const elapsed = (endedAt ?? now) - startedAt;
   const brief = job?.queue?.brief ?? eventBrief;
+  const orgId = job?.queue?.orgId;
 
   const trace = onlySelected && goal ? live.events.filter((s) => s.event.goalId === goal) : live.events;
   return (
@@ -73,6 +78,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
         items={[
           { label: 'State', value: <StateMark state={status} /> },
           { label: 'Worker', value: <span className="text-[12.5px]">{job?.queue ? (job.queue.workerId ?? job.queue.affinityWorkerId ?? '—') : 'local run'}</span> },
+          ...(job && orgId && orgStanding(viewer, orgId).runsOrg ? [{ label: 'Model key', value: <JobKey job={job} /> }] : []),
           { label: 'Goals', value: tree ? count(countGoals(tree)) : '—' },
           { label: 'Events', value: count(live.events.length) },
           { label: 'Spend', value: usd(live.costUsd) },

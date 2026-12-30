@@ -26,6 +26,7 @@ export interface JobRow {
   commissioned_by: string | null;
   commissioned_by_id: string | null;
   key_source: JobRecord['keySource'];
+  key_id: string | null;
   /** What this job has been charged to its repo's standing envelope so far. Bookkeeping, not part of the contract. */
   envelope_usd: number;
   /** What its runs have spent so far, as its ceiling counts it, up to the last time it stopped. Bookkeeping. */
@@ -65,6 +66,7 @@ export function jobFromRow(r: JobRow): JobRecord {
     commissionedBy: r.commissioned_by,
     commissionedById: r.commissioned_by_id,
     keySource: r.key_source,
+    keyId: r.key_id,
   };
 }
 

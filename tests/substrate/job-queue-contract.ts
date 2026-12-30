@@ -20,6 +20,7 @@ import {
   type JobQueue,
   type WorkerLink,
 } from '../../src/contract/jobs.js';
+import type { RecordKeySource } from '../../src/credentials/credentialed-link.js';
 import type { RepoRegistration } from '../../src/substrate/claim-rules.js';
 import { DEFERRAL_DELAYS_MS } from '../../src/substrate/deferral.js';
 import { DEFAULT_SPEND_CEILING_USD } from '../../src/engine/tree-spend.js';
@@ -28,7 +29,7 @@ import type { Envelope } from '../../src/substrate/standing-envelope.js';
 
 export interface QueueHarness {
   queue: JobQueue;
-  link: WorkerLink & ImprovementQueue & HoldReporter;
+  link: WorkerLink & ImprovementQueue & HoldReporter & { recordKeySource: RecordKeySource };
   /** Set the wall clock both sides read. */
   setNow(ms: number): void;
   /** Put a repo in the registry, or change its entry. */
@@ -98,6 +99,7 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
         commissionedById: null,
         repoId: null,
         keySource: null,
+        keyId: null,
       });
       expect(await h.queue.get(owned.id)).toMatchObject({
         kind: 'improvement',
@@ -106,6 +108,23 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
         commissionedById: '7',
         repoId: '42',
       });
+    });
+
+    it('says which model key a job ran on, until another claim runs it on another', async () => {
+      const c = commission(['src/a']);
+      await h.queue.enqueue(c, R);
+      await h.link.claim(w1(), [R]);
+      await h.link.recordKeySource(c.id, w2(), 'org', 'not-its-worker');
+      expect(await h.queue.get(c.id)).toMatchObject({ keySource: null, keyId: null });
+      await h.link.recordKeySource(c.id, w1(), 'org', 'key-1');
+      await h.link.park(c.id, w1(), { question: 'q?', options: [], deadline: t + 1_000 });
+      expect(await h.queue.get(c.id)).toMatchObject({ state: 'parked', keySource: 'org', keyId: 'key-1' });
+
+      await h.queue.answer(c.id, 'go on');
+      expect((await h.link.claim(w1(), [R]))?.job).toMatchObject({ keySource: null, keyId: null });
+      await h.link.recordKeySource(c.id, w1(), 'house', null);
+      await h.link.finish(c.id, w1(), 'done');
+      expect(await h.queue.get(c.id)).toMatchObject({ state: 'done', keySource: 'house', keyId: null });
     });
 
     it('queues a job once and refuses a duplicate id', async () => {

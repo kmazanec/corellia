@@ -64,6 +64,7 @@ export const corelliaJobs = pgTable('corellia_jobs', {
   commissionedBy: text('commissioned_by'),
   commissionedById: text('commissioned_by_id'),
   keySource: text('key_source').$type<ModelKeySource>(),
+  keyId: text('key_id'),
 });
 
 export const corelliaWorkers = pgTable('corellia_workers', {

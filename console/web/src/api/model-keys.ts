@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import type { Job } from '../factory';
 import { accepted, api, json } from './client';
 import { orgKey, ORGS_KEY } from './orgs';
 
@@ -12,6 +13,20 @@ export function useModelKeys(orgId: string) {
 export type ModelKeys = NonNullable<ReturnType<typeof useModelKeys>['data']>;
 export type ModelKey = ModelKeys['keys'][number];
 export type ModelProvider = ModelKey['provider'];
+
+/** How often to look for the key of a job that a worker has taken and not yet given one. */
+const AWAIT_KEY_MS = 10_000;
+
+/** The key a job last ran on. Each claim settles it anew, so it is read again for each. */
+export function useJobKey({ jobId, status, queue }: Job) {
+  return useQuery({
+    queryKey: ['job-model-key', jobId, status, queue?.attempts],
+    queryFn: async () => json(await api.jobs[':jobId']['model-key'].$get({ param: { jobId } })),
+    refetchInterval: ({ state }) => (status === 'running' && state.data?.source === null ? AWAIT_KEY_MS : false),
+  });
+}
+
+export type JobKey = NonNullable<ReturnType<typeof useJobKey>['data']>;
 
 /**
  * Store a key. `form` is read as the request is made and what it holds goes only

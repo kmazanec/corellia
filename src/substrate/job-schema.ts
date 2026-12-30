@@ -9,8 +9,9 @@ import { ensureEventSchema } from './pg-event-store.js';
 /**
  * `envelope_usd` is what a job has been charged to its repo's standing envelope
  * so far; `resume` the answer a running job was claimed with; `deferrals` and
- * `not_before` how an outage put it off. The rest of the money columns are about
- * the last claim (ADR-063): `granted_micros` is the ceiling it was given,
+ * `not_before` how an outage put it off; `key_source` and `key_id` whose model key
+ * the last claim ran on, and which of the org's (ADR-053). The rest of the money
+ * columns are about that claim too (ADR-063): `granted_micros` is the ceiling it was given,
  * `markup_bps` the markup its org pays on what it spends, and `billed_to` the
  * billing provider's customer who pays for the calls logged after event
  * `billed_from`, or null when nobody does. `spent_micros` is the exception: what
@@ -39,6 +40,7 @@ const JOBS_DDL = [
      ADD COLUMN IF NOT EXISTS commissioned_by text,
      ADD COLUMN IF NOT EXISTS answered_by     text,
      ADD COLUMN IF NOT EXISTS key_source      text,
+     ADD COLUMN IF NOT EXISTS key_id          text,
      ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0,
      ADD COLUMN IF NOT EXISTS resume          jsonb,
      ADD COLUMN IF NOT EXISTS deferrals       integer NOT NULL DEFAULT 0,

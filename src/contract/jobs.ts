@@ -118,6 +118,12 @@ export interface JobRecord {
   commissionedById: string | null;
   /** Whose model key the last claim ran on; null before a claim, or when the worker used its own environment. */
   keySource: ModelKeySource | null;
+  /**
+   * The id of the org's stored key the last claim ran on; null whenever
+   * {@link keySource} is not `org`. It names a key without giving it away, and
+   * outlives it: the key may since have been replaced or removed.
+   */
+  keyId: string | null;
 }
 
 /** In a worker's `repos`: serve every repo in the registry, and nothing outside it. */

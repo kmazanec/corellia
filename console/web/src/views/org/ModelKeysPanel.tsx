@@ -12,12 +12,13 @@ import { Mark, type Tone } from '../../components/Mark';
 import { Confirm, Sheet, SheetForm } from '../../components/Sheet';
 import { ago, when } from '../../lib/format';
 import { keyInUse, nextJobs, type KeyInUse } from '../../lib/key-in-use';
+import { PROVIDER_NAME } from '../../lib/model-key-name';
 import type { OrgStanding } from '../../lib/standing';
 import { useNow } from '../../lib/use-now';
 
 const PROVIDERS: Record<ModelProvider, { name: string; use: string }> = {
-  openrouter: { name: 'OpenRouter', use: 'Every job needs this one.' },
-  anthropic: { name: 'Anthropic', use: 'Optional. For models this factory calls at Anthropic directly.' },
+  openrouter: { name: PROVIDER_NAME.openrouter, use: 'Every job needs this one.' },
+  anthropic: { name: PROVIDER_NAME.anthropic, use: 'Optional. For models this factory calls at Anthropic directly.' },
 };
 
 const STATUS: Record<ModelKey['status'], { tone: Tone; label: string; fix: ((provider: string) => string) | null }> = {

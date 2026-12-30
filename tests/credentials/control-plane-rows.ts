@@ -80,6 +80,7 @@ export function jobFor(orgId: string | null, repo = 'acme/widgets'): JobRecord {
     commissionedBy: null,
     commissionedById: null,
     keySource: null,
+    keyId: null,
   };
 }
 

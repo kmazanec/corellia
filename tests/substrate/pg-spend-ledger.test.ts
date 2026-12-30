@@ -53,7 +53,7 @@ describe.skipIf(!DB_URL)('the spend ledger', () => {
   const run = async (jobId: string, worker = 'w1', terms: BilledTerms | null = TERMS) => {
     const claimed = await link.claim(worker, [REPO]);
     expect(claimed?.job.id).toBe(jobId);
-    await link.recordKeySource(jobId, worker, 'house', ...(terms ? [terms] : []));
+    await link.recordKeySource(jobId, worker, 'house', null, ...(terms ? [terms] : []));
     return claimed!.job;
   };
   const spend = (jobId: string, usd: number, workerId = 'w1') => appendEvent(pool, modelCall(jobId, usd), { jobId, workerId });
@@ -165,7 +165,7 @@ describe.skipIf(!DB_URL)('the spend ledger', () => {
     await spend(job, 1);
     await park(job);
     await link.claim('w1', [REPO]);
-    await link.recordKeySource(job, 'w1', 'org');
+    await link.recordKeySource(job, 'w1', 'org', 'k1');
     await spend(job, 8);
     await link.finish(job, 'w1', 'done');
     expect(await owed()).toEqual([{ job_id: job, run: 2, customer_id: 'cus_acme', amount: 1_200_000 }]);
