@@ -16,6 +16,7 @@ import { when } from '../lib/format';
 import { REPO_STATUS } from '../lib/repo-status';
 import { orgStanding, repoStanding } from '../lib/standing';
 import { RemoveRepo } from './repo/RemoveRepo';
+import { RepoPullRequests } from './repo/RepoPullRequests';
 import { SettingsForm } from './repo/SettingsForm';
 import { SettingsList } from './repo/SettingsList';
 
@@ -57,7 +58,10 @@ function RepoPage({ repo }: { repo: RegisteredRepo }) {
         </div>
       </div>
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        {runsRepo ? <SettingsForm repo={repo} /> : <SettingsList repo={repo} />}
+        <div className="flex min-w-0 flex-col gap-6">
+          <RepoPullRequests slug={repo.slug} />
+          {runsRepo ? <SettingsForm repo={repo} /> : <SettingsList repo={repo} />}
+        </div>
         <Record repo={repo} />
       </div>
     </>

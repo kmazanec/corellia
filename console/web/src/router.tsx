@@ -10,6 +10,7 @@ import { OrgsView } from './views/OrgsView';
 import { OrgView } from './views/OrgView';
 import { ProposalsView } from './views/ProposalsView';
 import { ProposalView } from './views/ProposalView';
+import { PullRequestsView } from './views/PullRequestsView';
 import { RepoView } from './views/RepoView';
 import { Shell } from './views/Shell';
 import { StatsView } from './views/StatsView';
@@ -86,10 +87,12 @@ const proposalRoute = createRoute({
   },
 });
 
+const pullRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/pull-requests', component: PullRequestsView });
+
 const factoryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/factory', component: FactoryView });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([dashboardRoute, jobRoute, artifactsRoute, statsRoute, orgsRoute, orgRoute, repoRoute, proposalsRoute, proposalRoute, factoryRoute]),
+  routeTree: rootRoute.addChildren([dashboardRoute, jobRoute, artifactsRoute, statsRoute, orgsRoute, orgRoute, repoRoute, proposalsRoute, proposalRoute, pullRequestsRoute, factoryRoute]),
 });
 
 declare module '@tanstack/react-router' {

@@ -119,7 +119,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
     const { text } = revision!.items[0]!;
     expect(text!.startsWith(words)).toBe(true);
     expect(text).not.toContain('QUOTED EVIDENCE');
-    expect(text!.length).toBeLessThan(4_100);
+    expect(text!.length).toBeLessThan(6_100);
 
     await begun(jobId, 'update-pr');
     await h.finish(jobId, { push: pull, answers: [item] });

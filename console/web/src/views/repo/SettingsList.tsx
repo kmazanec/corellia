@@ -18,6 +18,7 @@ export function SettingsList({ repo }: { repo: RegisteredRepo }) {
           {repo.defaultBranchPinned ? '' : ', the default on GitHub'}
         </Part>
         <Part name="Most one job may spend">{repo.ceilingUsd === null ? "the factory's own limit" : dollars(repo.ceilingUsd)}</Part>
+        <Part name="Pull requests it opens">{repo.followPullRequests ? 'followed: it answers reviews and fixes failing checks' : 'left alone once they are open'}</Part>
         <Part name="Scripts a worker may run">{scripts.length === 0 ? 'none' : <Pairs pairs={scripts.map(({ name, entry }) => [name, entry])} />}</Part>
         <Part name="Captures">{captures.length === 0 ? 'none' : <Pairs pairs={captures.map(({ name, shape }) => [name, CAPTURE_SHAPES[shape]])} />}</Part>
       </dl>

@@ -22,6 +22,7 @@ import { orgStanding } from '../lib/standing';
 import { useNow } from '../lib/use-now';
 import { Inspector } from './Inspector';
 import { JobKey } from './JobKey';
+import { JobPullRequests } from './pull-request/JobPullRequests';
 import { latestBrief, QueueNotice } from './QueueNotice';
 
 export function JobView({ jobId, goal }: { jobId: string; goal: string | undefined }) {
@@ -87,6 +88,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
       />
 
       <QueueNotice jobId={jobId} job={job} status={status} brief={brief} now={now} />
+      <JobPullRequests jobId={jobId} events={Number.isFinite(live.caughtUpAt) ? live.events : null} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-6">

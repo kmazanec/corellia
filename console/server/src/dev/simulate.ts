@@ -1,6 +1,7 @@
 /**
  * Write synthetic concurrent jobs into a JSONL event log in real time, so the
- * console can be developed against a live-looking factory with no model.
+ * console can be developed against a live-looking factory with no model. The pull
+ * request one of them opens goes on to be reviewed, revised, and made ready.
  *
  *   npm run simulate -w @corellia/console-server -- out/console-dev/events.jsonl
  *   CONSOLE_EVENTS_JSONL=out/console-dev/events.jsonl npm run dev -w @corellia/console-server
@@ -11,6 +12,7 @@ import { dirname, resolve } from 'node:path';
 
 import { sampleRun, type FactoryEvent, type SampleOutcome } from '../factory.js';
 import { withArtifacts } from './sample-artifacts.js';
+import { withReview } from './sample-pull-request.js';
 
 const path = resolve(process.argv[2] ?? 'out/console-dev/events.jsonl');
 const speedMs = Number(process.env['SIMULATE_STEP_MS'] ?? 700);
@@ -41,7 +43,7 @@ JOBS.forEach((job, i) => {
     stepMs: speedMs,
     ...(job.modules ? { modules: job.modules } : {}),
   });
-  const events = withArtifacts(run);
+  const events = withReview(withArtifacts(run), speedMs);
   events.forEach((event, k) => timeline.push({ step: job.delaySteps + k, event }));
 });
 timeline.sort((a, b) => a.step - b.step);

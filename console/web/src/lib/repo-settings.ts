@@ -50,12 +50,13 @@ export interface RepoDraft {
   branch: string;
   /** Blank for the factory's default. */
   ceiling: string;
+  followPullRequests: boolean;
   scripts: ScriptRow[];
   captures: CaptureRow[];
 }
 
 /** The settings the form has fields for. */
-type Settings = { [K in keyof Omit<RepoChange, 'followPullRequests'>]-?: Exclude<RepoChange[K], undefined> };
+type Settings = { [K in keyof RepoChange]-?: Exclude<RepoChange[K], undefined> };
 type Capture = Settings['declaredCaptures'][string];
 
 export const NEW_CAPTURE: Omit<CaptureRow, 'key'> = {
@@ -85,6 +86,7 @@ export function draftOf(repo: RegisteredRepo): RepoDraft {
   return {
     branch: repo.defaultBranchPinned ? repo.defaultBranch : '',
     ceiling: typed(repo.ceilingUsd),
+    followPullRequests: repo.followPullRequests,
     scripts: Object.entries(repo.declaredScripts).map(([name, entry], i) => ({ key: i + 1, name, entry })),
     captures: Object.entries(repo.declaredCaptures).map(([name, capture], i) => ({ ...NEW_CAPTURE, ...fieldsOf(capture), key: i + 1, name })),
   };
@@ -140,6 +142,7 @@ function settingsOf(draft: RepoDraft): { settings: Settings; errors: FieldErrors
     settings: {
       defaultBranch: draft.branch.trim() || null,
       ceilingUsd,
+      followPullRequests: draft.followPullRequests,
       declaredScripts: Object.fromEntries(scripts.map((row) => [row.name.trim(), required(row.entry, fieldId('script', row.key, 'entry'), errors)])),
       declaredCaptures: Object.fromEntries(captures.map((row) => [row.name.trim(), captureOf(row, scriptNames, errors)])),
     },

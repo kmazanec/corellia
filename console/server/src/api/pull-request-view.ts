@@ -10,8 +10,8 @@ import type { PullRequest, RevisionInFull } from './pull-request-schemas.js';
 type Shown = z.infer<typeof PullRequest>;
 type Item = z.infer<typeof RevisionInFull>['items'][number];
 
-/** The most sent of one thing somebody wrote or a check printed, of one answer, and of anything that takes one line. */
-const TEXT_CHARS = 4_000;
+/** The most sent of one thing a revision was given, which is all of one that the factory quoted; of one answer; and of anything that takes one line. */
+const TEXT_CHARS = 10_000;
 const ANSWER_CHARS = 2_000;
 const LINE_CHARS = 500;
 

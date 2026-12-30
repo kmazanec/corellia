@@ -6,6 +6,8 @@
 
 import type { FactoryEvent } from '../factory';
 import { usd } from './format';
+import { dollars } from './money';
+import { outcomeOf } from './pull-request-words';
 
 export type Tone = 'active' | 'pass' | 'fail' | 'human' | 'tool' | 'quiet';
 
@@ -14,6 +16,8 @@ export interface Described {
   text: string;
   tone: Tone;
 }
+
+const STANDING_TONES: Record<Extract<FactoryEvent, { type: 'pr-standing-changed' }>['standing'], Tone> = { ready: 'pass', stuck: 'fail', revising: 'active', settling: 'quiet', stopped: 'human' };
 
 const spend = (u?: { costUsd?: number }): string => (u?.costUsd ? ` · ${usd(u.costUsd)}` : '');
 
@@ -82,6 +86,16 @@ export function describeEvent(e: FactoryEvent, lengths: Record<string, number> =
       return { kind: 'pushed', text: `${e.branch} → ${e.remote}`, tone: 'pass' };
     case 'pr-opened':
       return { kind: 'pr', text: e.url, tone: 'pass' };
+    case 'pr-standing-changed':
+      return { kind: `pr·${e.standing}`, text: e.reason, tone: STANDING_TONES[e.standing] };
+    case 'pr-revision-queued':
+      return { kind: 'pr·revision', text: `round ${e.round} is queued as job ${e.jobId}, with ${lengthOf('items', e.items)} thing(s) to do`, tone: 'active' };
+    case 'pr-directed':
+      return { kind: `pr·${e.action}`, text: e.action === 'stop' ? `${e.by} told the factory to leave it alone` : `${e.by} told the factory to go on${e.allowUsd === undefined ? '' : `, with ${dollars(e.allowUsd)} more to spend`}`, tone: 'human' };
+    case 'pr-concluded':
+      return { kind: `pr·${e.conclusion}`, text: `${e.url}${e.by === undefined ? '' : ` by ${e.by}`}${e.reason === undefined ? '' : ` — ${e.reason}`}`, tone: e.conclusion === 'merged' ? 'pass' : e.conclusion === 'reverted' ? 'fail' : 'human' };
+    case 'review-item-answered':
+      return { kind: `answer·${outcomeOf(e, true).label.toLowerCase()}`, text: e.text, tone: e.outcome === 'done' || e.outcome === 'answered' ? 'pass' : 'quiet' };
     case 'scope-escaped':
       return { kind: 'scope', text: `${e.source} wrote outside scope: ${e.paths.join(', ')}`, tone: 'fail' };
     case 'partial-delivered':
