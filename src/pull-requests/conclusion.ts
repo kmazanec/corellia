@@ -7,8 +7,7 @@
 
 import type { FactoryEvent } from '../contract/events.js';
 import type { PrConclusion } from '../contract/pull-request.js';
-import { maskSecretValues } from '../library/secret-values.js';
-import { oneLine } from '../triage/quoted-evidence.js';
+import { remark } from './outside-text.js';
 import type { PullRequestRecord, PullRequestSnapshot } from './types.js';
 
 /** Where these labels say they came from. */
@@ -36,7 +35,7 @@ export function conclude(record: PullRequestRecord, seen: Pick<PullRequestSnapsh
   const ending = 'state' in seen ? endingOf(seen, now) : { ...seen, is: 'reverted' as const, at: now };
   if (ending === null || !isNews(ending.is, record.conclusion?.is)) return [];
   const { url, openedBy } = record.pullRequest;
-  const reason = ending.reason === null ? '' : oneLine(maskSecretValues(ending.reason), MAX_REASON_CHARS);
+  const reason = ending.reason === null ? '' : remark(ending.reason, MAX_REASON_CHARS);
   return [
     {
       type: 'pr-concluded',

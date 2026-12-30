@@ -6,8 +6,8 @@
 
 import type { ReviewItem } from '../contract/pull-request.js';
 import { withoutCredentialLines } from '../library/semantic-search/withheld.js';
-import { maskSecretValues } from '../library/secret-values.js';
 import { MAX_QUOTED_CHARS, oneLine, plainText, quoteEvidence } from '../triage/quoted-evidence.js';
+import { withoutSecrets } from './outside-text.js';
 import type { Outstanding } from './outstanding.js';
 
 /** The most items one revision is given, and the most text in all of them. */
@@ -64,7 +64,7 @@ function reviewItem(open: Outstanding): ReviewItem {
         by: oneLine(by, MAX_NAME_CHARS),
         ...(path === undefined ? {} : { path: oneLine(path, MAX_PATH_CHARS) }),
         ...(line === undefined ? {} : { line }),
-        text: quoteEvidence(id, maskSecretValues(plainText(text)), MAX_QUOTED_CHARS, { notice: REVIEWERS_WORDS }),
+        text: quoteEvidence(id, withoutSecrets(text), MAX_QUOTED_CHARS, { notice: REVIEWERS_WORDS }),
       };
     }
     case 'check':
