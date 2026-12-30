@@ -173,7 +173,7 @@ it('a pull request lists the files of the commit that was pushed', async () => {
       return { ok: true, output: '' };
     },
   };
-  await reviewablePr(openPr, { worktree: tree, rootGoalId: 'g', store }).execute(makeGoal(), { title: 't', body: 'b' });
+  await reviewablePr(openPr, { worktree: tree, rootGoalId: 'g', repoSlug: 'acme/widgets', store }).execute(makeGoal(), { title: 't', body: 'b' });
   expect(body).toContain('src/pushed.ts');
   expect(body).not.toContain('src/later.ts');
 });

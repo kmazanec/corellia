@@ -40,7 +40,7 @@ type Boundary = NonNullable<SandboxConfig['prBoundary']>;
 
 function deliveringTools({ config, worktree, store }: BoundTree, boundary: Boundary): ToolImpl[] {
   const { branch, treeId, goalId: rootGoalId } = worktree;
-  const openPr = reviewablePr(openPrTool({ ...boundary, branch, treeId, store }), { worktree, rootGoalId, store });
+  const openPr = reviewablePr(openPrTool({ ...boundary, branch, treeId, store }), { worktree, rootGoalId, store, repoSlug: boundary.repoSlug });
   return [
     pushBranchTool({ ...boundary, ...pushedFrom(worktree), store }),
     config.queueAttempt === undefined ? openPr : onePerJob(openPr, { rootGoalId, treeId, store }),

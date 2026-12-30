@@ -1,13 +1,14 @@
 /**
  * `open_pr` with a body a reviewer can trust. The model writes the prose; this adds
- * the review manifest computed from the pushed commits, and refuses prose that carries
- * a secret value.
+ * the review manifest computed from the pushed commits, refuses prose that carries
+ * a secret value, and lets the rest be nothing but words.
  */
 
 import type { EventStore } from '../contract/events.js';
 import type { ToolImpl } from '../contract/tool.js';
 import { runGit } from '../library/repo-git.js';
 import { findSecretValues } from '../library/secret-values.js';
+import { plainWords } from './posted-words.js';
 import { buildReviewManifest } from './review-manifest.js';
 import { renderReviewManifest } from './review-manifest-render.js';
 import { rootGoal } from './root-goal.js';
@@ -17,7 +18,7 @@ const MAX_BODY_LENGTH = 65_000;
 
 export function reviewablePr(
   openPr: ToolImpl,
-  tree: { worktree: { root: string; baseSha: string; branch: string; treeId: string }; rootGoalId: string; store: EventStore },
+  tree: { worktree: { root: string; baseSha: string; branch: string; treeId: string }; rootGoalId: string; store: EventStore; repoSlug: string },
 ): ToolImpl {
   return {
     def: {
@@ -31,7 +32,7 @@ export function reviewablePr(
         return { ok: false, output: `${openPr.def.name}: the title or body contains a secret value (${secret.kind}). Remove it.` };
       }
       const manifest = `\n\n---\n\n${await manifestSection(tree)}`;
-      return openPr.execute(goal, { ...args, body: `${fitting(body, MAX_BODY_LENGTH - manifest.length)}${manifest}` });
+      return openPr.execute(goal, { ...args, body: `${fitting(plainWords(body, tree.repoSlug), MAX_BODY_LENGTH - manifest.length)}${manifest}` });
     },
   };
 }

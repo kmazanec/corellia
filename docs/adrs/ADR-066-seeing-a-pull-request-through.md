@@ -114,7 +114,8 @@ every item has been answered: a question needs only an answer.
 
 An answer is a model's words under the factory's name, and the model has read what others wrote.
 So an answer can notify nobody, load no picture, and link to nothing outside the repo
-(`src/engine/posted-words.ts`), and it is held to the gates a pushed diff is.
+(`src/engine/posted-words.ts`), and it is held to the gates a pushed diff is. The words of a
+new pull request go through the same.
 
 Answers are posted inside the round, before the round is judged. So a reviewer can read "done"
 of a change that the criteria then find wanting. The pull request does not become ready on it:
