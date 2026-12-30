@@ -20,7 +20,8 @@ import { Broker } from '../../src/engine/broker.js';
 import { createRegistry } from '../../src/library/registry.js';
 import { starterTypes } from '../../src/library/starter-types.js';
 import { webFetchTool } from '../../src/engine/web-tools.js';
-import type { WebFetchTransport, HostResolver } from '../../src/engine/web-tools.js';
+import type { HostResolver } from '../../src/engine/web-security.js';
+import type { WebFetchTransport } from '../../src/engine/web-transport.js';
 
 const registry = createRegistry(starterTypes());
 
@@ -44,7 +45,9 @@ const publicResolver: HostResolver = async () => ['93.184.216.34'];
 const transport: WebFetchTransport = async () => ({
   status: 200,
   headers: { get: (n: string) => (n.toLowerCase() === 'content-type' ? 'text/plain' : null) },
-  text: async () => 'ok',
+  body: (async function* () {
+    yield Buffer.from('ok');
+  })(),
 });
 
 let store: InMemoryEventStore;
