@@ -15,6 +15,7 @@ import { Confirm } from '../components/Sheet';
 import { when } from '../lib/format';
 import { REPO_STATUS } from '../lib/repo-status';
 import { orgStanding, repoStanding } from '../lib/standing';
+import { RemoveRepo } from './repo/RemoveRepo';
 import { SettingsForm } from './repo/SettingsForm';
 import { SettingsList } from './repo/SettingsList';
 
@@ -52,6 +53,7 @@ function RepoPage({ repo }: { repo: RegisteredRepo }) {
           {off && runsRepo && runsOrg ? <EnableRepo repo={repo.slug} openClass="btn primary" /> : null}
           {runsRepo ? <SyncButton slug={repo.slug} /> : null}
           {!off && runsRepo ? <DisableRepo slug={repo.slug} /> : null}
+          {runsRepo ? <RemoveRepo slug={repo.slug} orgId={repo.orgId} /> : null}
         </div>
       </div>
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">

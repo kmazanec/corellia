@@ -23,6 +23,7 @@ import { billingWebhookRoutes } from './billing-webhook-routes.js';
 import { commandRoutes } from './commands-routes.js';
 import { fleetRoutes } from './fleet-routes.js';
 import { githubRoutes } from './github-routes.js';
+import { jobKeyRoutes } from './job-key-routes.js';
 import { jobsRoutes } from './jobs-routes.js';
 import { limitBody } from './limits.js';
 import { meRoutes } from './me-routes.js';
@@ -83,6 +84,7 @@ export function createApp({ model, token, queue, identity, proposals, signals, n
     .route('/', billingRoutes(identity))
     .route('/', repoRoutes(model, identity))
     .route('/', jobsRoutes(model))
+    .route('/', jobKeyRoutes(model, identity))
     .route('/', artifactsRoutes(model, now))
     .route('/', statsRoutes(model, now))
     .route('/', commandRoutes(model, queue, identity))

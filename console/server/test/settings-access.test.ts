@@ -52,10 +52,11 @@ describe.skipIf(!DB_URL)('settings access', () => {
     ['POST', '/api/repos/acme/widgets/sync'],
     ['POST', '/api/repos/acme/widgets/disable'],
   ];
+  const remove: Request = ['DELETE', '/api/repos/acme/widgets'];
   const enable: Request = ['POST', '/api/repos', { repo: 'acme/widgets' }];
   const read: Request = ['GET', '/api/repos/acme/widgets'];
   const houseKey = (): Request => ['PUT', `/api/orgs/${acme}/house-key`, HOUSE_KEY];
-  const everyRoute = (): Request[] => [...orgAdminRoutes(), ...repoAdminRoutes, enable, read, houseKey()];
+  const everyRoute = (): Request[] => [...orgAdminRoutes(), ...repoAdminRoutes, enable, read, houseKey(), remove];
 
   const send = (browser: Browser, [method, path, body]: Request, headers: Record<string, string> = {}) =>
     browser.request(path, { method, headers, ...(body === undefined ? {} : { body }) });
@@ -90,15 +91,16 @@ describe.skipIf(!DB_URL)('settings access', () => {
   });
 
   it('lets a member without the right see, but not change', async () => {
-    expect(await answers(people.wes, [...orgAdminRoutes(), ...repoAdminRoutes, enable, houseKey()])).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
+    expect(await answers(people.wes, [...orgAdminRoutes(), ...repoAdminRoutes, enable, houseKey(), remove])).toEqual([403, 403, 403, 403, 403, 403, 403, 403, 403]);
     expect((await send(people.wes, read)).status).toBe(200);
   });
 
   it("separates running a repo from spending the org's money", async () => {
-    // A repo admin who is not an org admin configures and stops a repo, but may not start it or touch the key.
+    // A repo admin who is not an org admin configures, stops, and removes a repo, but may not start it or touch the key.
     expect(await answers(people.rex, orgAdminRoutes())).toEqual([403, 403, 403]);
     expect(await answers(people.rex, repoAdminRoutes)).toEqual([200, 200, 200]);
     expect((await send(people.rex, enable)).status).toBe(403);
+    expect((await send(people.rex, remove)).status).toBe(204);
   });
 
   it("lets an admin of both do everything except grant the operator's key", async () => {
@@ -125,14 +127,14 @@ describe.skipIf(!DB_URL)('settings access', () => {
     github.allow(github.user('ada'), 'acme/widgets', 'pull');
     github.setRole(github.user('ada'), github.org('acme'), 'member');
     advance(6 * 60_000);
-    expect(await answers(people.ada, [...repoAdminRoutes, enable, orgAdminRoutes()[1]!])).toEqual([403, 403, 403, 403, 403]);
+    expect(await answers(people.ada, [...repoAdminRoutes, enable, remove, orgAdminRoutes()[1]!])).toEqual([403, 403, 403, 403, 403, 403]);
   });
 
   it("does not show a repo's settings to the new owner of its name", async () => {
     await console_.pool.query(`UPDATE corellia_repos SET org_id = 'an-org-that-is-gone'`);
     await console_.model.sync();
     expect((await send(people.ada, read)).status).toBe(404);
-    expect((await send(people.ada, repoAdminRoutes[0]!)).status).toBe(404);
+    for (const change of [repoAdminRoutes[0]!, remove]) expect((await send(people.ada, change)).status).toBe(404);
     expect(await people.ada.json('/api/repos')).toEqual({ repos: [] });
     expect(await people.ada.json('/api/repos/available')).toMatchObject({ repos: [{ repo: 'acme/widgets' }] });
   });

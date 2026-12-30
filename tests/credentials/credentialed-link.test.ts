@@ -35,13 +35,13 @@ async function setup(forJob: (job: JobRecord) => Promise<JobCredentials>, now?: 
 }
 
 describe('CredentialedLink', () => {
-  it('delivers credentials with the claim and records only where the model key came from', async () => {
+  it('delivers credentials with the claim and records only where the model key came from and its id', async () => {
     const { queue, link, recorded, enqueue } = await setup(async () => CREDENTIALS);
     await enqueue('a');
     const claimed = await link.claim('w1', [REPO]);
     expect(claimed?.credentials).toBe(CREDENTIALS);
-    expect(claimed?.job.keySource).toBe('org');
-    expect(recorded).toEqual([['a', 'w1', 'org']]);
+    expect(claimed?.job).toMatchObject({ keySource: 'org', keyId: 'k1' });
+    expect(recorded).toEqual([['a', 'w1', 'org', 'k1']]);
     expect(JSON.stringify([claimed?.job, await queue.get('a')])).not.toMatch(/secret/);
   });
 
@@ -50,7 +50,7 @@ describe('CredentialedLink', () => {
     const { link, recorded, enqueue } = await setup(async () => ({ git: null, model: { source: 'house', keyId: null, env: {}, billed } }));
     await enqueue('a');
     await link.claim('w1', [REPO]);
-    expect(recorded).toEqual([['a', 'w1', 'house', billed]]);
+    expect(recorded).toEqual([['a', 'w1', 'house', null, billed]]);
   });
 
   it('blocks a job that may not run, with the reason, and claims the next', async () => {

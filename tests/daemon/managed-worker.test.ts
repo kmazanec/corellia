@@ -91,7 +91,7 @@ function managedWorker(
     store,
     log,
     workspaces: new ManagedWorkspaces({ root: worker.root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
-    registered: async (repo) => (repo in defaultBranches ? { githubId: githubIds[repo] ?? null, defaultBranch: defaultBranches[repo]! } : null),
+    registered: async (repo) => (repo in defaultBranches ? { githubId: githubIds[repo] ?? null, defaultBranch: defaultBranches[repo]!, removals: 0 } : null),
   };
   const credentials = async (): Promise<JobCredentials> => ({ git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null });
   const loopOn = (link: WorkerLink, stamp?: PgEventStore) =>

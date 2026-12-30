@@ -387,14 +387,15 @@ job's own GitHub token. Set in `.env`:
 
 The clones are in the `corellia-workspaces` volume, one directory per repo and
 one clone per job running on it at once: `repos/<owner>/<name>@<id>/<n>`, where
-`<id>` is GitHub's id for the repo (`gh api repos/<owner>/<name> --jq .id`). Each job starts from the default branch
+`<id>` is GitHub's id for the repo (`gh api repos/<owner>/<name> --jq .id`), followed by
+`-<count>` if the repo was removed and enabled again. Each job starts from the default branch
 as it is on GitHub, with dependencies installed by `npm ci` (or `npm install`
 where there is no lockfile). Other package managers are not in the image: such a
 repo's job runs without its dependencies, and the worker's log says so.
 
-A clone holding a worktree, or a commit that is not on GitHub, is never removed.
-Those are what parked, interrupted, and unfinished jobs leave. When they take all
-the room, jobs that need a new clone wait and then block, with a message saying
+A clone holding a worktree, or a commit that is not on GitHub, is never removed to
+make room. Those are what parked, interrupted, and unfinished jobs leave. When they
+take all the room, jobs that need a new clone wait and then block, with a message saying
 so. Look at what is there and remove what nobody needs:
 
 ```bash
@@ -404,6 +405,10 @@ docker compose -f compose.deploy.yaml --profile fleet run --rm --no-deps \
 
 A clone found damaged is made again. If it held worktrees it is first renamed to
 `<n>.damaged-<time>`; those are not counted or removed, so delete them yourself.
+
+When an admin removes a repo in the console, each worker deletes every clone it has
+of it, unfinished work and damaged clones included: within about a minute, or once
+the job it is on ends.
 
 **Deploy / upgrade** — the same one command with `--fleet` (or
 `DEPLOY_PROFILE=fleet`). It pins both images to the tag, pulls, recreates, and
@@ -570,6 +575,12 @@ api -X PUT $URL/api/orgs/<id>/house-key -d '{"allowed":true}'                 # 
 api -X POST $URL/api/repos -d '{"repo":"acme/widgets"}'                       # enable a repo
 api -X PATCH $URL/api/repos/acme/widgets -d '{"declaredScripts":{"test":"npm-script:test"}}'
 ```
+
+**Stopping work on a repo.** **Disable** on the repo's page stops new jobs and keeps
+everything. **Remove** also deletes its settings, ends its waiting jobs, and has the workers
+delete their clones with any work in them that was not pushed. It is refused while a job runs
+on the repo. Past jobs and what they spent stay on record. A script sends
+`-X DELETE $URL/api/repos/acme/widgets`.
 
 A repo that is renamed on GitHub keeps its jobs and settings. When another repo takes over
 a name, the waiting jobs of the one that had it end, and say why. A repo the App loses access to,

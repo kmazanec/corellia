@@ -4,7 +4,7 @@ title: "Repo selection and on-demand workers — pick any granted repo in the co
 description: Workers are welded to one mounted checkout, so the factory can only work on repos baked into its environment. Let an org pick, in the console, which of the repos its GitHub App installation grants the factory works on (a registry in Postgres), and repo-agnostic workers that clone on demand and run each job with that repo's short-lived App token. Builds on github-app-identity-and-grants and org-model-api-keys.
 tags: [operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051]
 timestamp: 2026-09-24
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -153,8 +153,7 @@ the commission picker.
 
 ## Resolution
 
-**2026-12-30 — partially-fixed: all four slices are built; nothing is proven live.** The
-designs are
+**2026-12-30 — all four slices are built.** The designs are
 [ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md) (registry) and
 [ADR-064](../adrs/ADR-064-repo-agnostic-workers.md) (workers); the builds are iteration
 28's slices [11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md),
@@ -193,9 +192,24 @@ Three choices differ from the direction above. Disabling is its own route
 open question 1 without a mirror. And a worker serving every repo needs the operator to
 say whose repos may share it.
 
-**Remains:** purging a removed repo's clone, and the `DELETE` that would ask for it; the
-slug-keyed path of the JSONL log, which only the single-repo daemon uses; and the live proof
-in the acceptance hint.
+**2026-12-30 — fixed-pending-live-proof: a repo can be removed**
+([28.22](../iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md)).
+`DELETE /api/repos/{owner}/{name}`, and **Remove** on the repo's page, delete its settings and
+its improvement envelope and end its waiting jobs. It is refused while a job runs on the repo.
+Workers then delete their clones of it by themselves, unpushed work included, which the page
+says first. A repo enabled again starts afresh, and the old removal never reaches its new clones.
+
+**The JSONL log's path needs no work.** `buildStore` (`src/daemon/config.ts`) names that file by
+the basename of `CORELLIA_REPO_ROOT` only when there is no `DATABASE_URL`. A worker does not start
+without one, so the file is only ever the single-repo daemon's: one repo, which the operator
+pinned. `a/widgets` and `b/widgets` meet in one file only if an operator runs two daemons that
+way from the same directory, and a path of its own for each (`CORELLIA_EVENTS_PATH`)
+settles that. Every process that serves more than one repo reads its events by job and repo id
+from Postgres.
+
+**The proof that remains** is the acceptance hint below, with a real App and a repo no worker
+has seen, and then removing that repo in the console and seeing its clone go from the worker's
+volume.
 
 ## Non-goals
 

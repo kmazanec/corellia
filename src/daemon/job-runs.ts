@@ -30,7 +30,7 @@ export interface JobRunDeps {
 export interface ManagedRunDeps extends JobRunDeps {
   workspaces: ManagedWorkspaces;
   /** What the registry says of the repo with this name, or null when there is none. */
-  registered: (repo: string) => Promise<Pick<RepoSettings, 'githubId' | 'defaultBranch'> | null>;
+  registered: (repo: string) => Promise<Pick<RepoSettings, 'githubId' | 'defaultBranch' | 'removals'> | null>;
 }
 
 type Undo = () => void | Promise<void>;
@@ -76,9 +76,9 @@ export function managedRuns(deps: ManagedRunDeps): OpenJob {
       if (registered === null) throw new WorkspaceRefusal(`${repo} is not registered: enable it in the console`);
       // A name can pass to another repo between the claim and here.
       if (repoId !== null && registered.githubId !== repoId) throw new WorkspaceRefusal(`${repo} is now another repo on GitHub than the one this job was for`);
-      const { defaultBranch } = registered;
+      const { githubId, defaultBranch, removals } = registered;
       const token = await deps.jobs.cloneToken(claimed);
-      const workspace = await deps.workspaces.open(id, { repo, repoId, defaultBranch, token });
+      const workspace = await deps.workspaces.open(id, { repo, repoId: githubId, removals, defaultBranch, token });
       undo(() => workspace.release());
 
       const { repoRoot } = workspace;

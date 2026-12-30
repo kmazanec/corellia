@@ -59,8 +59,8 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | partially-fixed | milestone-loop, engine, live-proof |
 | [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |
 | [operator-console-ui](operator-console-ui.md) | future-work | partially-fixed | ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door |
-| [org-model-api-keys](org-model-api-keys.md) | future-work | partially-fixed | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
-| [repo-selection-and-on-demand-workers](repo-selection-and-on-demand-workers.md) | future-work | partially-fixed | operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051 |
+| [org-model-api-keys](org-model-api-keys.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
+| [repo-selection-and-on-demand-workers](repo-selection-and-on-demand-workers.md) | future-work | fixed-pending-live-proof | operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051 |
 | [web-fetch-tool](web-fetch-tool.md) | bug | fixed-pending-live-proof | engine, broker, tool, research, web |
 | [worktree-work-invisible-to-artifact-judges](worktree-work-invisible-to-artifact-judges.md) | bug | fixed-pending-live-proof | engine, artifact, worktree, salvage, judge, acceptance, milestone-loop, integrate-merge |
 

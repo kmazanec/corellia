@@ -4,7 +4,7 @@ title: "Org model API keys — each org brings its own key, or is allowed to use
 description: Every job today spends the factory's one OPENROUTER_API_KEY, read from the worker's environment when the engine is built at startup. With a public GitHub App, outside orgs would spend that key. Let an org admin install the org's own model API key in the console, encrypted at rest; jobs run on that key, and an org without one runs only if a factory admin has allowed it the house key.
 tags: [operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs]
 timestamp: 2026-10-11
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -96,7 +96,7 @@ Limits come with metered billing.
 
 ## Resolution
 
-**2026-12-30 — partially-fixed.** The worker half landed
+**2026-12-30 — the worker half landed**
 ([ADR-053](../adrs/ADR-053-per-job-credentials.md)). A claimed job runs on its
 org's stored key, else on the house key when `house_key_allowed` is set, else it
 ends `blocked` with a reason that says what to do. The brain is built per job
@@ -121,10 +121,15 @@ run on, and tells an admin what to do about a bad one. A factory admin allows or
 use of the house key there. It also shows this month's spend for the org, for each of its
 users, and for its use of the house key.
 
-Remaining:
+**2026-12-30 — fixed-pending-live-proof: the job says which key it ran on**
+([28.22](../iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md)).
+The id of the org's key is written on the job beside `key_source`, and never the key. An
+admin of the org sees it on the job's page by its label and last four characters, or that it
+has been replaced or removed since. Nobody else is told, a `collaborator` included.
 
-- The key's id is resolved with the credential but not recorded on the job.
-- The live proof in the acceptance hint, against a real provider.
+**The proof that remains** is the acceptance hint below, with a real App, a second org, and a
+real OpenRouter key: the provider's dashboard shows the usage on that org's key and none on
+the house key, and the job's page names the same key.
 
 ## Non-goals
 

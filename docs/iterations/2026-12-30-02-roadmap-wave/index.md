@@ -55,3 +55,4 @@ the slices fan out.
 - [18 — Console settings screens](18-console-settings-screens.md)
 - [19 — Repo knowledge in deployment](19-knowledge-in-deployment.md)
 - [20 — Two security reviews, and what they changed](20-security-reviews.md)
+- [22 — The key a job ran on, and removing a repo](22-the-jobs-key-and-removing-a-repo.md)

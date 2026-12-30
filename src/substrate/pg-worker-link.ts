@@ -36,6 +36,7 @@ import {
   type WorkerLink,
 } from '../contract/jobs.js';
 import type { BilledTerms, ModelKeySource } from '../contract/credentials.js';
+import { lockRunningSet } from './claim-lock.js';
 import { boundByBudgets, explainHolds, markupOn, mintRefusal, nextJobFor, outOfMoney, resumeOf } from './claim-rules.js';
 import { nextTryAt, outOfTries } from './deferral.js';
 import { ensureJobSchema } from './job-schema.js';
@@ -56,9 +57,6 @@ const ANSWER_RESTORED = `
 
 /** Where a job goes when its worker, and not the job, ended the run. */
 const CUT_SHORT: ReadonlySet<JobRecord['state']> = new Set(['interrupted', 'queued']);
-
-/** The advisory-lock key that serialises changes to the running set (arbitrary, fixed). */
-const CLAIM_LOCK = 0x636f7231;
 
 export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter {
   readonly #pool: pg.Pool;
@@ -127,8 +125,8 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
         `UPDATE corellia_jobs
          SET state = 'running', worker_id = $2, affinity_worker_id = NULL, lease_until = $3,
              attempts = attempts + 1, brief = NULL, answer = NULL, answered_by = NULL, resume = $5, detail = NULL,
-             not_before = NULL, key_source = NULL, granted_micros = $6, markup_bps = $7, billed_to = NULL, billed_from = NULL,
-             updated_at = $4
+             not_before = NULL, key_source = NULL, key_id = NULL, granted_micros = $6, markup_bps = $7,
+             billed_to = NULL, billed_from = NULL, updated_at = $4
          WHERE id = $1 RETURNING *`,
         [pick.id, workerId, now + JOB_LEASE_MS, now, resume && pgJson(resume), grantedMicros(input), markupOn(pick, facts)],
       );
@@ -196,16 +194,16 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
   }
 
   /**
-   * Record whose model key the held job runs on (ADR-053) and, when its org is
-   * billed for that, the terms (ADR-063). The org pays for the calls the job
-   * makes from here on, never for ones already in the log.
+   * Record whose model key the held job runs on, and the id of the org's (ADR-053);
+   * when its org is billed for that, the terms too (ADR-063). The org pays for the
+   * calls the job makes from here on, never for ones already in the log.
    */
-  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource, billed?: BilledTerms): Promise<void> {
+  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource, keyId: string | null, billed?: BilledTerms): Promise<void> {
     await this.#tx(async (c) => {
       const res = await c.query(
-        `UPDATE corellia_jobs SET key_source = $3, markup_bps = $4, billed_to = $5, billed_from = $6
+        `UPDATE corellia_jobs SET key_source = $3, key_id = $4, markup_bps = $5, billed_to = $6, billed_from = $7
          WHERE id = $1 AND worker_id = $2 AND state = 'running'`,
-        [jobId, workerId, source, billed?.markupBps ?? 0, billed?.customerId ?? null, billed ? await lastEventId(c) : null],
+        [jobId, workerId, source, keyId, billed?.markupBps ?? 0, billed?.customerId ?? null, billed ? await lastEventId(c) : null],
       );
       if (res.rowCount) await notifyJob(c, jobId);
     });
@@ -321,7 +319,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
 
   #locked<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     return this.#tx(async (c) => {
-      await c.query('SELECT pg_advisory_xact_lock($1)', [CLAIM_LOCK]);
+      await lockRunningSet(c);
       return fn(c);
     });
   }

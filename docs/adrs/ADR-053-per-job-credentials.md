@@ -8,7 +8,7 @@ timestamp: 2026-12-30
 
 # ADR-053: a job's credentials arrive with its claim
 
-**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (`src/contract/credentials.ts`; `JobOutcome` gains `blocked`)
+**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (`src/contract/credentials.ts`; `JobOutcome` gains `blocked`; `JobRecord` gains `keySource` and `keyId`)
 **Relates to:** ADR-012 (secrets through the environment), ADR-018 (provider
 failure layers), ADR-025 (the PR boundary), ADR-044 (the model catalog), ADR-051
 (workers and `WorkerLink`)
@@ -24,9 +24,18 @@ work and push to their repos with a token that reaches everyone's.
 
 **Credentials come with the claim.** `CredentialedLink` wraps any `WorkerLink`.
 On a claim it asks a `CredentialProvider` for the job's credentials, records
-`key_source` on the job, and returns them on `ClaimedJob.credentials`. The queue
+whose key it is on the job, and returns them on `ClaimedJob.credentials`. The queue
 never handles a secret, and an HTTP link (ADR-051 Phase 3) can be wrapped the
 same way.
+
+**The job says which key it ran on.** Beside `key_source` it holds `key_id`, the id of
+the org's stored key: never the key, sealed or not. An org with both keys has the
+OpenRouter one recorded, since every job needs it. The next claim replaces both columns.
+The id gets a new value whenever a key is replaced, so it never names a key the job did
+not run on. The console turns it into the label and last four characters an admin saved
+the key under, on a route of its own (`GET /api/jobs/{jobId}/model-key`), because a job
+is shown to everyone who may read its repo and an org's keys only to its admins. A key
+replaced or removed since reads as exactly that.
 
 **Which model key.** `PgCredentialProvider` decides, in this order:
 

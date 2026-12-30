@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api, json } from './client';
+import { accepted, api, json } from './client';
 import { FLEET_KEY } from './live';
 
 const AVAILABLE = ['repos', 'available'] as const;
@@ -43,6 +43,21 @@ export function useDisableRepo(slug: string) {
 export function useSyncRepo(slug: string) {
   const settled = useRepoSettled();
   return useMutation({ mutationFn: async () => (await json(await api.repos[':owner'][':name'].sync.$post({ param: paramOf(slug) }))).repo, onSuccess: settled });
+}
+
+export const removeRepo = async (slug: string): Promise<void> => accepted(await api.repos[':owner'][':name'].$delete({ param: paramOf(slug) }));
+
+/** Remove a repo. `leave` goes somewhere that does not show it, before what is known of it is dropped. */
+export function useRemoveRepo(slug: string, leave: () => Promise<void>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => removeRepo(slug),
+    onSuccess: async () => {
+      await leave();
+      queryClient.removeQueries({ queryKey: repoKey(slug) });
+      await Promise.all([AVAILABLE, FLEET_KEY].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+    },
+  });
 }
 
 /** Show a repo as an answer says it now stands, and read the lists it is in again. */

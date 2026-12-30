@@ -85,6 +85,7 @@ export { proposalChanges, readProposals, type ProposalFilter } from '../../../sr
 export { pgText } from '../../../src/substrate/pg-text.js';
 export { PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
+export { removeRepo, type RepoRemoval } from '../../../src/substrate/pg-repo-removal.js';
 export { readRepoSettings, type RepoSettings } from '../../../src/substrate/pg-repo-settings.js';
 export { MODEL_PROVIDERS } from '../../../src/brains/model-env.js';
 export { keyFault, type KeyFault } from '../../../src/brains/keyed-fetch.js';

@@ -133,6 +133,17 @@ const CONTROL_PLANE_DDL = [
      ADD COLUMN IF NOT EXISTS configured_at         bigint`,
   `CREATE INDEX IF NOT EXISTS corellia_repos_org ON corellia_repos (org_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS corellia_repos_github_id ON corellia_repos (github_id)`,
+  // Repos an admin has removed, by GitHub's id: how many times, and the last
+  // removal. The row outlives a new registration. Workers delete the clones made
+  // before the last removal by it (ADR-064), and by nothing weaker than it.
+  `CREATE TABLE IF NOT EXISTS corellia_repo_removals (
+     github_id  text    PRIMARY KEY,
+     removals   integer NOT NULL,
+     org_id     text    NOT NULL,
+     slug       text    NOT NULL,
+     removed_by text    NOT NULL,
+     removed_at bigint  NOT NULL
+   )`,
   // The standing improvement envelope per repo (ADR-027): a dollar limit per period.
   `CREATE TABLE IF NOT EXISTS corellia_envelope (
      repo         text   PRIMARY KEY,

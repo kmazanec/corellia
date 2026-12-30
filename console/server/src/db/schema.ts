@@ -64,6 +64,7 @@ export const corelliaJobs = pgTable('corellia_jobs', {
   commissionedBy: text('commissioned_by'),
   commissionedById: text('commissioned_by_id'),
   keySource: text('key_source').$type<ModelKeySource>(),
+  keyId: text('key_id'),
 });
 
 export const corelliaWorkers = pgTable('corellia_workers', {
@@ -195,6 +196,16 @@ export const corelliaRepos = pgTable('corellia_repos', {
   declaredCaptures: jsonb('declared_captures').$type<DeclaredCaptures>().notNull().default({}),
   configuredBy: text('configured_by'),
   configuredAt: bigint('configured_at', { mode: 'number' }),
+});
+
+/** Repos an admin removed, by GitHub's id. Written by the factory's `removeRepo`; workers delete clones by it. */
+export const corelliaRepoRemovals = pgTable('corellia_repo_removals', {
+  githubId: text('github_id').primaryKey(),
+  removals: integer('removals').notNull(),
+  orgId: text('org_id').notNull(),
+  slug: text('slug').notNull(),
+  removedBy: text('removed_by').notNull(),
+  removedAt: bigint('removed_at', { mode: 'number' }).notNull(),
 });
 
 export const corelliaEnvelope = pgTable('corellia_envelope', {

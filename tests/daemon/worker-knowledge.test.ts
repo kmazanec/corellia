@@ -153,7 +153,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('a worker on a repo', () => {
           ? managedRuns({
               ...deps,
               workspaces: new ManagedWorkspaces({ root: at.clones, limits: { maxClones: 5, minFreeBytes: 1 }, log: () => {} }),
-              registered: async () => ({ githubId: null, defaultBranch: 'main' }),
+              registered: async () => ({ githubId: null, defaultBranch: 'main', removals: 0 }),
             })
           : pinnedRuns(at.checkout, deps),
       store,

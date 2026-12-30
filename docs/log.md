@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **A job names its model key, and a repo can be removed.** Org admins see which stored key
+  a job ran on. Removing a repo ends its waiting jobs, and workers delete their clones of it.
+  `org-model-api-keys` and `repo-selection-and-on-demand-workers` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md).
 - **A refused model key ends the run**, whoever owns it (ADR-018). Live run 10 went on for
   two minutes after its key was refused, and logged verdicts no judge had given.
   [Detail](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).

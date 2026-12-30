@@ -9,6 +9,7 @@
  */
 
 import type { CommissionInput } from '../contract/brief.js';
+import type { ModelKeySource } from '../contract/credentials.js';
 import {
   JOB_LEASE_MS,
   MAX_JOB_ATTEMPTS,
@@ -122,6 +123,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       commissionedBy: opts.commissionedBy ?? null,
       commissionedById: opts.commissionedById ?? null,
       keySource: null,
+      keyId: null,
     };
     this.#jobs.set(job.id, job);
     return job;
@@ -211,6 +213,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
         answeredBy: null,
         detail: null,
         keySource: null,
+        keyId: null,
       });
       this.#spend.grant({ ...job, input });
       const worker = this.#workers.get(workerId);
@@ -260,6 +263,12 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       if (worker?.currentJobId === jobId) worker.currentJobId = null;
       await this.#settleLate(jobId);
     });
+  }
+
+  /** Record whose model key the held job runs on, and the id of the org's. Nobody is billed for it here. */
+  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource, keyId: string | null): Promise<void> {
+    const job = this.#jobs.get(jobId);
+    if (job?.state === 'running' && job.workerId === workerId) Object.assign(job, { keySource: source, keyId });
   }
 
   async sweepExpiredParks(now: number): Promise<JobRecord[]> {

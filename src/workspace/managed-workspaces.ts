@@ -15,6 +15,7 @@ import { installDependencies } from './dependencies.js';
 import { makeRoom, type DiskLimits } from './eviction.js';
 import { tryLock } from './file-lock.js';
 import { prepareClone, type CloneSource } from './managed-clone.js';
+import { purgeRemoved, type RemovalsOf } from './purge.js';
 
 export interface ManagedWorkspacesOptions {
   /** The directory the clones live under. Workers on one host may share it. */
@@ -53,7 +54,7 @@ export class ManagedWorkspaces {
   async open(jobId: string, source: CloneSource): Promise<ManagedWorkspace> {
     const { root, limits, log, signal } = this.#o;
     const treeId = sanitizeTreeId(jobId);
-    const slot = await takeSlot(repoDir(root, source.repo, source.repoId), (path) => latestAttemptPath(path, treeId) !== null);
+    const slot = await takeSlot(repoDir(root, source.repo, source.repoId, source.removals), (path) => latestAttemptPath(path, treeId) !== null);
     try {
       if (!existsSync(slot.path)) await makeRoom(root, limits, log);
       const opts = { log, ...(signal !== undefined ? { signal } : {}) };
@@ -64,5 +65,10 @@ export class ManagedWorkspaces {
       throw err;
     }
     return { repoRoot: slot.path, release: () => slot.release() };
+  }
+
+  /** Delete the clones of repos an admin has removed since they were made. */
+  purgeRemoved(removalsOf: RemovalsOf): Promise<void> {
+    return purgeRemoved(this.#o.root, removalsOf, this.#o.log);
   }
 }

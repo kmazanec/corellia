@@ -8,7 +8,7 @@ timestamp: 2026-12-30T12:00:00-05:00
 
 # ADR-054: orgs choose the repos the factory works on, and workers bring their own clones
 
-**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (additive columns, `src/substrate/control-plane-schema.ts`)
+**Status:** Accepted · **Date:** 2026-12-30 · **Stretch:** no · **Contract:** yes (additive columns and `corellia_repo_removals`, `src/substrate/control-plane-schema.ts`)
 **Relates to:** ADR-016 (declared scripts, worktrees), ADR-042 (declared captures),
 ADR-051 (control plane and workers), ADR-052 (who may see and do what), ADR-053
 (per-job credentials), ADR-056 (claim rules)
@@ -40,8 +40,8 @@ and the claim rules (ADR-056) check it again under the claim lock.
 | `pending`, `error` | reserved for a worker preparing its clone | see below |
 
 **Enabling takes an admin of the repo and of its org.** The org pays for the jobs, so
-someone who only administers a repo cannot start spending. Configuring, disabling, and
-syncing take an admin of the repo. Reading its settings takes read access.
+someone who only administers a repo cannot start spending. Configuring, disabling,
+removing, and syncing take an admin of the repo. Reading its settings takes read access.
 
 **A repo is known by GitHub's id, not its name.** Every sync asks GitHub, as the App,
 for each registered repo by id, with a token that can read that one repo's metadata.
@@ -80,6 +80,30 @@ when an admin asks. The default branch follows GitHub's unless an admin chose on
 
 **Every change of standing is an event.** `repo-status-changed`, with the repo and who
 did it, commits in the same transaction as the row.
+
+### Removing a repo
+
+Disabling stops new jobs and keeps everything. Removing (`DELETE /api/repos/{owner}/{name}`,
+`src/substrate/pg-repo-removal.ts`) is for a repo the org is done with:
+
+| | On removal |
+|---|---|
+| the registration, its settings, its improvement envelope | deleted; a repo enabled again starts with none of them |
+| queued and parked jobs, and one whose worker went silent | end `blocked`, saying who removed the repo and what to do if the work is still wanted |
+| job records, the event log, spend, memory | kept: they are history |
+| workers' clones | deleted by each worker ([ADR-064](ADR-064-repo-agnostic-workers.md)), unpushed work included |
+
+- **It is refused while a job runs on the repo.** A run cannot be stopped from the console,
+  and it may be about to push. The refusal says to disable the repo first and wait. The
+  check holds the claim lock, so no job can start between it and the removal.
+- **It goes by GitHub's id.** Another org's jobs, and those of another repo that had the
+  name, are not touched. The operator's own jobs that name no id are for any checkout with
+  that name, so they go on waiting for one.
+- **It leaves a record**, `corellia_repo_removals`: the id, who, when, and how many times. The
+  record outlives a new registration, and the count tells clones made before a removal from
+  clones made after it without comparing clocks. A repo registered without an id leaves none.
+- **The log has it as `disabled`**, if the repo was still taking jobs. That is what it now is to
+  whoever follows the log, and the record says the rest.
 
 ### Declared scripts are code execution
 
@@ -143,6 +167,10 @@ refused, and a commission its caps cannot fund is refused without the figures.
 - `CORELLIA_WORKER_REPOS` must spell a repo as GitHub does, because the queue holds GitHub's
   spelling.
 - A script removed from the registry is still on jobs queued before that.
+- Only a factory admin can remove a `revoked` repo. Its own admins have no standing on it here
+  once the App has lost it, as with disabling.
+- A commission that races a removal can leave one job queued on a repo no longer registered.
+  It is held, saying so, until someone cancels it or enables the repo.
 - A suspension that is lifted again leaves every repo of that org to be enabled by hand.
 - The console cannot tell whether a worker's host has a house key. An org granted one that is
   missing is told so when its job is claimed.
@@ -160,5 +188,7 @@ refused, and a commission its caps cannot fund is refused without the figures.
   a worker executes, and the check is the only thing between them.
 - **Restore a revoked repo when access returns.** Convenient after a suspension, but then a
   replayed or mistaken grant starts work no one asked for.
+- **Stop running jobs when a repo is removed.** One step fewer, but the console has no way to
+  stop a run, and one cut off part-way through a push leaves a branch nobody asked for.
 - **Trust the webhook's payload for renames.** It is quicker by one request, and wrong when
   deliveries arrive late or out of order.
