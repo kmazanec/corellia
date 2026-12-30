@@ -14,9 +14,11 @@
 
 import {
   costSummary,
+  goalRuns,
   projectGoalTree,
   type FactoryEvent,
   type Goal,
+  type GoalRun,
   type GoalState,
   type GoalTreeNode,
   type UsageTotals,
@@ -51,6 +53,7 @@ interface Job {
   goalIds: Set<string>;
   summary?: JobSummary;
   tree?: GoalTreeNode;
+  runs?: GoalRun[];
 }
 
 export class JobIndex {
@@ -70,6 +73,7 @@ export class JobIndex {
     if (stored.event.type === 'goal-received') job.goalIds.add(stored.event.goalId);
     delete job.summary;
     delete job.tree;
+    delete job.runs;
     return jobId;
   }
 
@@ -88,6 +92,14 @@ export class JobIndex {
   tree(jobId: string): GoalTreeNode | undefined {
     const job = this.#jobs.get(jobId);
     return job && this.#tree(job);
+  }
+
+  /** How each goal in a job went. */
+  runs(jobId: string): GoalRun[] {
+    const job = this.#jobs.get(jobId);
+    if (!job) return [];
+    job.runs ??= goalRuns(job.events.map((s) => s.event));
+    return job.runs;
   }
 
   /** A job's events with `seq > after`, oldest first, at most `limit`. */

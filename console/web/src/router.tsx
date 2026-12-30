@@ -1,8 +1,11 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 
+import { isStatsWindow, type StatsWindow } from './api/stats';
+import { ArtifactsView } from './views/ArtifactsView';
 import { Dashboard } from './views/Dashboard';
 import { JobView } from './views/JobView';
 import { Shell } from './views/Shell';
+import { StatsView } from './views/StatsView';
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -20,7 +23,25 @@ const jobRoute = createRoute({
   },
 });
 
-export const router = createRouter({ routeTree: rootRoute.addChildren([dashboardRoute, jobRoute]) });
+const artifactsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/jobs/$jobId/artifacts',
+  component: function ArtifactsRoute() {
+    const { jobId } = artifactsRoute.useParams();
+    return <ArtifactsView key={jobId} jobId={jobId} />;
+  },
+});
+
+const statsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/stats',
+  validateSearch: (search: Record<string, unknown>): { window?: StatsWindow } => (isStatsWindow(search['window']) ? { window: search['window'] } : {}),
+  component: function StatsRoute() {
+    return <StatsView window={statsRoute.useSearch().window ?? '30d'} />;
+  },
+});
+
+export const router = createRouter({ routeTree: rootRoute.addChildren([dashboardRoute, jobRoute, artifactsRoute, statsRoute]) });
 
 declare module '@tanstack/react-router' {
   interface Register {

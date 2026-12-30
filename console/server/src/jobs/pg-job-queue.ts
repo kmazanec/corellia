@@ -9,17 +9,31 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
 import { corelliaJobs, corelliaWorkers } from '../db/schema.js';
-import type { CommissionInput, EnqueueOptions, JobCommandResult, JobQueue, JobRecord, JobState, WorkerRecord } from '../factory.js';
+import {
+  PgWorkerLink,
+  type CommissionInput,
+  type EnqueueOptions,
+  type HoldReporter,
+  type JobCommandResult,
+  type JobHold,
+  type JobQueue,
+  type JobRecord,
+  type JobState,
+  type WorkerRecord,
+} from '../factory.js';
 
 type Db = NodePgDatabase;
 
-export class PgJobQueue implements JobQueue {
+export class PgJobQueue implements JobQueue, HoldReporter {
   readonly #db: Db;
   readonly #now: () => number;
+  /** The claim rules live with the workers' side; asking it is what keeps the two from disagreeing. */
+  readonly #claims: HoldReporter;
 
   constructor(pool: pg.Pool, opts: { now?: () => number } = {}) {
     this.#db = drizzle(pool);
     this.#now = opts.now ?? (() => Date.now());
+    this.#claims = new PgWorkerLink(pool, { now: this.#now });
   }
 
   async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
@@ -66,6 +80,10 @@ export class PgJobQueue implements JobQueue {
 
   workers(): Promise<WorkerRecord[]> {
     return this.#db.select().from(corelliaWorkers).orderBy(asc(corelliaWorkers.id));
+  }
+
+  holds(): Promise<JobHold[]> {
+    return this.#claims.holds();
   }
 
   /** Move a job out of `from` with `patch`, or say why it could not move. */

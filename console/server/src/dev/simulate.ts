@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import { sampleRun, type FactoryEvent, type SampleOutcome } from '../factory.js';
+import { withArtifacts } from './sample-artifacts.js';
 
 const path = resolve(process.argv[2] ?? 'out/console-dev/events.jsonl');
 const speedMs = Number(process.env['SIMULATE_STEP_MS'] ?? 700);
@@ -32,7 +33,7 @@ writeFileSync(path, '');
 const now = Date.now();
 const timeline: { step: number; event: FactoryEvent }[] = [];
 JOBS.forEach((job, i) => {
-  const events = sampleRun({
+  const run = sampleRun({
     jobId: `sim-${i + 1}-${now.toString(36)}`,
     title: job.title,
     startAt: now,
@@ -40,6 +41,7 @@ JOBS.forEach((job, i) => {
     stepMs: speedMs,
     ...(job.modules ? { modules: job.modules } : {}),
   });
+  const events = withArtifacts(run);
   events.forEach((event, k) => timeline.push({ step: job.delaySteps + k, event }));
 });
 timeline.sort((a, b) => a.step - b.step);

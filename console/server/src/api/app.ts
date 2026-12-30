@@ -14,6 +14,7 @@ import { Hono } from 'hono';
 import type { JobQueue } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import type { ReadModel } from '../read-model/read-model.js';
+import { artifactsRoutes } from './artifacts-routes.js';
 import { authenticate, identifier, type ApiEnv } from './auth.js';
 import { commandRoutes } from './commands-routes.js';
 import { fleetRoutes } from './fleet-routes.js';
@@ -23,6 +24,7 @@ import { meRoutes } from './me-routes.js';
 import { orgsRoutes } from './orgs-routes.js';
 import { signInRoutes, signOutRoutes } from './session-routes.js';
 import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
+import { statsRoutes } from './stats-routes.js';
 import { streamRoutes, type StreamOptions } from './streams.js';
 
 export interface AppDeps extends StreamOptions {
@@ -60,6 +62,8 @@ export function createApp({ model, token, queue, identity, now = Date.now, ...st
     .route('/', setupRoutes(identity))
     .route('/', orgsRoutes(identity))
     .route('/', jobsRoutes(model))
+    .route('/', artifactsRoutes(model, now))
+    .route('/', statsRoutes(model, now))
     .route('/', commandRoutes(model, queue, identity))
     .route('/', fleetRoutes(model, now))
     .route('/', streamRoutes(model, { now, ...stream }));

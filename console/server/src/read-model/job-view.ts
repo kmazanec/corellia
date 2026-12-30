@@ -8,8 +8,9 @@
  * are views of the log alone. A queued job has a row and no events yet.
  */
 
-import type { JobBrief, JobRecord, JobState } from '../factory.js';
+import type { JobBrief, JobHold, JobRecord, JobState } from '../factory.js';
 import type { JobSummary } from './job-index.js';
+import { waitOf, type JobWait } from './job-wait.js';
 
 export type JobStatus = JobState;
 
@@ -25,6 +26,8 @@ export interface JobQueueView {
   brief: JobBrief | null;
   answer: string | null;
   detail: string | null;
+  /** Why a queued job has not started; null in any other state. */
+  waiting: JobWait | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -46,7 +49,7 @@ export interface JobView {
   queue: JobQueueView | null;
 }
 
-export function jobView(summary: JobSummary | undefined, record: JobRecord | undefined): JobView | undefined {
+export function jobView(summary: JobSummary | undefined, record: JobRecord | undefined, hold?: JobHold): JobView | undefined {
   if (!summary && !record) return undefined;
   const queue: JobQueueView | null = record
     ? {
@@ -59,6 +62,7 @@ export function jobView(summary: JobSummary | undefined, record: JobRecord | und
         brief: record.brief,
         answer: record.answer,
         detail: record.detail,
+        waiting: waitOf(record, hold),
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       }

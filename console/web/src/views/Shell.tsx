@@ -17,9 +17,12 @@ export function Shell() {
           </Link>
           <span className="annot tracking-[0.32em]">Operator Console</span>
         </div>
-        <nav className="flex items-center gap-6 font-mono text-[10.5px] uppercase tracking-[0.14em]">
+        <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[10.5px] uppercase tracking-[0.14em]">
           <Link to="/" className="text-line-soft hover:text-brass-bright [&.active]:text-brass" activeOptions={{ exact: true }}>
             Jobs
+          </Link>
+          <Link to="/stats" className="text-line-soft hover:text-brass-bright [&.active]:text-brass">
+            Goal types
           </Link>
           {me.data?.viewer && me.data.installUrl ? (
             <a href={me.data.installUrl} className="text-line-soft hover:text-brass-bright">

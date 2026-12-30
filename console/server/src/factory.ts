@@ -15,7 +15,19 @@ export {
   type GoalState,
   type GoalTreeNode,
 } from '../../../src/eventlog/goal-tree.js';
-export { costSummary, traceStats, type UsageTotals } from '../../../src/eventlog/projections.js';
+export {
+  costSummary,
+  projectKnowledge,
+  traceStats,
+  type ArtifactFreshness,
+  type UsageTotals,
+} from '../../../src/eventlog/projections.js';
+export { goalRuns, recordByGoalType, type GoalRun, type GoalTypeRecord } from '../../../src/eventlog/goal-runs.js';
+export { projectAssets, projectFacts } from '../../../src/eventlog/external-world.js';
+export type { FactStanding } from '../../../src/contract/external-evidence.js';
+export { parseAcceptanceCriteria } from '../../../src/library/acceptance-criteria.js';
+export { externalNeedsProblem } from '../../../src/library/external-needs.js';
+export type { ExternalNeeds } from '../../../src/contract/external-needs.js';
 export { loadDotEnv } from '../../../src/env.js';
 export type {
   ClaimedJob,

@@ -37,7 +37,7 @@ export function Dashboard() {
 
       <Tally jobs={jobs ?? []} />
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Panel title="Ledger" aside={<span className="annot">{jobs ? `${jobs.length} jobs` : '…'}</span>}>
           {error ? <p className="font-mono text-[12px] text-oxblood-bright">{error.message}</p> : null}
           {jobs && jobs.length === 0 ? <Empty /> : null}
@@ -92,6 +92,7 @@ function Ledger({ jobs, now }: { jobs: Job[]; now: number }) {
                   {job.queue ? `${job.queue.repo} · ` : ''}
                   {job.jobId}
                 </span>
+                <Held job={job} />
               </Cell>
               <Cell>
                 <StateMark state={job.status} />
@@ -106,6 +107,13 @@ function Ledger({ jobs, now }: { jobs: Job[]; now: number }) {
       </Table>
     </div>
   );
+}
+
+/** Why a queued job is not simply waiting its turn; nothing when it is. */
+function Held({ job }: { job: Job }) {
+  const waiting = job.queue?.waiting;
+  if (!waiting || waiting.reason === 'next-free-worker') return null;
+  return <span className="mt-1 block font-prose text-[13.5px] text-paper-2">{waiting.explanation}</span>;
 }
 
 function workerLabel(job: Job): string {

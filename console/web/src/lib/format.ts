@@ -28,3 +28,18 @@ export function ago(ms: number, now: number): string {
 export function count(n: number): string {
   return n.toLocaleString('en-US');
 }
+
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  return n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** `part` of `whole` as a whole percentage; a dash when there is no whole. */
+export function percent(part: number, whole: number): string {
+  return whole === 0 ? '—' : `${Math.round((100 * part) / whole)}%`;
+}
+
+/** A day and a time, for something that is not from today. */
+export function when(ms: number): string {
+  return new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
