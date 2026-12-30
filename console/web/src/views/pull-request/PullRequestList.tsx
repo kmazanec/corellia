@@ -34,10 +34,8 @@ function Line({ pullRequest, now }: { pullRequest: PullRequest; now: number }) {
       </div>
       <p className="font-prose text-[14px] text-paper-2 [overflow-wrap:anywhere]">{sentence}</p>
       <p className="font-mono text-[10.5px] text-line-soft [overflow-wrap:anywhere]">
-        <OnGitHub pullRequest={pullRequest} /> · {roundsOf(revisions.length)} · {ago(ended?.at ?? standing?.since ?? openedAt, now)}
+        <OnGitHub pullRequest={pullRequest} /> · {revisions.length === 1 ? '1 revision' : `${revisions.length || 'no'} revisions`} · {ago(ended?.at ?? standing?.since ?? openedAt, now)}
       </p>
     </>
   );
 }
-
-const roundsOf = (n: number): string => (n === 0 ? 'not revised' : n === 1 ? 'revised once' : `revised ${n} times`);

@@ -9,12 +9,12 @@ import { JOBS_KEY } from './live';
 
 /** For what no stream tells of: a pull request that was just opened, and pages that follow no jobs. */
 const REFRESH_MS = 30_000;
-const PULL_REQUESTS = ['pull-requests'] as const;
+export const PULL_REQUESTS_KEY = ['pull-requests'] as const;
 
 /** Those the reader may see, open ones first; only those on `repo`, when one is given. */
 export function usePullRequests(repo?: string) {
   return useQuery({
-    queryKey: [...PULL_REQUESTS, 'list', repo ?? null],
+    queryKey: [...PULL_REQUESTS_KEY, 'list', repo ?? null],
     queryFn: async () => (await json(await api['pull-requests'].$get({ query: repo === undefined ? {} : { repo } }))).pullRequests,
     refetchInterval: REFRESH_MS,
   });
@@ -23,7 +23,7 @@ export function usePullRequests(repo?: string) {
 /** Those a job opened, and the one it revises. */
 export function useJobPullRequests(jobId: string) {
   return useQuery({
-    queryKey: [...PULL_REQUESTS, 'job', jobId],
+    queryKey: [...PULL_REQUESTS_KEY, 'job', jobId],
     queryFn: async () => json(await api.jobs[':jobId']['pull-requests'].$get({ param: { jobId } })),
     refetchInterval: REFRESH_MS,
   });
@@ -36,7 +36,7 @@ export type ReviewItem = Revision['items'][number];
 /**
  * Read them all again as soon as a job behind one of `pullRequests` has moved, as
  * far as the page's streams tell. What happens to a pull request is logged under
- * the job that opened it, and a round moves with its own job.
+ * the job that opened it, and a revision moves with its own job.
  */
 export function useKeptCurrent(pullRequests: readonly PullRequest[] | undefined): void {
   const { data: jobs } = useQuery<Job[]>({ queryKey: JOBS_KEY, enabled: false });
@@ -49,7 +49,7 @@ export function useReadAgainOn(news: string | null): void {
   const last = useRef<string | null>(null);
   useEffect(() => {
     if (news === null || news === last.current) return;
-    if (last.current !== null) void queryClient.invalidateQueries({ queryKey: PULL_REQUESTS });
+    if (last.current !== null) void queryClient.invalidateQueries({ queryKey: PULL_REQUESTS_KEY });
     last.current = news;
   }, [news, queryClient]);
 }
@@ -81,5 +81,5 @@ export function useResumePullRequest({ openedBy, number }: PullRequest) {
 /** Whatever became of it: one that was refused may mean the pull request has changed. */
 function useReadAgain() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: PULL_REQUESTS });
+  return () => queryClient.invalidateQueries({ queryKey: PULL_REQUESTS_KEY });
 }

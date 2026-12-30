@@ -16,9 +16,9 @@ const MOST_USD = 1000;
 /** What the reader may tell the factory about it now, which is nothing once it has ended or without write access to its repo. */
 export function Directions({ pullRequest }: { pullRequest: PullRequest }) {
   const { writes } = repoStanding(useViewer(), useFleet().data?.repos.find((row) => row.repo === pullRequest.repo)?.permission);
-  const { turn, label } = saidOf(pullRequest);
+  const { turn } = saidOf(pullRequest);
   if (!writes || turn === 'over' || pullRequest.unwatched !== null) return null;
-  const waits = turn === 'nobody' || label === 'Stuck';
+  const waits = turn === 'nobody' || pullRequest.standing?.is === 'stuck';
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Resume pullRequest={pullRequest} waits={waits} />

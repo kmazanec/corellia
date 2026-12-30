@@ -638,6 +638,11 @@ on a line, in a review, or in the conversation in a comment that starts with `/c
 `/corellia stop`, anywhere on the pull request, has the factory leave it alone, and
 `/corellia resume` has it go on. When it can go no further it says why in one comment.
 
+The console's **Pull requests** page has them all, first those that need a person: ready to
+merge, or stuck and why. On the page of the job that opened one, anyone who can write to the
+repo can have the factory leave it alone, or go on with more dollars: each time at most what
+the repo allows one job, and within the org's caps.
+
 **What it costs.** Every revision is paid from what the first job left of its spend ceiling
 ($15 for a job that named none), counts against the org's caps, and runs on the repo's
 settings as they are then. There are at most ten for a pull request, and three in a row in
@@ -645,7 +650,7 @@ which no person has said anything new, until somebody says to resume.
 
 It is on for every enabled repo, and for the pull requests that were open before the control
 plane could do this: comment `/corellia stop` on those it should leave alone before you
-update. To turn it off for a repo:
+update. To turn it off for a repo, clear **Follow the pull requests it opens here** on its page, or:
 
 ```bash
 api -X PATCH $URL/api/repos/acme/widgets -d '{"followPullRequests":false}'

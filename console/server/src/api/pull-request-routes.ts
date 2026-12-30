@@ -16,7 +16,7 @@ import { actorOf } from './actor.js';
 import type { ApiEnv } from './auth.js';
 import { refuse, requireSteerableJob, requireVisibleJob, seesSpend, viewFor } from './authorization.js';
 import { PullRequest, PullRequestNumber, ResumePullRequestRequest, RevisionInFull } from './pull-request-schemas.js';
-import { itemsOf, pullRequestView } from './pull-request-view.js';
+import { itemsOf, pullRequestView, repoOf } from './pull-request-view.js';
 import { ErrorBody, JobId, refusals } from './schemas.js';
 import { apiRouter } from './wire.js';
 
@@ -73,12 +73,11 @@ export function pullRequestRoutes(model: ReadModel, directions: PullRequestDirec
     .openapi(list, async (c) => {
       const view = await viewFor(c);
       const { repo } = c.req.valid('query');
-      const seen = model.pullRequests.all().filter(({ pullRequest: { openedBy } }) => {
-        const job = model.job(openedBy);
-        return job !== undefined && view.seesJob(job);
+      const shown = model.pullRequests.all().filter((record) => {
+        const job = model.job(record.pullRequest.openedBy);
+        return job !== undefined && view.seesJob(job) && (repo === undefined || repoKey(repoOf(record, model)) === repoKey(repo));
       });
-      const shown = [...seen].sort(openFirst).map((record) => pullRequestView(record, model));
-      return c.json({ pullRequests: shown.filter((p) => repo === undefined || repoKey(p.repo) === repoKey(repo)).slice(0, PAGE) }, 200);
+      return c.json({ pullRequests: shown.sort(openFirst).slice(0, PAGE).map((record) => pullRequestView(record, model)) }, 200);
     })
     .openapi(ofJob, async (c) => {
       const { jobId } = await requireVisibleJob(c, model, c.req.valid('param').jobId);

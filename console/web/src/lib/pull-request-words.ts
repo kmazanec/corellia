@@ -66,13 +66,13 @@ const OUTCOMES: Record<NonNullable<ReviewItem['outcome']>, { tone: Tone; label: 
   'out-of-scope': { tone: 'off', label: 'Outside this work' },
 };
 
-/** What became of one thing a round was given. `over` says that the round has ended, and will answer no more. */
+/** What became of one thing a revision was given. `over` says that the revision has ended, and will answer no more. */
 export function outcomeOf({ outcome }: Pick<ReviewItem, 'outcome'>, over: boolean): { tone: Tone; label: string } {
   if (outcome !== null) return OUTCOMES[outcome];
   return over ? { tone: 'bad', label: 'No answer' } : { tone: 'waiting', label: 'No answer yet' };
 }
 
-/** What a round was given, in a line: "2 comments by ada and the failed check test". */
+/** What a revision was given, in a line, such as "2 comments by ada and a failed check (test)". */
 export function givenInShort(items: readonly Pick<ReviewItem, 'kind' | 'by' | 'check'>[]): string {
   const comments = items.filter((i) => i.kind === 'comment');
   const checks = items.filter((i) => i.kind === 'check');
@@ -88,7 +88,7 @@ export function givenInShort(items: readonly Pick<ReviewItem, 'kind' | 'by' | 'c
 /** What one of them is, before what it says. */
 export function headingOf({ kind, by, check, path, line }: ReviewItem): string {
   if (kind === 'conflict') return 'It does not merge cleanly';
-  if (kind === 'check') return check === null ? 'A check failed' : `The check ${check} failed`;
+  if (kind === 'check') return check === null ? 'A check failed' : `The check “${check}” failed`;
   const where = path === null ? '' : ` on ${path}${line === null ? '' : `, line ${line}`}`;
   return `${by ?? 'Somebody'} commented${where}`;
 }

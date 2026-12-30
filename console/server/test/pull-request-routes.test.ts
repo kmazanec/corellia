@@ -83,7 +83,25 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
     expect(await told()).toMatchObject([{ by: 'operator token' }]);
   });
 
-  it('lists open ones first, each with its standing, its rounds, and what is left to spend', async () => {
+  it('says why one has not been looked at: its job is still at work, or its repo is not followed or not enabled', async () => {
+    const { repos } = h.console.identity;
+    const why = async () => (await list(ana)).map((p) => [p.number, p.beingWritten, p.unwatched]).sort();
+    await begun('job-2', 'open-pr');
+    await h.opened('job-2', 8, 'running');
+    expect(await why()).toEqual([[7, false, null], [8, true, null]]);
+
+    await repos.configure(REPO, { followPullRequests: false }, 'ana');
+    expect(await why()).toEqual([[7, false, 'not-followed'], [8, true, 'not-followed']]);
+    expect((await resume(ana)).status).toBe(422);
+
+    await repos.configure(REPO, { followPullRequests: true }, 'ana');
+    await repos.disable(REPO, 'ana');
+    expect(await why()).toEqual([[7, false, 'repo-not-enabled'], [8, true, 'repo-not-enabled']]);
+    expect((await resume(ana)).status).toBe(422);
+    expect(await told()).toEqual([]);
+  });
+
+  it('lists open ones first, each with its standing, its revisions, and what is left to spend', async () => {
     const { item, jobId } = await asked('Rename this');
     h.console.advance(MINUTE);
     const merged = await opened('job-2', 8);
@@ -125,7 +143,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
     await begun(jobId, 'update-pr');
     await h.finish(jobId, { push: pull, answers: [item] });
     expect((await ofJob(jobId)).revision!.items).toMatchObject([{ outcome: 'done', answer: { text: 'Done.' } }]);
-    // The job that opened it links to its rounds, without what anybody wrote.
+    // The job that opened it links to its revisions, without what anybody wrote.
     const origin = await ofJob('job-1');
     expect(origin.revision).toBeNull();
     expect(origin.opened).toMatchObject([{ revisions: [{ jobId, items: [{ id: item, outcome: 'done' }] }] }]);

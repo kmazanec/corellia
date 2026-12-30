@@ -1,4 +1,4 @@
-/** On a revision's page: which pull request it is a round of, and everything it was given with the answer to each. */
+/** On a revision's page: which pull request it revises, and everything it was given with the answer to each. */
 
 import { Link } from '@tanstack/react-router';
 
@@ -11,11 +11,11 @@ import { OnGitHub } from './OnGitHub';
 
 const UNDER_WAY: readonly (JobStatus | null)[] = ['queued', 'running', 'parked', null];
 
-export function RoundPanel({ jobId, revision: { pullRequest, round, items } }: { jobId: string; revision: Revision }) {
+export function RevisionPanel({ jobId, revision: { pullRequest, round, items } }: { jobId: string; revision: Revision }) {
   const status = pullRequest.revisions.find((r) => r.jobId === jobId)?.status ?? null;
   const over = !UNDER_WAY.includes(status);
   return (
-    <Panel title={`Round ${round} of a pull request`} aside={<span className="annot">{items.length === 1 ? '1 thing to do' : `${items.length} things to do`}</span>}>
+    <Panel title={`Revision ${round} of a pull request`} aside={<span className="annot">{items.length === 1 ? '1 thing to deal with' : `${items.length} things to deal with`}</span>}>
       <p className="mb-3 font-prose text-[15px] text-paper-2 [overflow-wrap:anywhere]">
         This job revises <OnGitHub pullRequest={pullRequest} />, which was opened by the job{' '}
         <Link to="/jobs/$jobId" params={{ jobId: pullRequest.openedBy }} className="text-brass-bright underline decoration-brass/50 underline-offset-2 hover:decoration-brass-bright">

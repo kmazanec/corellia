@@ -89,7 +89,7 @@ export function describeEvent(e: FactoryEvent, lengths: Record<string, number> =
     case 'pr-standing-changed':
       return { kind: `pr·${e.standing}`, text: e.reason, tone: STANDING_TONES[e.standing] };
     case 'pr-revision-queued':
-      return { kind: 'pr·revision', text: `round ${e.round} is queued as job ${e.jobId}, with ${lengthOf('items', e.items)} thing(s) to do`, tone: 'active' };
+      return { kind: 'pr·revision', text: `revision ${e.round} is queued as job ${e.jobId}, with ${lengthOf('items', e.items)} thing(s) to deal with`, tone: 'active' };
     case 'pr-directed':
       return { kind: `pr·${e.action}`, text: e.action === 'stop' ? `${e.by} told the factory to leave it alone` : `${e.by} told the factory to go on${e.allowUsd === undefined ? '' : `, with ${dollars(e.allowUsd)} more to spend`}`, tone: 'human' };
     case 'pr-concluded':

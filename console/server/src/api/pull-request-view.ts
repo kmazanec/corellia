@@ -24,7 +24,7 @@ export function pullRequestView(record: PullRequestRecord, model: ReadModel): Sh
   return {
     url,
     number,
-    repo: origin?.queue?.repo ?? parsePullRequestUrl(url)!.repo,
+    repo: repoOf(record, model),
     branch: line(branch),
     title: line(origin?.title ?? openedBy),
     openedBy,
@@ -42,6 +42,11 @@ export function pullRequestView(record: PullRequestRecord, model: ReadModel): Sh
     money: money(record, model),
     unwatched: whyUnwatched(origin, model),
   };
+}
+
+/** The repo by the name it has now, as far as is known. */
+export function repoOf({ pullRequest: { openedBy, url } }: PullRequestRecord, model: ReadModel): string {
+  return model.job(openedBy)?.queue?.repo ?? parsePullRequestUrl(url)!.repo;
 }
 
 /** Everything a revision was given, in the order the log has it, with its answer to each. */

@@ -55,7 +55,7 @@ summary.
 | `src/pull-requests/` | Where each pull request the factory opened stands, when it is revised, and how it ended (ADR-066). |
 | `src/replay/` | `corellia replay`: runs a recorded log through today's engine and reports where it differs. |
 | `console/server/` | The control plane (ADR-050/051): a read-model over the event log served as a typed REST + SSE API. Its own npm workspace; the factory never imports it. |
-| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, goal-type stats, the work the factory proposes, and the settings of orgs, repos, and the factory. |
+| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, goal-type stats, the work the factory proposes, the pull requests it opened, and the settings of orgs, repos, and the factory. |
 
 ---
 
@@ -243,7 +243,9 @@ goal tree as it fans out, its trace, and a per-goal inspector. A job's artifacts
 page shows what it produced (files, acceptance results, pull requests, knowledge,
 and lookups), and the goal types page shows how often each kind of goal works the
 first time and what it costs. **Proposals** holds the work the factory would like to
-do, for a person to accept or reject. **Orgs** has a page for each org with its model
+do, for a person to accept or reject. **Pull requests** has those the factory opened:
+which are ready for a person to merge, which are stuck and why, and which it is still
+working on. **Orgs** has a page for each org with its model
 keys, repos, spend caps, and billing, and **Factory** has what a factory admin sets.
 The server behind it also sees the factory's own pull requests through review: failing
 checks, comments, and conflicts become revisions
@@ -258,7 +260,7 @@ do what: [ADR-052](docs/adrs/ADR-052-github-app-identity.md).
 FRONT_DOOR_TOKEN=… DATABASE_URL=postgres://… npm run console:server   # API on :8090
 npm run console:web                                                    # UI on :5173 (proxies /api)
 
-# No model needed: synthetic concurrent jobs written live to a JSONL log
+# No model needed: synthetic concurrent jobs, and a pull request under review, written live to a JSONL log
 npm run console:simulate -- out/console-dev/events.jsonl
 FRONT_DOOR_TOKEN=dev CONSOLE_EVENTS_JSONL=out/console-dev/events.jsonl npm run console:server
 ```
