@@ -146,6 +146,7 @@ describe('milestone loop', () => {
     const store = new MemoryEventStore();
     const treeState = createTreeState(1);
     let ceilingReached = false;
+    const asked: string[] = [];
 
     const finalReport = await runMilestoneLoop({
       goal: makeGoal(),
@@ -177,7 +178,9 @@ describe('milestone loop', () => {
           diffDigest: ['unmet:c2'],
         });
       },
-      raiseBrief: async () => {},
+      raiseBrief: async (brief) => {
+        asked.push(brief.question);
+      },
       ceilingReachedOnce: async () => {
         ceilingReached = true;
       },
@@ -190,7 +193,9 @@ describe('milestone loop', () => {
     expect(ceilingReached).toBe(true);
     expect(assessed).toHaveLength(2);
     expect(assessed.at(-1)).toMatchObject({ outcome: 'halt-ceiling' });
+    expect(asked).toEqual([expect.stringMatching(/ceiling of \$1\.00 reached.*Run it again/)]);
     expect(finalReport.blockers).toEqual([
+      ...asked,
       'Acceptance criteria not yet met (1/2): c2 (missing docs)',
       'judge-acceptance did not pass: not shippable',
     ]);

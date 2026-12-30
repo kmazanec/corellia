@@ -43,6 +43,15 @@ export interface ChildPlan {
   intent?: Intent;
 }
 
+/** How long a person gets to answer: a full day, so nobody has to be watching when the question is asked. */
+export const PERSON_ANSWER_MS = 24 * 60 * 60 * 1000;
+
+/** What a grant lets one commission do: change these sensitive paths, and run these gated goal types. */
+export interface Authority {
+  paths: string[];
+  goalTypes: string[];
+}
+
 /**
  * A typed question to a human when a goal lacks the information to proceed
  * responsibly — never a transcript. Every brief carries a deadline and a safe
@@ -58,6 +67,14 @@ export interface DecisionBrief {
   links: string[];
   /** Milliseconds before `onTimeout` fires. */
   deadlineMs: number;
+  /**
+   * True when only a person can answer, so the commission waits for one until
+   * the deadline. Absent on a brief that records why a goal stopped: nobody is
+   * asked, `onTimeout` applies at once, and the goal's parent decides what next.
+   */
+  waits?: true;
+  /** Set on an authority gate's question: what the answer `grant` allows. */
+  authority?: Authority;
   /**
    * The safe default when the deadline passes — required by the schema so a
    * safe default always exists:

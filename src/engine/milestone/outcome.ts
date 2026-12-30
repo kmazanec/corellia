@@ -48,9 +48,9 @@ export function extractCriteriaArtifact(
 }
 
 /**
- * The report of a loop that stopped short. A question the planner stopped on
- * leads: it says why no further round would help, where the unmet criteria only
- * say what is missing.
+ * The report of a loop that stopped short. The question it stopped on leads: it
+ * says why no further round would help, where the unmet criteria only say what is
+ * missing.
  */
 export function withUnmetAcceptanceBlockers(
   report: Report,

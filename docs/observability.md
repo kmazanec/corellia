@@ -186,7 +186,7 @@ webhook), and ignores every other event.
 
 | Event | Payload `kind` | Salient fields |
 | --- | --- | --- |
-| `blocked` | `blocked` | `question`, `options`, `deadline` (absolute ms), `onTimeout`, `resolution`, `answerRoute` (`/intents/<id>/answer`) |
+| `blocked` | `blocked` | `question`, `resolution`; while the question is still open (`resolution: park`) also `options`, `deadline` (absolute ms), `onTimeout`, `answerRoute` (`/intents/<id>/answer`) |
 | `parked` | `parked` | `question`, `deadline` (from `ttlMs`), `answerRoute` |
 | `resumed` | `resumed` | `answer` |
 | `pr-opened` | `pr-opened` | `url`, `branch` |

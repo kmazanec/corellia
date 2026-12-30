@@ -60,3 +60,44 @@ freeze-by-reflex.
   park/TTL), engine brief fallback in `src/engine/engine.ts`.
 - Any new run-owner (daemon, replay harness) must install exactly one brief
   authority before spawning the tree.
+
+## Amendment (2026-12-30): a question waits for the person it is for
+
+The Listener gave every brief its `onTimeout` value the moment it was raised, so a
+question that defaulted to `deny` was refused before anyone could see it.
+
+**A brief says whether it waits.** `DecisionBrief.waits` marks a question only a
+person can answer: an authority gate, the spend ceiling, a finding a judge
+escalated, and a planner's own question. A brief without it records why a goal
+stopped (an unknown type, a spent budget, repeated failure). It takes its
+`onTimeout` at once and its parent re-plans, as before.
+
+**The commission parks, whichever goal asked.** Goal ids start with their root's,
+so the Listener finds the commission from the goal (`src/listener/question-desk.ts`).
+A tree that ends with blockers waits on the last question it left open. A tree that
+ends clean did not need the answer. A park is not a finished run and mints no
+improvement work.
+
+**Waiting ends.** Every engine or planner question gets 24 hours
+(`PERSON_ANSWER_MS`). A model's own deadline is ignored, because it cannot know when
+someone is at a desk. At the deadline the question takes its `onTimeout`: `deny`
+closes it, anything else bounces it.
+
+| Where the run is | Who waits, and who ends it |
+|---|---|
+| The daemon | It holds the park, sweeps it on its tick, and takes it up again after a restart |
+| The queue | The job is `parked`, and any worker's sweep ends it |
+| A script (`unattended: true`) | Nobody can answer later, so the timeout value applies at once |
+
+**An answer goes on or ends it.** `deny`, or anything but a grant where authority was
+asked for, ends the commission without another run. Anything else runs it again from
+the top with every answer so far in the root's memories. An answer and the deadline
+cannot both settle one question. Everything the Listener needs is read back from the
+log (`src/listener/questions.ts`), so another worker can resume it.
+
+The event contract gained two optional fields: `resumed.by`, who answered, and
+`parked.heldBy`, set by a daemon on the parks it will take up again, so that it
+leaves the queue's parks alone when both share a database.
+
+Accepted costs: a tree that needs two grants asks for one at a time, and each answer
+starts the work again.

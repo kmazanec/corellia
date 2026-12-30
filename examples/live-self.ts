@@ -241,8 +241,8 @@ const engine = buildLiveEngine({
 });
 
 const listener = standingEnvelope
-  ? new Listener({ engine, store, standingEnvelope })
-  : new Listener({ engine, store });
+  ? new Listener({ engine, store, unattended: true, standingEnvelope })
+  : new Listener({ engine, store, unattended: true });
 
 // ── Commission ─────────────────────────────────────────────────────────────────
 

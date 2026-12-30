@@ -123,7 +123,7 @@ const engine = buildLiveEngine({
   goldenCapture: true,
 });
 
-const listener = new Listener({ engine, store });
+const listener = new Listener({ engine, store, unattended: true });
 
 const commission: CommissionInput = {
   id: intentId,

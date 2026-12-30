@@ -4,7 +4,8 @@
  * Routes (ADR-026):
  *   POST /intents           — commission a new intent: a CommissionInput, or
  *                             `{ issue: "<slug>" }` for one in docs/issues/
- *   POST /intents/:id/answer — answer a parked intent
+ *   POST /intents/:id/answer — answer a parked intent: `{ answer, by? }`, where
+ *                             `by` names the person, for the record
  *   GET  /status            — project FrontDoorStatus
  *
  * Auth: every request must carry a Bearer token matching FRONT_DOOR_TOKEN.
@@ -30,6 +31,9 @@ import { isValidBudget } from './budget-input.js';
  * or if the body exceeds MAX_BODY_BYTES (defence against payload floods).
  */
 const MAX_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB
+
+/** The longest name `by` may give an answer. */
+const MAX_NAME_LENGTH = 200;
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -320,7 +324,11 @@ export class FrontDoorServer {
         return;
       }
 
-      const humanAnswer = (body as { answer: string }).answer;
+      const { answer: humanAnswer, by } = body as { answer: string; by?: unknown };
+      if (by !== undefined && (typeof by !== 'string' || by.trim() === '' || by.length > MAX_NAME_LENGTH)) {
+        sendError(res, 422, `Invalid field: by must be a name of at most ${MAX_NAME_LENGTH} characters`);
+        return;
+      }
 
       // Validate the intent is parked by checking status() before calling answer().
       // answer() returns a rejected Promise on unknown id; we gate on status first
@@ -333,7 +341,7 @@ export class FrontDoorServer {
       }
 
       // Intent is parked — call answer() and fire-and-forget the resumed run.
-      this.#listener.answer(intentId, humanAnswer).then(
+      this.#listener.answer(intentId, humanAnswer, by).then(
         () => {},
         () => {},
       );

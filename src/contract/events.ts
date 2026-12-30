@@ -15,6 +15,9 @@ import type { AcquiredAsset, ExternalFact } from './external-fact.js';
 import type { Proposal, ProposalDecision } from './proposal.js';
 import type { ReviewManifest } from './review.js';
 
+/** A process that takes up the parks it left when it starts again. */
+export type ParkHolder = 'daemon';
+
 /**
  * One thing that happened in the factory. A discriminated union on `type`; every
  * member carries `at` (wall-clock ms) and the `goalId` it concerns, so the log is
@@ -51,10 +54,14 @@ export type FactoryEvent =
   | { type: 'risk-classified'; at: number; goalId: string; risk: RiskClass }
   /** The authority gate resolved for a gated goal: the human granted or denied. */
   | { type: 'gate-decision'; at: number; goalId: string; resolution: 'granted' | 'denied' }
-  /** A goal was parked on a brief, holding for an answer up to a TTL. */
-  | { type: 'parked'; at: number; goalId: string; brief: DecisionBrief; ttlMs: number }
-  /** A parked goal resumed when its question was answered. */
-  | { type: 'resumed'; at: number; goalId: string; answer: string }
+  /**
+   * A goal was parked on a brief, holding for an answer up to a TTL. `heldBy` is
+   * the process that takes the park up again after a restart; absent when whoever
+   * ran the tree keeps the park somewhere of its own, as the job queue does.
+   */
+  | { type: 'parked'; at: number; goalId: string; brief: DecisionBrief; ttlMs: number; heldBy?: ParkHolder }
+  /** A parked goal resumed when its question was answered. `by` is who answered, when that is known. */
+  | { type: 'resumed'; at: number; goalId: string; answer: string; by?: string }
   /** The split-memo flywheel was consulted for a structural shape and its trust state. */
   | { type: 'pattern-consulted'; at: number; goalId: string; shape: string; status: 'none' | 'provisional' | 'trusted' }
   /** A split's outcome was recorded against its shape — the flywheel's write. */

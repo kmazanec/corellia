@@ -6,6 +6,7 @@ import type { CheckContext, GoalTypeDef, Registry } from '../../contract/goal-ty
 import type { Artifact, Report } from '../../contract/report.js';
 import type { RiskClass, SensitivityFact } from '../../contract/risk.js';
 import type { Finding, Verdict } from '../../contract/verdict.js';
+import type { GateAuthority } from '../authority-gate.js';
 import { debitTokenUsage } from '../budget-events.js';
 import { runDeterministicGate } from '../deterministic-gate.js';
 import { judgeLeafArtifact } from '../leaf-judge.js';
@@ -45,7 +46,7 @@ export async function evaluateAttemptArtifact(params: {
   now: () => number;
   checkContext: CheckContext | undefined;
   sensitivity: readonly SensitivityFact[];
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: ((brief: DecisionBrief) => Promise<'deny' | 'park' | 'bounce' | 'answered'>) | undefined;
   enforceToolCallBudget: boolean;
   goldenCapture: boolean;

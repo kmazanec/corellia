@@ -6,9 +6,10 @@ import type { CheckContext, Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { Artifact, Report } from '../contract/report.js';
-import type { RiskClass, SensitivityFact } from '../contract/risk.js';
+import type { SensitivityFact } from '../contract/risk.js';
 import type { ToolBroker } from '../contract/tool.js';
 import { createAttemptRunner } from './attempt/loop.js';
+import { noteClosedGates, type GateAuthority } from './authority-gate.js';
 import {
   ceilingReachedOnce,
   ceilingReport,
@@ -70,7 +71,7 @@ export function createRecursiveRunner(deps: {
   goldenCapture: boolean;
   enforceToolCallBudget: boolean;
   sensitivity: readonly SensitivityFact[];
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: () => ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
   patterns: PatternStore | undefined;
   knowledge: EngineKnowledge | undefined;
@@ -130,7 +131,7 @@ function enterRecursiveGoal(
     now: deps.now,
     sensitivity: deps.sensitivity,
     onGate: deps.onGate,
-    onBrief: deps.onBrief(),
+    onBrief: noteClosedGates(deps.onBrief(), treeState, 'entry'),
     hasReachedCeiling: () => hasReachedSpendCeiling(treeState),
   });
 }
@@ -192,7 +193,7 @@ function runSatisfyDecision(
     checkContextFor: deps.checkContextFor,
     sensitivity: deps.sensitivity,
     onGate: deps.onGate,
-    onBrief: deps.onBrief,
+    onBrief: () => noteClosedGates(deps.onBrief(), treeState, 'emission'),
     enforceToolCallBudget: deps.enforceToolCallBudget,
     goldenCapture: deps.goldenCapture,
     persistLeafKnowledge: deps.persistLeafKnowledge,

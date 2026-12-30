@@ -11,7 +11,7 @@
  * records the park without any post-hoc event scanning.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -622,10 +622,7 @@ describe('answer queues when scope is contested on resume', () => {
 
     // 'contest' is running; now call answer() — 'parked-one' should queue.
     const pResume = listener.answer('parked-one', 'go ahead');
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(listener.status().queued).toContain('parked-one');
+    await vi.waitFor(() => expect(listener.status().queued).toContain('parked-one'));
 
     // Unlock 'contest'.
     unlockContest();

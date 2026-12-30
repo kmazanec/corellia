@@ -2,7 +2,7 @@ import type { DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Report } from '../contract/report.js';
-import { blockedReport } from './reports.js';
+import { blockedReport, ceilingBrief } from './reports.js';
 import type { TreeState } from './tree-spend.js';
 
 type BriefResolution = 'deny' | 'park' | 'bounce' | 'answered';
@@ -75,13 +75,7 @@ export async function ceilingReport(params: {
   await ceilingReachedOnce(params);
   return runBlock({
     goal: params.goal,
-    brief: {
-      question: `Tree spend ceiling of $${params.treeState.ceilingUsd.toFixed(2)} reached (spent $${params.treeState.spentUsd.toFixed(4)}). Tree halted.`,
-      options: ['deny', 'park', 'bounce'],
-      links: [params.goal.id],
-      deadlineMs: 30_000,
-      onTimeout: 'deny',
-    },
+    brief: ceilingBrief(params.goal, params.treeState.spentUsd, params.treeState.ceilingUsd),
     store: params.store,
     now: params.now,
     onBrief: params.onBrief,

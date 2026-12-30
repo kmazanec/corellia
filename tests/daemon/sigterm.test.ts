@@ -14,12 +14,15 @@
 
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
+import type { FrontDoorStatus } from '../../src/contract/brief.js';
+import { PERSON_ANSWER_MS, type DecisionBrief } from '../../src/contract/decision.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
+import type { Goal } from '../../src/contract/goal.js';
 
 // Resolve the repo root and the tsx CLI from this test file's own location, so
 // the daemon spawns correctly from whatever worktree the suite runs in (never a
@@ -47,8 +50,35 @@ function readJsonlEvents(filePath: string): FactoryEvent[] {
   return events;
 }
 
-/** Wait for the daemon's HTTP server to respond to GET /status. */
-function waitReady(port: number, token: string, maxMs = 5000): Promise<void> {
+/** What a daemon leaves in its log when it stops with one intent waiting on a person. */
+function parkedByDaemon(id: string): FactoryEvent[] {
+  const at = Date.now();
+  const goal: Goal = {
+    id,
+    type: 'deliver-intent',
+    parentId: null,
+    title: id,
+    spec: {},
+    intent: 'production',
+    scope: ['src/'],
+    budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 },
+    memories: [],
+  };
+  const brief: DecisionBrief = {
+    question: 'Grant or deny?',
+    options: ['grant', 'deny'],
+    links: [id],
+    deadlineMs: PERSON_ANSWER_MS,
+    onTimeout: 'deny',
+  };
+  return [
+    { type: 'goal-received', at, goalId: id, goal },
+    { type: 'parked', at, goalId: id, brief, ttlMs: PERSON_ANSWER_MS, heldBy: 'daemon' },
+  ];
+}
+
+/** The first answer the daemon's HTTP server gives to GET /status. */
+function waitReady(port: number, token: string, maxMs = 5000): Promise<FrontDoorStatus> {
   const deadline = Date.now() + maxMs;
   return new Promise((resolve, reject) => {
     function attempt() {
@@ -60,12 +90,12 @@ function waitReady(port: number, token: string, maxMs = 5000): Promise<void> {
         { hostname: '127.0.0.1', port, path: '/status', method: 'GET',
           headers: { Authorization: `Bearer ${token}` } },
         (res) => {
-          res.resume(); // drain
-          if (res.statusCode === 200) {
-            resolve();
-          } else {
-            setTimeout(attempt, 100);
-          }
+          let body = '';
+          res.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+          res.on('end', () => {
+            if (res.statusCode === 200) resolve(JSON.parse(body) as FrontDoorStatus);
+            else setTimeout(attempt, 100);
+          });
         },
       );
       req.on('error', () => setTimeout(attempt, 100));
@@ -78,11 +108,12 @@ function waitReady(port: number, token: string, maxMs = 5000): Promise<void> {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('SIGTERM: clean shutdown with preserved worktrees', () => {
-  it('exits with code 0 and appends worktree-preserved events for running intents', async () => {
+  it('takes up the parks it left, and exits with code 0 on SIGTERM', async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), 'corellia-sigterm-'));
 
     try {
       const eventsPath = join(tmpDir, 'events.jsonl');
+      writeFileSync(eventsPath, parkedByDaemon('waiting').map((event) => `${JSON.stringify(event)}\n`).join(''));
       const token = 'sigterm-test-token';
       // Use a random high port to avoid collisions.
       const port = 19_100 + Math.floor(Math.random() * 900);
@@ -100,7 +131,7 @@ describe('SIGTERM: clean shutdown with preserved worktrees', () => {
             FRONT_DOOR_PORT: String(port),
             CORELLIA_EVENTS_PATH: eventsPath,
             CORELLIA_TICK_MS: '500',
-            // No DATABASE_URL → JSONL substrate
+            DATABASE_URL: '', // JSONL substrate
           },
           stdio: ['ignore', 'pipe', 'pipe'],
         },
@@ -111,8 +142,9 @@ describe('SIGTERM: clean shutdown with preserved worktrees', () => {
       child.stderr?.on('data', (c: Buffer) => stderrChunks.push(c));
       child.stdout?.on('data', (_c: Buffer) => {});
 
-      // Wait for the HTTP server to be ready.
-      await waitReady(port, token);
+      // The first thing the daemon says already includes what it left waiting.
+      const status = await waitReady(port, token);
+      expect(status.parked).toMatchObject([{ intentId: 'waiting', question: 'Grant or deny?' }]);
 
       // Send SIGTERM.
       child.kill('SIGTERM');

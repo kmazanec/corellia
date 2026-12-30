@@ -20,9 +20,10 @@ import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import type { AcceptanceCheck } from '../../src/library/acceptance-criteria.js';
 import { createRegistry } from '../../src/library/registry.js';
 import { starterTypes } from '../../src/library/starter-types.js';
-import { Listener, type ListenerOptions } from '../../src/listener/listener.js';
+import { Listener } from '../../src/listener/listener.js';
 
 type Files = Record<string, string>;
+type ListenerOptions = ConstructorParameters<typeof Listener>[0];
 
 const USAGE = { promptTokens: 1, completionTokens: 1, costUsd: 0 };
 export const PASS = { pass: true, findings: [] };
@@ -80,15 +81,15 @@ export function writeFiles(files: Files): StepOutput[] {
   ];
 }
 
-/** Round 0 authors the criteria and builds; every later round builds again. */
-export function buildScript(checks: Record<string, AcceptanceCheck>, rounds: Files[]): Script {
+/** Round 0 authors the criteria and builds; every later round builds again. The builders own `scope`. */
+export function buildScript(checks: Record<string, AcceptanceCheck>, rounds: Files[], scope = ['src/']): Script {
   const builder = (round: number): string => `build-${round}`;
   return {
     decide: {
       'deliver-intent': rounds.map((_files, round) =>
         splitInto(
-          ...(round === 0 ? [childPlan('criteria', 'author-acceptance-criteria')] : []),
-          childPlan(builder(round), 'implement', round === 0 ? { dependsOn: ['criteria'] } : {}),
+          ...(round === 0 ? [childPlan('criteria', 'author-acceptance-criteria', { scope })] : []),
+          childPlan(builder(round), 'implement', { scope, ...(round === 0 ? { dependsOn: ['criteria'] } : {}) }),
         ),
       ),
     },
@@ -115,17 +116,24 @@ export function commissionFor(over: Partial<CommissionInput> = {}): CommissionIn
 export function frontDoor(
   repo: string,
   brain: Script | Brain,
-  over: { sandbox?: Partial<SandboxConfig>; listener?: Partial<ListenerOptions> } = {},
+  over: {
+    sandbox?: Partial<SandboxConfig>;
+    listener?: Partial<ListenerOptions>;
+    store?: InMemoryEventStore;
+    now?: () => number;
+  } = {},
 ) {
-  const store = new InMemoryEventStore();
+  const store = over.store ?? new InMemoryEventStore();
+  const clock = over.now !== undefined ? { now: over.now } : {};
   const engine = new Engine({
     registry: createRegistry(starterTypes()),
     brain: 'judge' in brain && typeof brain.judge === 'function' ? (brain as Brain) : new ScriptedBrain(brain as Script),
     store,
     memory: { query: async () => [] },
     sandbox: { repoRoot: repo, declaredScripts: {}, ...over.sandbox },
+    ...clock,
   });
-  const listener = new Listener({ engine, store, repoRoot: repo, ...over.listener });
+  const listener = new Listener({ engine, store, repoRoot: repo, ...clock, ...over.listener });
   const eventsOf = async <T extends FactoryEvent['type']>(type: T): Promise<Extract<FactoryEvent, { type: T }>[]> =>
     (await store.list({ type })) as Extract<FactoryEvent, { type: T }>[];
   return { store, engine, listener, eventsOf };

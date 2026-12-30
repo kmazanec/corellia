@@ -119,6 +119,19 @@ describe('NotificationSink — event selection', () => {
     expect(p.answerRoute).toBeUndefined();
   });
 
+  it('says a question that closed itself stopped the goal, and asks nobody to decide it', async () => {
+    const { sink, calls, drain } = harness();
+    sink.emit(received('root', null));
+    sink.emit({ type: 'blocked', at: 5_000, goalId: 'root', brief: brief(), resolution: 'deny' });
+    await drain();
+
+    const p = calls[0]!.payload;
+    expect(p).toMatchObject({ kind: 'blocked', resolution: 'deny', question: 'Which auth strategy?' });
+    expect(p.text).toBe('Stopped root (deny): Which auth strategy?');
+    expect(p).not.toHaveProperty('answerRoute');
+    expect(p).not.toHaveProperty('deadline');
+  });
+
   it('POSTs a park payload with the deadline derived from ttlMs', async () => {
     const { sink, calls, drain } = harness();
     sink.emit({ type: 'parked', at: 7_000, goalId: 'root', brief: brief(), ttlMs: 30_000 });

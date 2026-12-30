@@ -7,13 +7,14 @@ import type { KnowledgeArtifact, RegionFacts } from '../contract/knowledge.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { Artifact } from '../contract/report.js';
-import type { RiskClass, SensitivityFact } from '../contract/risk.js';
+import type { SensitivityFact } from '../contract/risk.js';
 import type { ToolBroker } from '../contract/tool.js';
 import type {
   KnowledgeForCoverage,
   MissingRequirement,
 } from '../library/coverage.js';
 import type { SandboxConfig } from './assembly.js';
+import type { GateAuthority } from './authority-gate.js';
 
 export interface EngineOptions {
   registry: Registry;
@@ -68,11 +69,12 @@ export interface EngineOptions {
   sensitivity?: SensitivityFact[];
   /**
    * Called when the authority gate fires -- the goal's type is gated or its
-   * instance risk is high. Must return 'granted' or 'denied'. When absent the
-   * gate defaults to 'denied': an act whose consequences outrun any eval cannot
-   * proceed without an authority that can underwrite it.
+   * instance risk is high. When it is absent, or returns undefined, a person is
+   * asked through the brief handler; with nobody to ask the gate stays closed: an
+   * act whose consequences outrun any eval cannot proceed without an authority
+   * that can underwrite it.
    */
-  onGate?: (goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>;
+  onGate?: GateAuthority;
   /**
    * The split-memo pattern store. When present the DECIDE path consults it
    * before deriving a fresh decomposition, and records the outcome after the

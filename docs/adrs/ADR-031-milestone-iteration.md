@@ -249,3 +249,18 @@ mergeable PR; a human merges/deploys.
   depth-capped slice-nesting (decision 6; full sequence in the spec).
 - GOAL-TYPES.md (`deliver-intent` row, the new types) and DESIGN.md:119-134 (the
   emergent-loop claim, now partly formalized at the composite root) updated.
+
+## Amendment (2026-12-30): an open question ends the loop
+
+A round cannot answer a question only a person can answer, so the loop stops on
+one instead of planning around it (`src/engine/milestone/loop.ts`):
+
+- **A closed authority gate.** One that waits for a grant, or one refused after the
+  files were written, ends the loop after the round it closed in, and that round is
+  never DONE. Otherwise the tree could deliver the files the gate is about. A goal
+  refused before it started wrote nothing, so the next round may plan without it.
+- **The spend ceiling.** CEILING-HALT asks whether to spend as much again. Yes is
+  another run with the same ceiling.
+- **The planner's own question**, when it sees no round that would help.
+
+What happens to the question is [ADR-008](ADR-008-listener-owns-brief.md).
