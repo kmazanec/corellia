@@ -48,7 +48,7 @@ summary.
 | `src/brains/` | `ScriptedBrain` (deterministic, for tests and demos) and `LlmBrain` (any OpenAI-compatible endpoint). |
 | `src/substrate/` | Durable store implementations: `PgEventStore`, `PgPatternStore`, and `InMemoryPatternStore`. |
 | `console/server/` | The control plane (ADR-050/051): a read-model over the event log served as a typed REST + SSE API. Its own npm workspace; the factory never imports it. |
-| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, and goal-type stats. |
+| `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, goal-type stats, the work the factory proposes, and the settings of orgs, repos, and the factory. |
 
 ---
 
@@ -235,7 +235,9 @@ A browser view of every job in the event log, live: the job ledger, each job's
 goal tree as it fans out, its trace, and a per-goal inspector. A job's artifacts
 page shows what it produced (files, acceptance results, pull requests, knowledge,
 and lookups), and the goal types page shows how often each kind of goal works the
-first time and what it costs. The console reads the log and never writes it.
+first time and what it costs. **Proposals** holds the work the factory would like to
+do, for a person to accept or reject. **Orgs** has a page for each org with its model
+keys, repos, spend caps, and billing, and **Factory** has what a factory admin sets.
 Stack and boundaries:
 [ADR-050](docs/adrs/ADR-050-operator-console-stack.md); control plane / worker
 split: [ADR-051](docs/adrs/ADR-051-control-plane-worker-split.md); who may see and
@@ -285,7 +287,7 @@ built console.
 **Spend caps and billing** (ADR-063). An org's admins can cap what its jobs, and
 each person's, spend in a calendar month. An org with no model key of its own can pay
 to use the factory's, billed through Stripe at a markup you set, once the
-`STRIPE_*` variables are on the console's host. Both are API-only for now; see
+`STRIPE_*` variables are on the console's host. Both are on the org's page; see
 [docs/deploy.md §11](docs/deploy.md).
 
 In containers, the `fleet` compose profile runs the same shape

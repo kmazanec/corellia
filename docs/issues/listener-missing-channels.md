@@ -50,7 +50,8 @@ exactly the drift-fired categories.
 [iteration 28, slice 13](../iterations/2026-12-30-02-roadmap-wave/13-listener-channels.md).
 
 - **(1) Triage.** Findings of finished jobs, merges, and signals are filed as
-  proposals on the event log and decided through `/api/proposals`. Approving one
+  proposals on the event log and decided through `/api/proposals`, or on the console's
+  Proposals page ([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)). Approving one
   queues its job in the same transaction. The queue lives in the control plane,
   not in `GET /status`: the single-process daemon has none.
 - **(2) Merges.** A webhook or the poll compares the default branch with the last

@@ -540,19 +540,20 @@ an account picks its repos there. From then on GitHub decides who sees what:
 people who can read a repo see its jobs, and people who can push to it may
 commission, answer, and cancel, once two more things are settled.
 
-**A model key.** An admin of the org saves its OpenRouter key, or a factory admin
-lets the org use the host's, or the org pays to use it (§11). The organization or account that owns the App may use the
-host's from the start; no other org can until you allow it, and none can by default when
-the App came from `GITHUB_APP_*`.
+**A model key.** On the org's page, under **Orgs**, an admin of the org saves its OpenRouter
+key, or a factory admin lets the org use the host's, or the org pays to use it (§11). The
+organization or account that owns the App may use the host's from the start; no other org
+can until you allow it, and none can by default when the App came from `GITHUB_APP_*`.
 
 **An enabled repo** ([ADR-054](adrs/ADR-054-repo-registry-and-managed-clones.md)).
 Installing the App only makes a repo reachable. An admin of both the repo and its org
-enables it, and may then set its default branch, what one job may spend, and the scripts
-jobs may run. Those scripts run on your workers, so think of an org's repo admins as people
-who can run code on this host. A commission waits in the queue until a worker serves the repo
-(§9): one pinned to it with `CORELLIA_WORKER_REPOS`, or a `managed-worker`.
+enables it on the org's page, and may then set its default branch, what one job may spend,
+and the scripts and captures jobs may run, on the repo's own page. Those scripts run on your
+workers, so think of an org's repo admins as people who can run code on this host. A
+commission waits in the queue until a worker serves the repo (§9): one pinned to it with
+`CORELLIA_WORKER_REPOS`, or a `managed-worker`.
 
-The console has no screens for these yet. With the operator token:
+A script can do the same with the operator token; every route is in `/api/openapi.json`:
 
 ```bash
 api() { curl -sS -H "Authorization: Bearer $FRONT_DOOR_TOKEN" -H 'content-type: application/json' "$@"; }
@@ -580,19 +581,14 @@ finished jobs, failing checks on the default branch, open issues labelled
 `corellia`, and refreshes of the factory's repo knowledge after merges
 ([ADR-055](adrs/ADR-055-listener-channels-and-triage.md)). GitHub's webhooks make
 this prompt; without them each repo is looked at every ten minutes. A proposal
-starts nothing until someone who can push to the repo accepts it:
-
-```bash
-curl -H "Authorization: Bearer $FRONT_DOOR_TOKEN" "$CORELLIA_PUBLIC_URL/api/proposals?state=open"
-curl -H "Authorization: Bearer $FRONT_DOOR_TOKEN" -H 'content-type: application/json' \
-  -d '{"revision": 1}' "$CORELLIA_PUBLIC_URL/api/proposals/<id>/accept"
-```
+starts nothing until someone who can push to the repo accepts it, under **Proposals** in
+the console. They may first change the title, description, constraints, scope, intent,
+budget, and spend ceiling. Rejecting takes a reason, and the same evidence does not return
+for 30 days.
 
 The job runs as one commissioned on that repo would: the repo must be enabled, its org
-needs a model key, and the repo's scripts and ceiling apply. Send back the `revision`
-you read. `edits` may change the title, description,
-constraints, scope, intent, budget, and spend ceiling. Rejecting takes a `reason`,
-and the same evidence does not return for 30 days.
+needs a model key, and the repo's scripts and ceiling apply. A script that decides through
+the API sends back the `revision` it read, and is refused if the proposal has changed since.
 
 Two settings on the control plane, both optional:
 
@@ -605,15 +601,10 @@ Two settings on the control plane, both optional:
 
 ### Caps
 
-Caps need no setup beyond §10. They are dollars per calendar month in UTC; `0` stops all
-spend and `null` lifts the cap. An org's admins set the first two, a factory admin the third:
-
-```bash
-api $URL/api/orgs/<id>/spend                                                   # caps and spend this month
-api -X PUT $URL/api/orgs/<id>/spend-cap -d '{"capUsd":200}'                    # everything the org's jobs spend
-api -X PUT $URL/api/orgs/<id>/user-spend-caps/<login> -d '{"capUsd":50}'       # what one person's jobs spend
-api -X PUT $URL/api/orgs/<id>/house-key-spend-cap -d '{"capUsd":100}'          # the org's use of the host's key, at cost
-```
+Caps need no setup beyond §10. They are dollars per calendar month in UTC, set on the org's
+page under **Spend**; a cap of 0 stops all spend. An org's admins cap what all its jobs spend
+and what one person's jobs spend. A factory admin caps the org's use of the host's key, at
+cost.
 
 A job that does not fit waits with the reason `spend-cap`, and one that never could is
 refused when it is commissioned. A running job holds its whole dollar ceiling until it
@@ -652,28 +643,23 @@ OpenRouter reports each job cost, plus your markup.
    STRIPE_PRICE_ID=price_…
    ```
 
-5. **Set your markup**, in percent. Orgs cannot sign up before you do:
-   `api -X PUT $URL/api/billing/markup -d '{"markupPercent":20}'`.
+5. **Set your markup**, in percent, on the console's **Factory** page. Orgs cannot sign up
+   before you do.
 
-An org admin then sets a spend cap, which billing requires, and signs up. These calls need
-that admin's own sign-in, or the operator token on their behalf:
+An org admin then sets a spend cap, which billing requires, and signs up under **Billing**
+on the org's page. The same place shows whether the org can pay and what it has been charged
+this month, and leads to its payment method and invoices.
 
-```bash
-api -X POST $URL/api/orgs/<id>/billing/checkout -d '{"markupPercent":20}'      # returns the page for the card
-api $URL/api/orgs/<id>/billing                                                 # status, and whether the org pays
-api -X POST $URL/api/orgs/<id>/billing/portal                                  # returns the page for card and invoices
-api -X PUT $URL/api/orgs/<id>/billing/markup -d '{"markupPercent":25}'         # accept a markup you changed
-```
-
-An org keeps the markup it accepted until it accepts another. To stop an org that will not,
-set its `house-key-spend-cap` to 0. Allowing an org the host's key (§10) makes it free again.
+An org keeps the markup it accepted until one of its admins accepts another there. To stop
+an org that will not, cap its use of the factory's key at 0. Allowing an org the host's key
+(§10) makes it free again.
 
 Moving from test mode to live, or to another Stripe account, means new customers: delete the
 rows of `corellia_org_billing` and of `corellia_usage_outbox` first, and have orgs sign up again.
 
 ### Usage Stripe has not confirmed
 
-`api $URL/api/billing` shows usage still waiting to be sent, with the last error, and usage
+The **Factory** page shows usage still waiting to be sent, with the last error, and usage
 that is **unconfirmed**: it was sent, no answer came, and four weeks passed, after which Stripe
 may no longer recognise a repeat. It is not sent again by itself. Compare the customer's
 usage in the Stripe Dashboard, then settle each row by hand:

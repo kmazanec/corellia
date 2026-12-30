@@ -115,11 +115,15 @@ factory admin grants or withdraws the house key, which only the App owner's own 
 starts with. A commission, or an answer to a parked job, is refused when the org has
 no key its jobs may run on or its provider says the key is bad, with who can fix it.
 
+**2026-12-30 — the settings screens landed** ([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)).
+The org's page lists, saves, replaces, and removes its keys, says which key its next jobs
+run on, and tells an admin what to do about a bad one. A factory admin allows or stops free
+use of the house key there. It also shows this month's spend for the org, for each of its
+users, and for its use of the house key.
+
 Remaining:
 
-- The settings screens in `console/web`.
 - The key's id is resolved with the credential but not recorded on the job.
-- Spend by `org_id` and `key_source`.
 - The live proof in the acceptance hint, against a real provider.
 
 ## Non-goals
