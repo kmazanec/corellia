@@ -20,8 +20,11 @@ export { loadDotEnv } from '../../../src/env.js';
 export type {
   ClaimedJob,
   EnqueueOptions,
+  HoldReporter,
   JobBrief,
   JobCommandResult,
+  JobHold,
+  JobHoldReason,
   JobKind,
   JobQueue,
   JobRecord,
@@ -32,7 +35,7 @@ export type {
 export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from '../../../src/contract/credentials.js';
 export type { Proposal, ProposalDecision, ProposalSource } from '../../../src/contract/proposal.js';
 export type { CommissionInput } from '../../../src/contract/brief.js';
-export { TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
+export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';

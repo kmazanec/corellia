@@ -8,7 +8,8 @@ import type pg from 'pg';
 
 import type { CommissionInput } from '../contract/brief.js';
 import type { EnqueueOptions, JobCommandResult } from '../contract/jobs.js';
-import { ensureJobSchema, jobFromRow } from './pg-worker-link.js';
+import { jobFromRow } from './pg-job-rows.js';
+import { ensureJobSchema } from './pg-worker-link.js';
 
 export async function enqueueJob(
   pool: pg.Pool,

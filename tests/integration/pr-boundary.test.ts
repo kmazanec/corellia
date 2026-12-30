@@ -527,7 +527,7 @@ describe('integration: broker grant enforcement (AC 6)', () => {
     expect(result.output).toContain('repo.pr');
   });
 
-  it('broker grants push_branch + open_pr to improve-factory', async () => {
+  it('broker grants push_branch + open_pr to open-pr', async () => {
     const pushImpl = pushBranchTool({
       worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store,
     });
@@ -542,13 +542,15 @@ describe('integration: broker grant enforcement (AC 6)', () => {
       tools: [pushImpl, prImpl],
     });
 
+    const shipGoal = { ...baseGoal, type: 'open-pr' };
+
     // push_branch — granted (will succeed or fail on git but NOT on grant).
-    const pushResult = await broker.execute(baseGoal, { id: 'c1', name: 'push_branch', args: {} });
+    const pushResult = await broker.execute(shipGoal, { id: 'c1', name: 'push_branch', args: {} });
     // May succeed or fail at the git level (we care it's not a grant refusal).
     expect(pushResult.output).not.toContain('not granted');
 
     // open_pr — granted (will attempt GitHub REST).
-    const prResult = await broker.execute(baseGoal, {
+    const prResult = await broker.execute(shipGoal, {
       id: 'c2', name: 'open_pr', args: { title: 'PR', body: 'body' },
     });
     expect(prResult.output).not.toContain('not granted');

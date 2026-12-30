@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Improvement loop on the queue** landed (ADR-056): a blocked job queues one
+  improvement job, which waits for product work and stops with the envelope.
+  `improve-factory` can reach a PR (scripted model). Repo-specific lessons are not
+  yet stored; no live run yet. [Detail](iterations/2026-12-30-02-roadmap-wave/03-improvement-loop-on-the-queue.md).
 - **The outside world** landed (ADR-058, live proof pending). `fetch_resource`
   vendors a file from an allow-listed host; `ground-fact` records a value with a
   verified citation. Issues `external-asset-acquisition` and

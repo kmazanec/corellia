@@ -154,6 +154,9 @@ export function scanDiffForProcessLanguage(
       continue;
     }
 
+    // A hunk header holds line numbers and an echo of some earlier line of the file.
+    if (raw.startsWith('@@ ')) continue;
+
     // Only scan added lines ('+') and context lines (space-prefixed or bare).
     // Removed lines ('-') are leaving the tree — not our concern.
     if (raw.startsWith('-') && !raw.startsWith('---')) continue;

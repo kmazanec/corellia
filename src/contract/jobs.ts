@@ -104,9 +104,12 @@ export interface JobRecord {
   keySource: ModelKeySource | null;
 }
 
+/** In a worker's `repos`: serve every repo in the registry, and nothing outside it. */
+export const ANY_REPO = '*';
+
 export interface WorkerRecord {
   id: string;
-  /** Repositories this worker can run jobs for. */
+  /** Repositories this worker can run jobs for, or {@link ANY_REPO}. */
   repos: string[];
   host: string;
   startedAt: number;
@@ -131,10 +134,12 @@ export interface WorkerLink {
   /** Mark the worker alive and extend the lease on the job it holds, if any. */
   heartbeat(workerId: string): Promise<void>;
   /**
-   * Take the oldest claimable job for one of `repos`, or null. Claimable: queued
-   * (and, if it has a live affinity, for this worker), or running with a lapsed
-   * lease. A job whose scope overlaps a job already running on the same repo is
-   * skipped, so two workers never edit the same paths at once.
+   * Take the next claimable job for one of `repos`, or null: product work first,
+   * then the oldest. A job whose lease lapsed counts as queued again. What makes
+   * a queued job claimable is one set of rules for every implementation
+   * (`src/substrate/claim-rules.ts`, ADR-056); {@link JobHold} names each reason
+   * a job can fail them. An improvement job comes back with its spend ceiling
+   * bounded by what its envelope can still fund.
    */
   claim(workerId: string, repos: string[]): Promise<ClaimedJob | null>;
   /** Record that the held job parked on `brief`. The worker is free again. */
@@ -143,6 +148,63 @@ export interface WorkerLink {
   finish(jobId: string, workerId: string, outcome: JobOutcome, detail?: string): Promise<void>;
   /** Move parked jobs past their deadline to `blocked`; returns the jobs moved. */
   sweepExpiredParks(now: number): Promise<JobRecord[]>;
+}
+
+/**
+ * Why a queued job cannot be claimed by anyone right now (ADR-056).
+ *
+ * - `repo-not-ready`     — the repo is registered but not `ready`, or the job
+ *                          belongs to an org the repo is not registered to.
+ * - `no-worker`          — no live worker serves the repo.
+ * - `waiting-on-product` — product work is queued or running on the repo.
+ * - `envelope-empty`     — the repo's standing envelope cannot fund the job, or
+ *                          the repo has none.
+ * - `scope-busy`         — a running job on the repo holds overlapping scope.
+ */
+export type JobHoldReason = 'repo-not-ready' | 'no-worker' | 'waiting-on-product' | 'envelope-empty' | 'scope-busy';
+
+export interface JobHold {
+  jobId: string;
+  reason: JobHoldReason;
+  /** One plain sentence for an operator. */
+  detail: string;
+}
+
+/** Explains the queue. Read-only. */
+export interface HoldReporter {
+  /** Every queued job no worker may take now, and why. A queued job without an entry is waiting only for a free worker. */
+  holds(): Promise<JobHold[]>;
+}
+
+/** What a repo's improvement jobs may spend, set by the operator. */
+export interface EnvelopeTerms {
+  /** Dollars per window. */
+  limitUsd: number;
+  /** Window length; null for one window that never resets. */
+  periodMs: number | null;
+}
+
+/**
+ * What became of a request to queue improvement work.
+ *
+ * - `queued`         — the job was added.
+ * - `already-queued` — the originating job already has its improvement job.
+ * - `own-failure`    — the originating job is itself improvement work.
+ * - `other-org`      — the originating job belongs to an org that does not own
+ *                      the factory's repo, so its run stays private to that org.
+ * - `no-envelope`    — the factory's repo has no standing envelope: the loop is off.
+ */
+export type ImprovementMint = 'queued' | 'already-queued' | 'own-failure' | 'other-org' | 'no-envelope';
+
+/** The improvement loop's side of the queue (ADR-027, ADR-056). */
+export interface ImprovementQueue {
+  /**
+   * Queue `commission` as the improvement job for `origin`, on `factoryRepo`.
+   * The commission's id is the job's identity: repeating the call adds nothing.
+   */
+  mintImprovement(origin: JobRecord, commission: CommissionInput, factoryRepo: string): Promise<ImprovementMint>;
+  /** Create `repo`'s standing envelope or change its terms. Dollars already spent in the open window stay spent. */
+  setEnvelope(repo: string, terms: EnvelopeTerms): Promise<void>;
 }
 
 export type JobCommandError = 'not-found' | 'conflict';

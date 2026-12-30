@@ -87,7 +87,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | open | structural, scaffold |
 | [groom-backlog-into-proposals](groom-backlog-into-proposals.md) | future-work | open | listener, admission, triage, issues, prioritization |
 | [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | fixed-pending-live-proof | structural, knowledge, grounding |
-| [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | open | listener, improvement-loop, jobs, worker, adr-027, adr-051 |
+| [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | partially-fixed | listener, improvement-loop, jobs, worker, adr-027, adr-051 |
 | [listener-missing-channels](listener-missing-channels.md) | future-work | open | listener, daemon, autonomous-seam, admission, knowledge-refresh |
 | [live-model-ci-smoke](live-model-ci-smoke.md) | future-work | fixed-pending-live-proof | tests, ci, brain, live-proof, smoke |
 | [maintenance-schedule](maintenance-schedule.md) | future-work | open | listener, jobs, scheduler, consolidation, calibration, knowledge-refresh |

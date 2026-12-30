@@ -12,7 +12,7 @@
  * - Parked improvement commissions are retried after product activity clears.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Listener } from '../../src/listener/listener.js';
 import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
@@ -160,71 +160,64 @@ describe('envelope-admission: exhausted envelope parks improvement commission', 
   });
 });
 
-describe('envelope-admission: non-empty product queue parks improvement commission', () => {
-  it('an improvement commission does not run while a product intent is queued', async () => {
-    const store = new MemStore();
-    let tick = 0;
-    const now = () => ++tick;
-    const ranGoals: string[] = [];
-
-    // Product run 'pA' has overlapping scope with 'pB', causing pB to queue.
-    // Run 'pA' itself reports blockers — the improvement commission must not run
-    // while 'pB' is in the queue.
-    let resolveA!: () => void;
-
+describe('envelope-admission: product work holds improvement commissions up', () => {
+  /** An engine whose runs finish when the test says so; improvement runs cost `improvementUsd`. */
+  function steppedEngine(store: MemStore, blocked: string[], improvementUsd = 0) {
+    const started: Goal[] = [];
+    const finish = new Map<string, () => void>();
     const engine = {
       async run(goal: Goal): Promise<Report> {
-        ranGoals.push(goal.id);
-        await store.append({ type: 'goal-received', at: now(), goalId: goal.id, goal });
-
-        if (goal.id === 'pA') {
-          // Stall until we allow it to complete.
-          await new Promise<void>((res) => { resolveA = res; });
+        started.push(goal);
+        await new Promise<void>((res) => finish.set(goal.id, res));
+        if (goal.type === 'improve-factory') {
+          const usage = { promptTokens: 0, completionTokens: 0, costUsd: improvementUsd };
+          await store.append({ type: 'produced', at: 1, goalId: goal.id, usage });
         }
-
-        const report: Report = goal.id === 'pA'
-          ? makeReport({ blockers: ['prompt gap'] })
-          : makeReport();
-        await store.append({ type: 'emitted', at: now(), goalId: goal.id, report });
-        return report;
+        return makeReport(blocked.includes(goal.id) ? { blockers: ['prompt gap'] } : {});
       },
     } as unknown as InstanceType<typeof import('../../src/engine/engine.js').Engine>;
+    const improvements = () => started.filter((g) => g.type === 'improve-factory');
+    return { engine, finish: (id: string) => finish.get(id)!(), improvements };
+  }
 
-    const listener = new Listener({
-      engine,
-      store,
-      now,
-      standingEnvelope: defaultEnvelope,
-    });
+  it('runs a parked improvement once the last product run ends with nothing left waiting', async () => {
+    const store = new MemStore();
+    const { engine, finish, improvements } = steppedEngine(store, ['pA']);
+    const listener = new Listener({ engine, store, standingEnvelope: defaultEnvelope });
 
-    // Commission two overlapping-scope intents; pB queues.
-    const promA = listener.commission(makeInput('pA', { scope: ['src/'] }));
-    void listener.commission(makeInput('pB', { scope: ['src/'] }));
+    const a = listener.commission(makeInput('pA', { scope: ['src/'] }));
+    const b = listener.commission(makeInput('pB', { scope: ['src/'] }));
+    await vi.waitFor(() => expect(listener.status()).toMatchObject({ running: ['pA'], queued: ['pB'] }));
+    finish('pA');
+    await a;
+    expect(listener.status()).toMatchObject({ running: ['pB'], parkedImprovement: [expect.stringMatching(/^improve-pA-/)] });
+    expect(improvements()).toHaveLength(0);
 
-    // Verify pB is queued while pA is running.
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(listener.status().queued).toContain('pB');
+    finish('pB');
+    await b;
+    await vi.waitFor(() => expect(improvements()).toHaveLength(1));
+    expect(listener.status().parkedImprovement).toEqual([]);
+  });
 
-    // Complete pA (which had blockers). The improvement commission should park
-    // because pB is still in the queue.
-    resolveA!();
-    await promA;
+  it('runs parked improvements one at a time, each on the dollars the last one left', async () => {
+    const store = new MemStore();
+    const { engine, finish, improvements } = steppedEngine(store, ['pA', 'pB'], 6);
+    const listener = new Listener({ engine, store, standingEnvelope: defaultEnvelope });
 
-    // pA is done; now pB should be running, and the improvement commission should
-    // be parked (not run yet because pB is still active).
-    await Promise.resolve();
-    await Promise.resolve();
+    const runs = [
+      listener.commission(makeInput('pA', { scope: ['src/a'] })),
+      listener.commission(makeInput('pB', { scope: ['src/b'] })),
+    ];
+    await vi.waitFor(() => expect(listener.status().running).toEqual(['pA', 'pB']));
+    finish('pA');
+    finish('pB');
+    await Promise.all(runs);
 
-    // The improvement commission is parked (product activity clears after pB finishes).
-    const s = listener.status();
-    // Either parkedImprovement has the commission, or it ran after pB finished.
-    // We assert that at no point during pB's execution was the improvement run started.
-    // (The improvement run id starts with "improve-"; pB does not.)
-    const ranBeforePbFinished = ranGoals.filter((id) => id.startsWith('improve-'));
-    // The improvement run may only start AFTER all product activity clears.
-    // Since pB is still running when pA finishes, improvement must be parked.
-    expect(ranBeforePbFinished).toHaveLength(0);
+    await vi.waitFor(() => expect(improvements()).toHaveLength(1));
+    expect(listener.status().parkedImprovement).toHaveLength(1);
+    finish(improvements()[0]!.id);
+    await vi.waitFor(() => expect(improvements()).toHaveLength(2));
+    expect(improvements().map((g) => g.spendCeilingUsd)).toEqual([10, 4]);
   });
 });
 

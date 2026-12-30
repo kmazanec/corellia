@@ -177,7 +177,7 @@ async function getDiffForCleanCheck(
   if (range === null) return '';
   const downloads = await unmodifiedDownloads(repoRoot, store);
   const exclusions = downloads.map((path) => `:(exclude,literal)${path}`);
-  return execFileSync('git', ['-C', repoRoot, 'diff', range, '--', '.', ...exclusions], {
+  return execFileSync('git', ['-C', repoRoot, 'diff', '--unified=0', range, '--', '.', ...exclusions], {
     stdio: 'pipe',
     encoding: 'utf-8',
     maxBuffer: DIFF_MAX_BYTES,

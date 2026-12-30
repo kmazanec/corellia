@@ -6,31 +6,60 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { commission, describeJobQueueContract } from '../../../tests/substrate/job-queue-contract.js';
-import { ensureJobSchema, PgWorkerLink } from '../src/factory.js';
+import { describeImprovementQueueContract } from '../../../tests/substrate/improvement-queue-contract.js';
+import {
+  commission,
+  describeJobQueueContract,
+  modelCall,
+  type QueueHarness,
+} from '../../../tests/substrate/job-queue-contract.js';
+import { ensureJobSchema, PgEventStore, PgWorkerLink } from '../src/factory.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import { isolatedPool } from './pg-schema.js';
 
 const DB_URL = process.env['DATABASE_URL'];
 
-describeJobQueueContract(
-  'postgres (PgWorkerLink + Drizzle PgJobQueue)',
-  async () => {
-    const { pool, drop } = await isolatedPool(DB_URL!, 'jq');
-    await ensureJobSchema(pool);
-    let now = 0;
-    const clock = { now: () => now };
-    return {
-      queue: new PgJobQueue(pool, clock),
-      link: new PgWorkerLink(pool, clock),
-      setNow: (ms) => {
-        now = ms;
-      },
-      close: drop,
-    };
-  },
-  { skip: !DB_URL },
-);
+async function postgresQueue(): Promise<QueueHarness> {
+  const { pool, drop } = await isolatedPool(DB_URL!, 'jq');
+  await ensureJobSchema(pool);
+  const log = new PgEventStore(pool);
+  await log.ensureSchema();
+  let now = 0;
+  const clock = { now: () => now };
+  return {
+    queue: new PgJobQueue(pool, clock),
+    link: new PgWorkerLink(pool, clock),
+    setNow: (ms) => {
+      now = ms;
+    },
+    registerRepo: async (repo, { orgId, status }) => {
+      await pool.query(
+        `INSERT INTO corellia_repos (slug, org_id, enabled_by, default_branch, status, created_at, updated_at)
+         VALUES ($1, $2, 'someone', 'main', $3, 0, 0)
+         ON CONFLICT (slug) DO UPDATE SET org_id = $2, status = $3`,
+        [repo, orgId, status],
+      );
+    },
+    envelope: async (repo) => {
+      const { rows } = await pool.query('SELECT * FROM corellia_envelope WHERE repo = $1', [repo]);
+      const [row] = rows;
+      return row
+        ? {
+            limitUsd: row.limit_usd,
+            spentUsd: row.spent_usd,
+            periodMs: row.period_ms === null ? null : Number(row.period_ms),
+            periodStart: Number(row.period_start),
+          }
+        : null;
+    },
+    spend: (jobId, usd) => log.append(modelCall(jobId, usd)),
+    close: drop,
+  };
+}
+
+const NAME = 'postgres (PgWorkerLink + Drizzle PgJobQueue)';
+describeJobQueueContract(NAME, postgresQueue, { skip: !DB_URL });
+describeImprovementQueueContract(NAME, postgresQueue, { skip: !DB_URL });
 
 describe.skipIf(!DB_URL)('postgres claim under concurrency', () => {
   it('never lets two workers hold overlapping scopes, however the claims race', async () => {

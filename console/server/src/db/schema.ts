@@ -8,7 +8,8 @@
  *
  * - `corellia_events`: read only. The log belongs to the workers (ADR-003).
  * - `corellia_jobs`: the control plane inserts jobs and records answers and
- *   cancels; workers claim, park, and finish them (ADR-051).
+ *   cancels; workers claim, park, and finish them (ADR-051). `envelope_usd` is
+ *   the workers' own bookkeeping and is left out.
  * - `corellia_workers`: read only; workers register themselves.
  * - The control-plane tables (`src/substrate/control-plane-schema.ts`):
  *   the App, orgs, users, memberships, sessions, org keys, repos, envelopes.

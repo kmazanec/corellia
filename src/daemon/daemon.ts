@@ -12,7 +12,7 @@
  *     exit 0 (ADR-026 preserve-don't-await policy)
  *
  * Substrate selection (AC 7): see src/daemon/config.ts → buildStore().
- * Standing envelope (F-63 seam): see src/daemon/config.ts → buildStandingEnvelope().
+ * Standing envelope: see src/daemon/config.ts → buildStandingEnvelope().
  *
  * Daemon entrypoint path (for F-66 container build):
  *   src/daemon/daemon.ts
@@ -32,6 +32,8 @@ import { FrontDoorServer } from './http-server.js';
 import { maybeStartRepl } from './repl.js';
 import { buildStore, buildStandingEnvelope, buildPatternStore } from './config.js';
 import { selectEngine } from './engine-selection.js';
+import { ownRepoEnvelope } from './improvement-loop.js';
+import { deriveRepoSlug } from './live-engine.js';
 
 // ── Load env ─────────────────────────────────────────────────────────────────
 
@@ -52,9 +54,13 @@ const token: string = tokenEnv;
 
 const { store, close: closeStore } = buildStore();
 
-// ── Standing envelope (F-63 seam) ─────────────────────────────────────────────
+// ── Standing envelope ─────────────────────────────────────────────────────────
 
-const standingEnvelope = buildStandingEnvelope();
+const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
+const standingEnvelope = ownRepoEnvelope(buildStandingEnvelope(), {
+  bound: deriveRepoSlug(repoRoot),
+  factory: process.env['FACTORY_REPO_SLUG'] || undefined,
+});
 if (standingEnvelope) {
   console.log('[daemon] standing envelope:', JSON.stringify(standingEnvelope));
 }
@@ -150,7 +156,6 @@ async function onSigterm(): Promise<void> {
   }
 
   const status = listener.status();
-  const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
 
   // Preserve each running intent's worktree.
   await preserveInFlight(status.running, repoRoot, store, 'SIGTERM: daemon shutting down');
@@ -202,6 +207,7 @@ async function start(): Promise<void> {
     engine: selectEngine({ store, patterns: patternHandle.patterns }),
     store,
     repoRoot,
+    ...(standingEnvelope ? { standingEnvelope } : {}),
   });
   server = new FrontDoorServer({ listener, token, repoRoot });
 

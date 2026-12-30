@@ -7,13 +7,31 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CommissionInput } from '../../src/contract/brief.js';
-import { JOB_LEASE_MS, MAX_JOB_ATTEMPTS, type JobQueue, type WorkerLink } from '../../src/contract/jobs.js';
+import type { FactoryEvent } from '../../src/contract/events.js';
+import {
+  ANY_REPO,
+  JOB_LEASE_MS,
+  MAX_JOB_ATTEMPTS,
+  type HoldReporter,
+  type ImprovementQueue,
+  type JobHoldReason,
+  type JobKind,
+  type JobQueue,
+  type WorkerLink,
+} from '../../src/contract/jobs.js';
+import type { Envelope } from '../../src/substrate/standing-envelope.js';
 
 export interface QueueHarness {
   queue: JobQueue;
-  link: WorkerLink;
+  link: WorkerLink & ImprovementQueue & HoldReporter;
   /** Set the wall clock both sides read. */
   setNow(ms: number): void;
+  /** Put a repo in the registry, or change its entry. */
+  registerRepo(repo: string, registration: { orgId: string; status: string }): Promise<void>;
+  /** The repo's standing envelope as stored. */
+  envelope(repo: string): Promise<Envelope | null>;
+  /** Log a model call by a goal under `jobId`'s tree that cost `usd`. */
+  spend(jobId: string, usd: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -28,6 +46,11 @@ export function commission(scope: string[], title = 'job'): CommissionInput {
     scope,
     budget: { attempts: 3, tokens: 1000, toolCalls: 10, wallClockMs: 60_000 },
   };
+}
+
+/** The event a goal under `jobId`'s tree logs for a model call that cost `usd`. */
+export function modelCall(jobId: string, usd: number): FactoryEvent {
+  return { type: 'produced', at: 1, goalId: `${jobId}/build`, usage: { promptTokens: 1, completionTokens: 1, costUsd: usd } };
 }
 
 export function describeJobQueueContract(name: string, make: () => Promise<QueueHarness>, opts: { skip?: boolean } = {}): void {
@@ -206,6 +229,78 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       const swept = await h.link.sweepExpiredParks(t + 100);
       expect(swept.map((j) => j.id)).toContain(c.id);
       expect(await h.queue.get(c.id)).toMatchObject({ state: 'blocked', affinityWorkerId: null });
+    });
+
+    /** The reason each held job is held, by title. */
+    const holds = async (): Promise<Record<string, JobHoldReason>> => {
+      const titles = new Map((await h.queue.list()).map((j) => [j.id, j.title]));
+      return Object.fromEntries((await h.link.holds()).map((x) => [titles.get(x.jobId), x.reason]));
+    };
+
+    it('runs jobs on a registered repo only while it is ready, and an org\'s jobs only on its own repo', async () => {
+      const enqueue = (title: string, repo: string, orgId?: string) =>
+        h.queue.enqueue(commission([`src/${title}`], title), repo, orgId === undefined ? {} : { orgId });
+      await enqueue('ours', R, 'org-1');
+      expect(await h.link.claim(w1(), [R])).toBeNull();
+      expect(await holds()).toEqual({ ours: 'repo-not-ready' });
+
+      await h.registerRepo(R, { orgId: 'org-1', status: 'cloning' });
+      await enqueue('unowned', R);
+      expect(await h.link.claim(w1(), [R])).toBeNull();
+      expect(await holds()).toEqual({ ours: 'repo-not-ready', unowned: 'repo-not-ready' });
+
+      await h.registerRepo(R, { orgId: 'org-1', status: 'ready' });
+      await enqueue('theirs', R, 'org-2');
+      expect(await holds()).toEqual({ theirs: 'repo-not-ready' });
+      expect((await h.link.claim(w1(), [R]))?.job.title).toBe('ours');
+      expect((await h.link.claim(w2(), [R]))?.job.title).toBe('unowned');
+      await h.link.finish((await h.queue.list()).find((j) => j.title === 'ours')!.id, w1(), 'done');
+      expect(await h.link.claim(w1(), [R])).toBeNull();
+    });
+
+    it('lets a worker for any repo take registered, ready repos and nothing else', async () => {
+      const [ready, removed, unknown] = [`${R}-ready`, `${R}-removed`, `${R}-unknown`];
+      await h.registerRepo(ready, { orgId: 'org-1', status: 'ready' });
+      await h.registerRepo(removed, { orgId: 'org-1', status: 'removed' });
+      for (const repo of [unknown, removed, ready]) await h.queue.enqueue(commission(['src'], repo), repo);
+      expect(await holds()).toEqual({ [ready]: 'no-worker', [removed]: 'repo-not-ready', [unknown]: 'no-worker' });
+
+      const any = `any-${R}`;
+      await h.link.register({ id: any, repos: [ANY_REPO], host: 'h' });
+      expect(await holds()).toEqual({ [removed]: 'repo-not-ready', [unknown]: 'no-worker' });
+      const claimed = await h.link.claim(any, [ANY_REPO]);
+      expect(claimed?.job.repo).toBe(ready);
+      expect(await h.link.claim(any, [ANY_REPO])).toBeNull();
+
+      at(t + JOB_LEASE_MS + 1);
+      expect(await h.link.claim(any, [ANY_REPO])).toMatchObject({ job: { repo: ready, attempts: 2 } });
+    });
+
+    it('says which queued jobs wait for scope, and says nothing about ones a free worker could take', async () => {
+      const titles = ['running', 'blocked', 'free'];
+      for (const [i, scope] of ['src/a', 'src/a/deep', 'src/b'].entries()) {
+        at(t + 1);
+        await h.queue.enqueue(commission([scope], titles[i]!), R);
+      }
+      await h.link.claim(w1(), [R]);
+      expect(await holds()).toEqual({ blocked: 'scope-busy' });
+    });
+
+    it.each<JobKind>(['improvement', 'maintenance'])('holds %s work while product work is queued or running, not while it is parked', async (kind) => {
+      await h.link.setEnvelope(R, { limitUsd: 10, periodMs: null });
+      await h.queue.enqueue(commission(['src/upkeep'], 'upkeep'), R, { kind });
+      at(t + 1);
+      const product = commission(['src/product'], 'product');
+      await h.queue.enqueue(product, R);
+
+      expect(await holds()).toEqual({ upkeep: 'waiting-on-product' });
+      expect((await h.link.claim(w1(), [R]))?.job.id).toBe(product.id);
+      expect(await h.link.claim(w2(), [R])).toBeNull();
+      expect(await holds()).toEqual({ upkeep: 'waiting-on-product' });
+
+      await h.link.park(product.id, w1(), { question: 'q?', options: [], deadline: t + 10_000 });
+      expect(await holds()).toEqual({});
+      expect((await h.link.claim(w2(), [R]))?.job.title).toBe('upkeep');
     });
 
     it('forgets a deregistered worker', async () => {

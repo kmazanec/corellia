@@ -6,9 +6,9 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { buildStandingEnvelope } from '../../src/daemon/config.js';
+import { buildStandingEnvelope, buildStandingPeriodMs } from '../../src/daemon/config.js';
 
-const KEYS = ['STANDING_BUDGET_JSON', 'STANDING_SPEND_CEILING_USD', 'STANDING_PER_TREE_CEILING_USD'] as const;
+const KEYS = ['STANDING_BUDGET_JSON', 'STANDING_SPEND_CEILING_USD', 'STANDING_PER_TREE_CEILING_USD', 'STANDING_PERIOD_DAYS'] as const;
 const SAVED = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
 function clear(): void {
@@ -22,7 +22,7 @@ afterEach(() => {
   }
 });
 
-const budgetJson = JSON.stringify({ usd: 5, tokens: 2_000_000, toolCalls: 500, wallClockMs: 1_800_000 });
+const budgetJson = JSON.stringify({ attempts: 3, tokens: 2_000_000, toolCalls: 500, wallClockMs: 1_800_000 });
 
 describe('buildStandingEnvelope', () => {
   it('returns undefined when the required vars are absent', () => {
@@ -53,5 +53,27 @@ describe('buildStandingEnvelope', () => {
     process.env['STANDING_BUDGET_JSON'] = 'not json';
     process.env['STANDING_SPEND_CEILING_USD'] = '5';
     expect(buildStandingEnvelope()).toBeUndefined();
+  });
+
+  it('disables the envelope when the budget lacks a dimension', () => {
+    clear();
+    process.env['STANDING_BUDGET_JSON'] = JSON.stringify({ usd: 5, tokens: 2_000_000, toolCalls: 500, wallClockMs: 1_800_000 });
+    process.env['STANDING_SPEND_CEILING_USD'] = '5';
+    expect(buildStandingEnvelope()).toBeUndefined();
+  });
+
+  it('disables the envelope when the ceiling is not a number', () => {
+    clear();
+    process.env['STANDING_BUDGET_JSON'] = budgetJson;
+    process.env['STANDING_SPEND_CEILING_USD'] = 'five';
+    expect(buildStandingEnvelope()).toBeUndefined();
+  });
+});
+
+describe('buildStandingPeriodMs', () => {
+  it.each([[undefined, null], ['', null], ['7', 604_800_000], ['0', null], ['weekly', null]])('reads %j as %j', (days, ms) => {
+    clear();
+    if (days !== undefined) process.env['STANDING_PERIOD_DAYS'] = days;
+    expect(buildStandingPeriodMs()).toBe(ms);
   });
 });

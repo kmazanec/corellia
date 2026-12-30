@@ -9,7 +9,7 @@
  * re-trigger the mint path (AC 5).
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Listener } from '../../src/listener/listener.js';
 import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
@@ -194,7 +194,7 @@ describe('mint-on-complete: run with multiple blockers', () => {
 });
 
 describe('mint-on-complete: runaway-loop guard', () => {
-  it('an improvement commission (id prefix "improve-") does NOT re-trigger the mint path', async () => {
+  it('an improvement commission does NOT re-trigger the mint path', async () => {
     const store = new MemStore();
     let tick = 0;
     const now = () => ++tick;
@@ -215,7 +215,7 @@ describe('mint-on-complete: runaway-loop guard', () => {
     // Directly commission the improvement run (bypasses standing envelope by
     // using commission() directly — this simulates a hand-triggered run or an
     // improvement run the listener dispatched internally).
-    const report = await listener.commission(makeInput(improveId));
+    const report = await listener.commission({ ...makeInput(improveId), rootType: 'improve-factory' });
 
     // The improvement run itself had blockers in its report.
     expect(report.blockers).toHaveLength(1);
@@ -224,6 +224,57 @@ describe('mint-on-complete: runaway-loop guard', () => {
     // originating commission is itself an improvement commission.
     const routedEvents = store.log.filter((e) => e.type === 'blocker-routed');
     expect(routedEvents).toHaveLength(0);
+  });
+});
+
+describe('mint-on-complete: what the improvement run is given', () => {
+  it('runs as improve-factory and carries the blockers and what the log shows going wrong', async () => {
+    const store = new MemStore();
+    const ran: Goal[] = [];
+    const engine = {
+      async run(goal: Goal): Promise<Report> {
+        ran.push(goal);
+        if (goal.type !== 'deliver-intent') return makeReport();
+        const child = `${goal.id}/build`;
+        await store.append({ type: 'tool-call', at: 1, goalId: child, tool: 'write_file', callId: 'c', outcome: 'refused', reason: 'not granted: fs.write' });
+        await store.append({ type: 'tool-call', at: 1, goalId: child, tool: 'read_file', callId: 'd', outcome: 'ran' });
+        await store.append({ type: 'tool-call', at: 1, goalId: `${goal.id}-other`, tool: 'x', callId: 'e', outcome: 'refused' });
+        return makeReport({ blockers: ['missing skill'] });
+      },
+    } as unknown as InstanceType<typeof import('../../src/engine/engine.js').Engine>;
+    const standingEnvelope = {
+      budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 },
+      spendCeilingUsd: 1,
+    };
+    const listener = new Listener({ engine, store, standingEnvelope });
+
+    // A person may name an intent "improve-…"; only the factory's own commissions are improvement work.
+    await listener.commission(makeInput('improve-login'));
+    await vi.waitFor(() => expect(ran).toHaveLength(2));
+    expect(ran[1]).toMatchObject({
+      type: 'improve-factory',
+      spec: { originatingGoalId: 'improve-login', eventLogPointer: 'improve-login', blockers: ['missing skill'] },
+    });
+    const { description } = ran[1]!.spec as { description: string };
+    expect(description).toContain('- missing skill');
+    expect(description).toContain('improve-login/build: tool-call: write_file → refused — not granted: fs.write');
+    expect(description).not.toMatch(/read_file|improve-login-other/);
+  });
+
+  it('hands the blockers to an outside queue when there is one, and runs nothing itself', async () => {
+    const store = new MemStore();
+    const minted: [string, string[]][] = [];
+    const scripts = new Map([['run-9', makeReport({ blockers: ['a', 'b'] })]]);
+    const listener = new Listener({
+      engine: makeEngine(scripts, store, () => 1) as unknown as InstanceType<typeof import('../../src/engine/engine.js').Engine>,
+      store,
+      mintImprovement: async (originId, blockers) => void minted.push([originId, blockers]),
+    });
+
+    await listener.commission(makeInput('run-9'));
+    await listener.commission({ ...makeInput('fix'), rootType: 'improve-factory' });
+    expect(minted).toEqual([['run-9', ['a', 'b']]]);
+    expect(store.log.some((e) => e.type === 'blocker-routed')).toBe(false);
   });
 });
 

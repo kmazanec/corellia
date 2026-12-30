@@ -15,6 +15,7 @@
  *   CORELLIA_SECRET_KEY    opens the org keys and App key the console stored
  *   GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY  the GitHub App, when it was not
  *                          created in the console; these win over the stored one
+ *   FACTORY_REPO_SLUG, STANDING_*  the improvement loop — see improvement-loop.ts
  *   plus the engine's own settings (OPENROUTER_API_KEY, …) — see job-engine.ts
  *
  * A job that belongs to an org runs on that org's model key and a GitHub token
@@ -40,10 +41,10 @@ import { PgCredentialProvider } from '../credentials/pg-credential-provider.js';
 import { secretBoxFromEnv } from '../credentials/secret-box.js';
 import { loadDotEnv } from '../env.js';
 import { Listener } from '../listener/listener.js';
-import { ensureControlPlaneSchema } from '../substrate/control-plane-schema.js';
 import { PgWorkerLink } from '../substrate/pg-worker-link.js';
-import { buildPatternStore, buildStore } from './config.js';
+import { buildPatternStore, buildStandingEnvelope, buildStandingPeriodMs, buildStore } from './config.js';
 import { withholdSecrets } from './host-secrets.js';
+import { openImprovementLoop } from './improvement-loop.js';
 import { selectJobEngine } from './job-engine.js';
 import { deriveRepoSlug } from './live-engine.js';
 import { preserveInFlight } from './preserve.js';
@@ -77,7 +78,6 @@ let closePatterns: () => Promise<void> = async () => {};
 async function start(): Promise<void> {
   await pgStore?.ensureSchema();
   await queue.ensureSchema();
-  await ensureControlPlaneSchema(pool);
   const { patterns, close } = await buildPatternStore(store);
   closePatterns = close;
 
@@ -97,12 +97,20 @@ async function start(): Promise<void> {
     log: (line) => console.log(`[worker ${workerId}] ${line}`),
   });
 
+  const mintImprovement = await openImprovementLoop({
+    queue,
+    store,
+    factoryRepo: env('FACTORY_REPO_SLUG'),
+    envelope: buildStandingEnvelope(),
+    periodMs: buildStandingPeriodMs(),
+    currentJob: () => loop?.current ?? null,
+  });
   loop = new WorkerLoop({
     id: workerId,
     repos,
     host: hostname(),
     link: jobs.usesCredentials ? credentialed : queue,
-    listener: new Listener({ engine: jobs.engine, store, repoRoot }),
+    listener: new Listener({ engine: jobs.engine, store, repoRoot, ...(mintImprovement ? { mintImprovement } : {}) }),
     store,
     ...(pgStore ? { stamp: pgStore } : {}),
     bindJob: (claimed) => jobs.bind(claimed, workspace),

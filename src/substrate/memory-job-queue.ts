@@ -1,8 +1,11 @@
 /**
- * The job queue in process memory: both sides of the jobs contract
- * (`JobQueue` and `WorkerLink`) over one map. It is the reference semantics
- * the Postgres implementations are tested against, and the queue for tests
- * and single-process development.
+ * The job queue in process memory: every side of the jobs contract over one
+ * map. It is the reference semantics the Postgres implementations are tested
+ * against, and the queue for tests and single-process development.
+ *
+ * Changes to the running set (claims, parks, finishes) run one at a time,
+ * because charging a stopped job reads the event log: no claim may see the job
+ * gone from the running set before its envelope shows what it spent.
  */
 
 import type { CommissionInput } from '../contract/brief.js';
@@ -11,29 +14,65 @@ import {
   MAX_JOB_ATTEMPTS,
   type ClaimedJob,
   type EnqueueOptions,
+  type EnvelopeTerms,
+  type HoldReporter,
+  type ImprovementMint,
+  type ImprovementQueue,
   type JobBrief,
   type JobCommandResult,
+  type JobHold,
   type JobOutcome,
   type JobQueue,
   type JobRecord,
   type WorkerLink,
   type WorkerRecord,
 } from '../contract/jobs.js';
-import { scopesOverlap } from '../listener/scope-overlap.js';
+import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor, serves, type ClaimFacts, type RepoRegistration } from './claim-rules.js';
+import { charge, newEnvelope, openWindow, withTerms, type Envelope } from './standing-envelope.js';
 
-export class MemoryJobQueue implements JobQueue, WorkerLink {
+export interface MemoryJobQueueOptions {
+  now?: () => number;
+  /** The measured dollars a job's tree has spent so far. Defaults to nothing, so envelopes are never charged. */
+  spentUsd?: (jobId: string) => Promise<number>;
+}
+
+export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, HoldReporter {
   readonly #jobs = new Map<string, JobRecord>();
   readonly #workers = new Map<string, WorkerRecord>();
+  readonly #registry = new Map<string, RepoRegistration>();
+  readonly #envelopes = new Map<string, Envelope>();
+  /** What each improvement job has been charged to its envelope so far. */
+  readonly #chargedUsd = new Map<string, number>();
   readonly #now: () => number;
+  readonly #spentUsd: (jobId: string) => Promise<number>;
+  /** Settles when the last change to the running set has. */
+  #turn: Promise<unknown> = Promise.resolve();
 
-  constructor(opts: { now?: () => number } = {}) {
+  constructor(opts: MemoryJobQueueOptions = {}) {
     this.#now = opts.now ?? (() => Date.now());
+    this.#spentUsd = opts.spentUsd ?? (async () => 0);
+  }
+
+  /** Put `repo` in the registry, or change its entry. */
+  registerRepo(repo: string, registration: RepoRegistration): void {
+    this.#registry.set(repo, registration);
+  }
+
+  /** `repo`'s standing envelope in its open window, or null. */
+  envelope(repo: string): Envelope | null {
+    const envelope = this.#envelopes.get(repo);
+    return envelope ? openWindow(envelope, this.#now()) : null;
   }
 
   // ── JobQueue ──────────────────────────────────────────────────────────────
 
   async enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
     if (this.#jobs.has(input.id)) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
+    const job = this.#add(input, repo, opts);
+    return { ok: true, job: structuredClone(job) };
+  }
+
+  #add(input: CommissionInput, repo: string, opts: EnqueueOptions): JobRecord {
     const now = this.#now();
     const job: JobRecord = {
       id: input.id,
@@ -56,7 +95,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink {
       keySource: null,
     };
     this.#jobs.set(job.id, job);
-    return { ok: true, job: structuredClone(job) };
+    return job;
   }
 
   async answer(jobId: string, answer: string): Promise<JobCommandResult> {
@@ -108,62 +147,40 @@ export class MemoryJobQueue implements JobQueue, WorkerLink {
     if (job && job.state === 'running' && job.workerId === workerId) this.#update(job, { leaseUntil: now + JOB_LEASE_MS });
   }
 
-  async claim(workerId: string, repos: string[]): Promise<ClaimedJob | null> {
-    const now = this.#now();
-    const lapsed = (j: JobRecord) => j.state === 'running' && j.leaseUntil !== null && j.leaseUntil < now;
+  claim(workerId: string, repos: string[]): Promise<ClaimedJob | null> {
+    return this.#inTurn(async () => {
+      await this.#releaseLapsed(repos);
+      const now = this.#now();
+      const facts = this.#facts();
+      const pick = nextJobFor({ id: workerId, repos }, facts);
+      const job = pick && this.#jobs.get(pick.id);
+      if (!job) return null;
 
-    for (const j of this.#jobs.values()) {
-      if (lapsed(j) && j.attempts >= MAX_JOB_ATTEMPTS) {
-        this.#update(j, { state: 'failed', leaseUntil: null, detail: `lease lost after ${j.attempts} claims` });
+      const resume = job.brief && job.answer !== null ? { question: job.brief.question, answer: job.answer } : null;
+      this.#update(job, {
+        state: 'running',
+        workerId,
+        affinityWorkerId: null,
+        leaseUntil: now + JOB_LEASE_MS,
+        attempts: job.attempts + 1,
+        brief: null,
+        answer: null,
+      });
+      const worker = this.#workers.get(workerId);
+      if (worker) {
+        worker.currentJobId = job.id;
+        worker.lastSeenAt = now;
       }
-    }
-
-    const running = [...this.#jobs.values()].filter((j) => j.state === 'running' && !lapsed(j));
-    const heldElsewhere = (j: JobRecord) => {
-      if (j.affinityWorkerId === null || j.affinityWorkerId === workerId) return false;
-      const holder = this.#workers.get(j.affinityWorkerId);
-      return holder !== undefined && holder.lastSeenAt >= now - JOB_LEASE_MS;
-    };
-    const candidates = [...this.#jobs.values()]
-      .filter((j) => repos.includes(j.repo))
-      .filter((j) => (j.state === 'queued' && !heldElsewhere(j)) || lapsed(j))
-      .sort((a, b) => a.createdAt - b.createdAt);
-
-    const job = candidates.find(
-      (c) => !running.some((r) => r.repo === c.repo && scopesOverlap(r.input.scope, c.input.scope)),
-    );
-    if (!job) return null;
-
-    const resume = job.brief && job.answer !== null ? { question: job.brief.question, answer: job.answer } : null;
-    this.#update(job, {
-      state: 'running',
-      workerId,
-      affinityWorkerId: null,
-      leaseUntil: now + JOB_LEASE_MS,
-      attempts: job.attempts + 1,
-      brief: null,
-      answer: null,
+      return { job: structuredClone(boundByEnvelope(job, facts)), resume };
     });
-    const worker = this.#workers.get(workerId);
-    if (worker) {
-      worker.currentJobId = job.id;
-      worker.lastSeenAt = now;
-    }
-    return { job: structuredClone(job), resume };
   }
 
-  async park(jobId: string, workerId: string, brief: JobBrief): Promise<void> {
-    const job = this.#held(jobId, workerId);
-    if (!job) return;
-    this.#update(job, { state: 'parked', brief, affinityWorkerId: workerId, leaseUntil: null });
-    this.#release(workerId);
+  park(jobId: string, workerId: string, brief: JobBrief): Promise<void> {
+    return this.#stopHeld(jobId, workerId, { state: 'parked', brief, affinityWorkerId: workerId });
   }
 
-  async finish(jobId: string, workerId: string, outcome: JobOutcome, detail?: string): Promise<void> {
-    const job = this.#held(jobId, workerId);
-    if (!job) return;
-    this.#update(job, { state: outcome, leaseUntil: null, affinityWorkerId: null, detail: detail ?? null });
-    this.#release(workerId);
+  finish(jobId: string, workerId: string, outcome: JobOutcome, detail?: string): Promise<void> {
+    return this.#stopHeld(jobId, workerId, { state: outcome, affinityWorkerId: null, detail: detail ?? null });
   }
 
   async sweepExpiredParks(now: number): Promise<JobRecord[]> {
@@ -177,17 +194,85 @@ export class MemoryJobQueue implements JobQueue, WorkerLink {
     return swept;
   }
 
-  // ── internals ─────────────────────────────────────────────────────────────
+  // ── ImprovementQueue ──────────────────────────────────────────────────────
 
-  /** The job, if `workerId` still holds it; a worker whose lease lapsed does not. */
-  #held(jobId: string, workerId: string): JobRecord | undefined {
-    const job = this.#jobs.get(jobId);
-    return job && job.state === 'running' && job.workerId === workerId ? job : undefined;
+  async mintImprovement(origin: JobRecord, commission: CommissionInput, factoryRepo: string): Promise<ImprovementMint> {
+    const orgId = this.#registry.get(factoryRepo)?.orgId ?? null;
+    const refusal = mintRefusal(origin, { orgId, hasEnvelope: this.#envelopes.has(factoryRepo) });
+    if (refusal) return refusal;
+    if (this.#jobs.has(commission.id)) return 'already-queued';
+    this.#add(commission, factoryRepo, { kind: 'improvement', ...(orgId !== null ? { orgId } : {}) });
+    return 'queued';
   }
 
-  #release(workerId: string): void {
-    const worker = this.#workers.get(workerId);
-    if (worker) worker.currentJobId = null;
+  async setEnvelope(repo: string, terms: EnvelopeTerms): Promise<void> {
+    const now = this.#now();
+    const existing = this.#envelopes.get(repo);
+    this.#envelopes.set(repo, existing ? withTerms(existing, terms, now) : newEnvelope(terms, now));
+  }
+
+  // ── HoldReporter ──────────────────────────────────────────────────────────
+
+  async holds(): Promise<JobHold[]> {
+    return explainHolds(this.#facts());
+  }
+
+  // ── internals ─────────────────────────────────────────────────────────────
+
+  #facts(): ClaimFacts {
+    const now = this.#now();
+    return {
+      now,
+      active: [...this.#jobs.values()].filter((j) => j.state === 'queued' || j.state === 'running'),
+      registry: this.#registry,
+      envelopes: new Map([...this.#envelopes].map(([repo, e]) => [repo, openWindow(e, now)])),
+      workers: [...this.#workers.values()],
+    };
+  }
+
+  /** Put jobs whose worker went silent back in the queue, or fail them once they are out of claims. */
+  async #releaseLapsed(repos: string[]): Promise<void> {
+    const now = this.#now();
+    for (const job of this.#jobs.values()) {
+      if (job.state !== 'running' || job.leaseUntil === null || job.leaseUntil >= now) continue;
+      if (job.attempts >= MAX_JOB_ATTEMPTS) {
+        this.#update(job, { state: 'failed', leaseUntil: null, detail: `lease lost after ${job.attempts} claims` });
+      } else if (serves(repos, job.repo, this.#registry)) {
+        this.#update(job, { state: 'queued', leaseUntil: null });
+      } else {
+        continue;
+      }
+      await this.#settle(job);
+    }
+  }
+
+  /** Apply `stopped` to a job its worker still holds: charge what it spent and free the worker. */
+  #stopHeld(jobId: string, workerId: string, stopped: Partial<JobRecord>): Promise<void> {
+    return this.#inTurn(async () => {
+      const job = this.#jobs.get(jobId);
+      if (!job || job.state !== 'running' || job.workerId !== workerId) return;
+      this.#update(job, { ...stopped, leaseUntil: null });
+      const worker = this.#workers.get(workerId);
+      if (worker) worker.currentJobId = null;
+      await this.#settle(job);
+    });
+  }
+
+  /** Charge an improvement job that stopped running for what it has spent since it was last charged. */
+  async #settle(job: JobRecord): Promise<void> {
+    if (job.kind !== 'improvement') return;
+    const total = await this.#spentUsd(job.id);
+    const owed = total - (this.#chargedUsd.get(job.id) ?? 0);
+    if (owed <= 0) return;
+    const envelope = this.#envelopes.get(job.repo);
+    if (envelope) this.#envelopes.set(job.repo, charge(envelope, owed, this.#now()));
+    this.#chargedUsd.set(job.id, total);
+  }
+
+  #inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const done = this.#turn.then(change);
+    this.#turn = done.catch(() => {});
+    return done;
   }
 
   #update(job: JobRecord, patch: Partial<JobRecord>): void {

@@ -142,10 +142,9 @@ Where the build settled points the Decision left open, or departed from it:
 - **The single-process daemon stays** as the one-box mode (webhook front door,
   in-memory queue); the worker is a separate entrypoint (`npm run worker`).
   The console shows daemon runs from the log alone.
-- **Not yet on the queue:** the improvement loop (ADR-027). Workers run
-  without a standing envelope, so a failed job's blockers are still routed
-  (`blocker-routed` events) but no improvement tree is admitted. See issue
-  [improvement-loop-on-the-queue](../issues/improvement-loop-on-the-queue.md).
+- **The improvement loop runs on the queue** (ADR-027), as jobs of their own kind
+  admitted at claim time. That decision, and the full set of claim rules, are in
+  [ADR-056](ADR-056-improvement-loop-on-the-queue.md).
 
 ## Tradeoffs
 
