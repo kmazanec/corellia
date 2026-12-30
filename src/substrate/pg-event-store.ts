@@ -56,10 +56,10 @@ export function ensureEventSchema(pool: pg.Pool): Promise<void> {
   return applySchema(pool, EVENTS_DDL);
 }
 
-/** Which job, on which worker, the events being appended belong to. */
+/** Which job, on which worker, the events being appended belong to. The control plane files events under a job from no worker. */
 export interface EventContext {
   jobId: string;
-  workerId: string;
+  workerId: string | null;
 }
 
 /**

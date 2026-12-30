@@ -7,7 +7,7 @@
  * repo, or has not granted the permission. Outages throw.
  */
 
-import { GitHubApiError, githubRequest, RepoTokens, type ChangedPath } from '../factory.js';
+import { GitHubApiError, githubRequest, RepoTokens, type ChangedPath, type LandedCommit } from '../factory.js';
 import type { AppRegistry } from '../identity/app-registry.js';
 import { readPages } from '../identity/github-access.js';
 import { repoKey } from '../identity/repo-slug.js';
@@ -16,10 +16,15 @@ import type { ReadyRepo } from '../proposals/ready-repos.js';
 /** What a commit or comparison changed; `too-many` when GitHub's answer stops short of all of it. */
 export type Changes = ChangedPath[] | 'too-many';
 
-export interface BranchHead {
-  sha: string;
-  /** What the head commit itself changed. */
+/** Commits on a branch, and what they changed taken together. GitHub names the first 250. */
+export interface Landed {
   changes: Changes;
+  commits: LandedCommit[];
+}
+
+/** The newest commit on a branch, and what it alone brought there. */
+export interface BranchHead extends Landed {
+  sha: string;
 }
 
 export interface OpenIssue {
@@ -41,6 +46,11 @@ interface RawFile {
   filename: string;
   previous_filename?: string;
   status: string;
+}
+interface RawCommit {
+  sha: string;
+  commit: { message: string };
+  author: { login: string } | null;
 }
 interface RawIssue {
   number: number;
@@ -71,18 +81,19 @@ export class GitHubReader {
     // GitHub follows renames: an answer about another name is not about this repo.
     if (about === null || repoKey(about.full_name) !== repoKey(repo.repo)) return null;
     const ref = encodeURIComponent(`heads/${repo.defaultBranch}`);
-    const head = await this.#read<{ sha: string; files?: RawFile[] }>(this.#code, repo, `/commits/${ref}`, 'read default branch');
-    return head === null || !SHA.test(head.sha) ? null : { sha: head.sha, changes: changesOf(head.files) };
+    const head = await this.#read<RawCommit & { files?: RawFile[] }>(this.#code, repo, `/commits/${ref}`, 'read default branch');
+    return head === null || !SHA.test(head.sha) ? null : { sha: head.sha, changes: changesOf(head.files), commits: [landedCommit(head)] };
   }
 
   /**
    * What `head` has that `base` does not: `nothing` when it is the same commit or
    * an ancestor, null when GitHub no longer knows `base`.
    */
-  async changesBetween(repo: ReadyRepo, base: string, head: string): Promise<Changes | 'nothing' | null> {
-    const compared = await this.#read<{ status: string; files?: RawFile[] }>(this.#code, repo, `/compare/${base}...${head}`, 'compare commits');
+  async landedBetween(repo: ReadyRepo, base: string, head: string): Promise<Landed | 'nothing' | null> {
+    const compared = await this.#read<{ status: string; files?: RawFile[]; commits: RawCommit[] }>(this.#code, repo, `/compare/${base}...${head}`, 'compare commits');
     if (compared === null) return null;
-    return compared.status === 'behind' || compared.status === 'identical' ? 'nothing' : changesOf(compared.files);
+    if (compared.status === 'behind' || compared.status === 'identical') return 'nothing';
+    return { changes: changesOf(compared.files), commits: compared.commits.map(landedCommit) };
   }
 
   /** The checks on one commit, taken together. One failure decides it; passing needs all of them finished. */
@@ -126,6 +137,10 @@ export class GitHubReader {
       throw err;
     }
   }
+}
+
+function landedCommit({ sha, commit, author }: RawCommit): LandedCommit {
+  return { sha, message: commit.message, by: author?.login ?? null };
 }
 
 function changesOf(files: RawFile[] = []): Changes {

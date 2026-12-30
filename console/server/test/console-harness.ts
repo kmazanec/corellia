@@ -14,6 +14,7 @@ import { Identity } from '../src/identity/identity.js';
 import { originResolver } from '../src/identity/public-origin.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import type { PgProposalQueue } from '../src/proposals/pg-proposal-queue.js';
+import type { PullRequestFollower } from '../src/pull-requests/pull-request-follower.js';
 import { ReadModel } from '../src/read-model/read-model.js';
 import type { FindingChannel } from '../src/signals/finding-channel.js';
 import type { GitHubSignals } from '../src/signals/github-signals.js';
@@ -81,6 +82,7 @@ export interface ConsoleHarness {
   queue: PgJobQueue;
   proposals: PgProposalQueue;
   signals: GitHubSignals;
+  pullRequests: PullRequestFollower;
   findings: FindingChannel;
   store: PgEventStore;
   app: App;
@@ -128,8 +130,8 @@ export async function openConsole(
   const queue = new PgJobQueue(pool);
   const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
-  const { proposals, findings, github: signals } = openProposals({ pool, identity, now, ...(opts.policy ? { policy: opts.policy } : {}) });
-  const app = createApp({ model, token: TOKEN, queue, identity, proposals, signals, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
+  const { proposals, findings, github: signals, pullRequests } = openProposals({ pool, identity, now, ...(opts.policy ? { policy: opts.policy } : {}) });
+  const app = createApp({ model, token: TOKEN, queue, identity, proposals, signals, pullRequests, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
 
   const signIn = async (login: string, browser = new Browser(app)) => {
     const leave = await browser.request('/api/auth/login');
@@ -148,6 +150,7 @@ export async function openConsole(
     queue,
     proposals,
     signals: signals!,
+    pullRequests: pullRequests!,
     findings,
     store,
     app,

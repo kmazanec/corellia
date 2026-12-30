@@ -14,8 +14,8 @@ export interface Words {
   directions: Direction[];
   /** The last thing any of them wrote, whether or not it asks for anything. */
   lastWord: string | null;
-  /** What bots wrote in the conversation, for finding the notices the factory left there. */
-  botComments: string[];
+  /** What the App itself wrote in the conversation. */
+  own: string[];
 }
 
 interface RawReview extends Written {
@@ -32,8 +32,15 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set(['APPROVED', 'DISMISSED']);
 const ADDRESSED = /^\s*\/corellia(?![\w-])[ \t]*/i;
 const DIRECTION = /^(stop|resume)[ \t.!]*(?:\n|$)/i;
 
-/** The words on pull request `number`. `replies` are GitHub's ids of the comments the log says the factory posted. */
-export async function readWords(reads: RepoReads, writers: Writers, number: number, replies: ReadonlySet<number>): Promise<Words> {
+/** How the factory's own comments are known. */
+export interface Self {
+  /** The login of the bot the App acts as. */
+  bot: string;
+  /** GitHub's ids of the comments the log says revisions posted. */
+  replies: ReadonlySet<number>;
+}
+
+export async function readWords(reads: RepoReads, writers: Writers, number: number, { bot, replies }: Self): Promise<Words> {
   const list = async <T>(path: string): Promise<T[]> => (await reads.all<T>('pulls', path)) ?? [];
   const [lines, reviews, conversation] = await Promise.all([
     list<LineComment>(`/pulls/${number}/comments`),
@@ -63,7 +70,7 @@ export async function readWords(reads: RepoReads, writers: Writers, number: numb
       ...heardReviews.map((r) => ({ at: Date.parse(r.submitted_at!), text: bodyOf(r) })),
       ...said.map(({ comment, direction, asks }) => ({ at: Date.parse(comment.created_at), text: direction === null ? bodyOf(comment) : (asks ?? '') })),
     ]),
-    botComments: conversation.filter((c) => c.user?.type === 'Bot').map(bodyOf),
+    own: conversation.filter((c) => c.user?.login === bot).map(bodyOf),
   };
 }
 

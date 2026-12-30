@@ -14,8 +14,8 @@ import { Writers } from './writers.js';
 
 export interface Reading {
   snapshot: PullRequestSnapshot;
-  /** What bots wrote in the conversation, for finding the notices the factory left there. */
-  botComments: string[];
+  /** What the App itself wrote in the conversation, for finding the notices it has left there. */
+  own: string[];
 }
 
 interface RawPull {
@@ -40,10 +40,12 @@ const MAX_LISTED_FILES = 3_000;
 const SHA = /^[0-9a-f]{40,64}$/;
 
 export class PullRequestReader {
+  readonly #access: GitHubAccess;
   readonly #tokens: PullRequestTokens;
   readonly #outputs = new CheckOutputs();
 
   constructor(access: GitHubAccess) {
+    this.#access = access;
     this.#tokens = new PullRequestTokens(access);
   }
 
@@ -58,15 +60,16 @@ export class PullRequestReader {
     const pull = await reads.one<RawPull>('pulls', `/pulls/${number}`, 'read pull request');
     if (pull === null || !isFrom(pull, repo, branch)) return null;
     const about = { ...UNREAD, state: stateOf(pull), base: pull.base.ref, headSha: pull.head.sha, mergeable: pull.mergeable };
-    if (about.state === 'open' && !repo.followPullRequests) return { snapshot: about, botComments: [] };
+    if (about.state === 'open' && !repo.followPullRequests) return { snapshot: about, own: [] };
 
-    const replies = new Set([...answers.values()].flatMap(({ replyId }) => replyId ?? []));
-    const { lastWord, botComments, feedback, directions } = await readWords(reads, new Writers(reads), number, replies);
-    if (about.state !== 'open') return { snapshot: { ...about, directions, ending: await endingOf(reads, number, pull, lastWord) }, botComments };
+    const { slug } = await this.#access.apps.required();
+    const self = { bot: `${slug}[bot]`, replies: new Set([...answers.values()].flatMap(({ replyId }) => replyId ?? [])) };
+    const { lastWord, own, feedback, directions } = await readWords(reads, new Writers(reads), number, self);
+    if (about.state !== 'open') return { snapshot: { ...about, directions, ending: await endingOf(reads, number, pull, lastWord) }, own };
 
     const [checks, paths] = await Promise.all([readChecks(reads, this.#outputs, pull.head.sha), changedPaths(reads, number, pull)]);
     const failingOnBase = checks.some((c) => c.state === 'failed') ? await failingOn(reads, pull.base.ref) : [];
-    return { snapshot: { ...about, checks, failingOnBase, feedback, directions, paths }, botComments };
+    return { snapshot: { ...about, checks, failingOnBase, feedback, directions, paths }, own };
   }
 }
 

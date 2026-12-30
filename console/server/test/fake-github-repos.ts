@@ -10,6 +10,7 @@ export interface FakeFile {
 interface Commit {
   sha: string;
   commit: { message: string };
+  author: { login: string } | null;
   files: FakeFile[];
   checks: { id: number; name: string; status: string; conclusion: string | null; started_at: string; completed_at: string | null }[];
 }
@@ -64,11 +65,11 @@ export class FakeRepos {
     return this.land(slug, `Edit ${files.length} files`, files);
   }
 
-  /** Land one commit on the default branch, saying `message`. Returns its sha. */
-  land(slug: string, message: string, files: (string | FakeFile)[]): string {
+  /** Land one commit by `author` on the default branch, saying `message`. Returns its sha. */
+  land(slug: string, message: string, files: (string | FakeFile)[], author: string | null = null): string {
     const { commits } = this.repo(slug);
     const sha = createHash('sha1').update(`${slug}:${commits.length}`).digest('hex');
-    commits.push({ sha, commit: { message }, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
+    commits.push({ sha, commit: { message }, author: author === null ? null : { login: author }, checks: [], files: files.map((f) => (typeof f === 'string' ? { filename: f, status: 'modified' } : f)) });
     return sha;
   }
 
@@ -123,7 +124,7 @@ export class FakeRepos {
     if (from === -1 || to === -1) return undefined;
     if (to! <= from!) return { status: to === from ? 'identical' : 'behind', files: [], commits: [] };
     const landed = commits.slice(from! + 1, to! + 1);
-    return { status: 'ahead', files: landed.flatMap((c) => c.files).slice(0, 300), commits: landed.slice(0, 250).map(({ sha, commit }) => ({ sha, commit })) };
+    return { status: 'ahead', files: landed.flatMap((c) => c.files).slice(0, 300), commits: landed.slice(0, 250).map(({ sha, commit, author }) => ({ sha, commit, author })) };
   }
 
   #list(slug: string, { issues }: Repo, query: URLSearchParams) {
