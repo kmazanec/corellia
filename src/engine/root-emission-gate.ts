@@ -1,3 +1,4 @@
+import { RECORDED_BRIEF_MS } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
@@ -111,7 +112,7 @@ async function blockRootEmission(params: {
       question: params.reason,
       options: ['deny', 'park', 'bounce'],
       links: [params.goal.id],
-      deadlineMs: 0,
+      deadlineMs: RECORDED_BRIEF_MS,
       onTimeout: 'deny',
     },
     resolution: 'deny',

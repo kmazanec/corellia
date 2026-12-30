@@ -10,7 +10,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Goal, Metered, Usage } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { Artifact } from '../contract/report.js';
-import type { Verdict } from '../contract/verdict.js';
+import { isJudged, type Verdict } from '../contract/verdict.js';
 import { appendGoldenCandidate, enrichRubric } from '../engine/judge-support.js';
 import type { Lesson } from './lesson.js';
 
@@ -82,7 +82,7 @@ export function createContradictionJudge(deps: {
 
 function readVerdict(verdict: Verdict): ContradictionFinding {
   if (verdict.pass) return 'compatible';
-  return verdict.failureSignature === 'judge-verdict-unparseable' ? 'unsettled' : 'contradictory';
+  return isJudged(verdict) ? 'contradictory' : 'unsettled';
 }
 
 function judgeGoal(goalId: string): Goal {

@@ -246,26 +246,21 @@ describe("what a job may teach", () => {
 
 describe('a provider that refuses the key', () => {
   it.each([
-    ['at the first call', 'start', 401, 'No auth credentials found', /OpenRouter rejected acme's API key as invalid or revoked/],
-    ['in the middle of the work', 'build', 402, 'Insufficient credits', /acme's OpenRouter API key is out of credit/],
-  ] as const)("blocks an org's job %s, naming the org's key", async (_name, step, status, message, reason) => {
+    ['an org', 'at the first call', onOrgKey, 'start', 401, 'No auth credentials found', /^acme's OpenRouter API key was rejected as invalid or revoked: .*org's settings/],
+    ['an org', 'in the middle of the work', onOrgKey, 'build', 402, 'Insufficient credits', /^acme's OpenRouter API key is out of credit/],
+    ['the operator', 'at the first call', onHouseKey, 'start', 401, 'No auth credentials found', /^the factory's own OpenRouter API key \(OPENROUTER_API_KEY\) was rejected .*factory's host/],
+    ['the operator', 'in the middle of the work', onHost, 'build', 402, 'Insufficient credits', /^the factory's own OpenRouter API key .* is out of credit/],
+  ] as const)("of %s %s blocks the job, naming whose key it is", async (_owner, _when, credentials, step, status, message, reason) => {
     const calls: ModelCall[] = [];
-    const { run, store } = await startWorker({ credentialsOf: () => onOrgKey, modelFetch: refusingFrom(step, status, message, calls) });
+    const { run, store } = await startWorker({ credentialsOf: () => credentials, modelFetch: refusingFrom(step, status, message, calls) });
     const job = await run('job-1');
 
     expect(job).toMatchObject({ state: 'blocked', detail: expect.stringMatching(reason) as string });
-    expect(keysUsed(calls)).toEqual([`Bearer ${ORG_KEY}`]);
+    expect(keysUsed(calls)).toEqual([`Bearer ${credentials === onOrgKey ? ORG_KEY : HOUSE_KEY}`]);
     const types = (await store.list()).map((e) => e.type);
     expect(types).toContain('worktree-preserved');
     expect(types).not.toContain('blocker-routed');
+    expect(types).not.toContain('round-assessed');
     expect((await store.list({ goalId: 'job-1', type: 'blocked' })).at(-1)).toMatchObject({ brief: { question: job.detail }, resolution: 'bounce' });
-  });
-
-  it("fails a job on the house key as any provider failure does, blaming no org", async () => {
-    const { run } = await startWorker({ credentialsOf: () => onHouseKey, modelFetch: refusingFrom('start', 401, 'No auth credentials found', []) });
-    const job = await run('job-1');
-    expect(job.state).toBe('failed');
-    expect(job.detail).toContain('401');
-    expect(job.detail).not.toContain('acme');
   });
 });

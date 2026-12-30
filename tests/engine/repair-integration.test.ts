@@ -4,7 +4,7 @@ import type { ChildPlan } from '../../src/contract/decision.js';
 import type { Goal } from '../../src/contract/goal.js';
 import { ZERO_USAGE } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
-import type { Verdict } from '../../src/contract/verdict.js';
+import { NO_VERDICT, type Verdict } from '../../src/contract/verdict.js';
 import {
   isRepairableIntegrationVerdict,
   unionScope,
@@ -117,6 +117,10 @@ describe('isRepairableIntegrationVerdict', () => {
 
   it('is not repairable when ANY finding is escalated (frozen-contract change)', () => {
     expect(isRepairableIntegrationVerdict(failVerdict('needs contract change', undefined, true))).toBe(false);
+  });
+
+  it('is not repairable when no judge gave the verdict', () => {
+    expect(isRepairableIntegrationVerdict(failVerdict('no parseable verdict', undefined, false, NO_VERDICT))).toBe(false);
   });
 
   it('is not repairable when the verdict is absent', () => {

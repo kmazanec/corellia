@@ -124,6 +124,9 @@ export async function runMilestoneLoop(params: {
     }
 
     const committedRef = await params.commitRound(roundIndex);
+    const stopped = params.treeState.stopped?.();
+    // Nobody is left to judge the round, so it gets no verdict.
+    if (stopped) return blockedReport(stopped.message);
     const assessment = await params.assessRound(criteriaArtifact, round.mergedArtifact);
     lastAssessment = assessment;
 

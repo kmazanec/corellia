@@ -3,7 +3,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Intent, Tier } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { Artifact } from '../contract/report.js';
-import type { Verdict } from '../contract/verdict.js';
+import { isJudged, type Verdict } from '../contract/verdict.js';
 import { loadFamilySkill } from '../library/skills.js';
 
 export function enrichRubric(
@@ -49,7 +49,7 @@ export async function appendGoldenCandidate(params: {
   tier: Tier;
   brainConfig?: { modelByTier?: Record<string, string> };
 }): Promise<void> {
-  if (!params.enabled) return;
+  if (!params.enabled || !isJudged(params.verdict)) return;
 
   const artifactDigest = sha1(artifactDigestInput(params.artifact));
   const rubricDigest = sha1(params.rubric);

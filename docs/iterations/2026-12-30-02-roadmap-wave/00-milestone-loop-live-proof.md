@@ -17,9 +17,9 @@ live run.
 
 ## Runs
 
-Runs 1 to 7 used `npm run commission:run`; runs 8 and 9 were posted to a running daemon.
+Runs 1 to 7 used `npm run commission:run`; runs 8 to 10 were posted to a running daemon.
 All used real models: a small model at the low band, a larger one at mid and high, except
-that runs 6, 7, and 9 built with the small one.
+that runs 6, 7, 9, and 10 built with the small one.
 
 | Run | Commission | Result | Cost |
 |---|---|---|---|
@@ -32,6 +32,7 @@ that runs 6, 7, and 9 built with the small one.
 | 7 | cron next-run, with the two leaf gates from run 6 | **Stopped by hand** after six minutes. The repo map had split six levels deep and nothing was built. | $0.62 |
 | 8 | word count, **through the daemon** | **Delivered** in 65 seconds. One round, 7 of 7 criteria, six of them the operator's own check. | $0.08 |
 | 9 | cron next-run, through the daemon, with this repo's `test` declared too | **Parked with a question.** Round 0 met 3 of 6 criteria. The next plan would have had to change files outside its scope to make `test` pass, so it asked. | $0.32 |
+| 10 | cron next-run, through the daemon again | **Cut short by the proof's own spending limit.** Round 0 met 1 of 3 criteria after one integration repair. Round 1 was under way when the metering proxy began refusing calls. | $0.46 |
 
 Runs 3 and 5 also replayed: `corellia replay` reached the same decisions from their
 logs, over 33 and 41 events. Since [slice 14](14-the-loop-tells-the-truth.md) it stops
@@ -119,6 +120,25 @@ settings would have done nothing, or changed a program that reads the same names
 The red baseline was not set aside, because the commission declared `test`, and a
 declared script is part of the work ([ADR-032](../../adrs/ADR-032-acceptance-criteria-verify-on-read.md)).
 
+## What run 10 showed
+
+- The fix from run 9 holds. The repo's own suite ran under the daemon with 3893 tests
+  passing; the one failure was the tree's own test, which had the 29 February schedule wrong.
+- Test programs the builder wrote that never end were stopped at 30 seconds, and left no
+  process behind.
+- **A refused model key did not stop the run.** After the proxy's first 402, the factory
+  started a repair, assessed the round for 96 seconds, logged three verdicts that no judge
+  had given, and opened a third round. Only an org's key stopped a run. Now the operator's
+  does too, in the daemon and on a worker: the tree is preserved, no round is judged, and
+  the log ends with whose key it is and what to do ([ADR-018](../../adrs/ADR-018-provider-failure-semantics.md)).
+  A verdict no judge gave no longer sends work to repair, becomes a golden candidate, or
+  counts against a goal type's record.
+- The run's log fails one conformance rule, because the last brief had no deadline. Briefs
+  that only record a reason now carry one.
+- Replay reproduces 286 of 301 control-flow events and stops where the log runs out: the
+  second round's children reported no files, and the judge had read them from the
+  worktree. It had blamed the engine for that.
+
 ## Defects found and fixed
 
 - A split could name judges as children. They saw no work and reported a refusal
@@ -140,8 +160,8 @@ declared script is part of the work ([ADR-032](../../adrs/ADR-032-acceptance-cri
 
 - **No pull request was opened.** These runs had no push target. The loop and
   its commits are proven; the green-PR half of the acceptance hint is not.
-- No live run has yet converged after failing a round. Run 9 went into its second round
-  and parked there.
+- No live run has yet converged after failing a round. Runs 9 and 10 went into their
+  second round; one parked there and the other ran out of money.
 - [operator-checks-are-optional](../../issues/operator-checks-are-optional.md) and
   [baseline-red-checks](../../issues/baseline-red-checks.md), which these runs
   exposed, are built in [slice 14](14-the-loop-tells-the-truth.md). Each still needs

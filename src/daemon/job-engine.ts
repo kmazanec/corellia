@@ -10,8 +10,7 @@
  * lost its job stops (ADR-051).
  */
 
-import { keyedFetch, type KeyFault } from '../brains/keyed-fetch.js';
-import { houseModelKeys, jobModelEnv, MODEL_PROVIDERS, REQUIRED_KEY } from '../brains/model-env.js';
+import { houseModelKeys, jobModelEnv, REQUIRED_KEY } from '../brains/model-env.js';
 import type { Brain } from '../contract/brain.js';
 import type { CredentialProvider, ModelCredential } from '../contract/credentials.js';
 import type { EventStore } from '../contract/events.js';
@@ -19,6 +18,7 @@ import type { ClaimedJob, JobRecord } from '../contract/jobs.js';
 import type { PatternStore } from '../contract/pattern.js';
 import { jobGitToken } from '../credentials/job-git-token.js';
 import { CredentialRefusal } from '../credentials/refusal.js';
+import { watchKeys } from '../credentials/watched-keys.js';
 import { assembleKnowledgeWiring, type SandboxConfig } from '../engine/assembly.js';
 import type { Engine } from '../engine/engine.js';
 import type { JobBinding } from '../engine/options.js';
@@ -135,24 +135,15 @@ function memoryConfinement(job: JobRecord, host: Readonly<NodeJS.ProcessEnv>): P
   return isFactorys(origin) ? {} : { confineMemory: { alsoAbout: origin.toLowerCase() } };
 }
 
-/** The job's brain, and what has stopped it since: the org's key it runs on was refused, or the job was lost. */
+/** The job's brain, and what has stopped it since: the key it runs on was refused, or the job was lost. */
 function jobBrain(
   job: JobRecord,
   model: ModelCredential,
   hold: JobHold,
   opts: JobEngineOptions,
 ): { brain: Brain; refusal: () => Error | null } {
-  let refused: CredentialRefusal | null = null;
-  const fetchImpl = keyedFetch({
-    keys: model.env,
-    ...(opts.modelFetch !== undefined ? { fetchImpl: opts.modelFetch } : {}),
-    // The operator's own key failing is the factory's provider failure (ADR-018),
-    // handled where every other one is. An org's key failing is the org's to fix.
-    ...(model.source === 'org'
-      ? { onKeyRefused: (name: string, fault: KeyFault) => { refused ??= new CredentialRefusal(orgKeyReason(job, name, fault)); } }
-      : {}),
-  });
-  return { brain: buildLiveBrain(jobModelEnv(opts.host, model.env), heldFetch(hold, fetchImpl)), refusal: () => hold.lost ?? refused };
+  const keys = watchKeys(model.env, model.source === 'org' ? { org: job.repo.split('/')[0]! } : 'factory', opts.modelFetch);
+  return { brain: buildLiveBrain(jobModelEnv(opts.host, model.env), heldFetch(hold, keys.fetch)), refusal: () => hold.lost ?? keys.refusal() };
 }
 
 /**
@@ -207,17 +198,6 @@ function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspa
 function tokenSource({ job, credentials }: ClaimedJob, opts: JobEngineOptions): GitTokenSource {
   const git = credentials?.git ?? null;
   return git === null ? operatorGitToken(opts.host) : jobGitToken({ repo: job.repo, claimed: git, refresh: () => opts.gitFor(job) });
-}
-
-function orgKeyReason(job: JobRecord, keyName: string, fault: KeyFault): string {
-  const org = job.repo.split('/')[0];
-  const label = Object.values(MODEL_PROVIDERS).find((provider) => provider.env === keyName)?.label ?? 'model';
-  const what = {
-    invalid: `${label} rejected ${org}'s API key as invalid or revoked: replace it in the org's settings`,
-    'out-of-credit': `${org}'s ${label} API key is out of credit: top it up with ${label}, or replace it in the org's settings`,
-    forbidden: `${label} refused ${org}'s API key for a model this job needs: allow the key more, or replace it in the org's settings`,
-  }[fault];
-  return `${what}. Then commission the job again.`;
 }
 
 /** Stands in for the engine's own brain, which a worker's engine never uses. */

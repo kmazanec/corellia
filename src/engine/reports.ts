@@ -1,4 +1,4 @@
-import { PERSON_ANSWER_MS, type Authority, type DecisionBrief } from '../contract/decision.js';
+import { PERSON_ANSWER_MS, RECORDED_BRIEF_MS, type Authority, type DecisionBrief } from '../contract/decision.js';
 import type { Budget, Goal } from '../contract/goal.js';
 import type { Artifact, Report } from '../contract/report.js';
 import type { Finding } from '../contract/verdict.js';
@@ -82,7 +82,7 @@ export function unknownTypeBrief(goal: Goal): DecisionBrief {
     question: `Unknown goal type: "${goal.type}". How should this goal be handled?`,
     options: ['deny', 'park', 'bounce'],
     links: [goal.id],
-    deadlineMs: 30_000,
+    deadlineMs: RECORDED_BRIEF_MS,
     onTimeout: 'deny',
   };
 }
@@ -92,7 +92,7 @@ export function exhaustedBrief(goal: Goal, dim: keyof Budget | 'comprehension'):
     question: `Goal "${goal.title}" exhausted its ${dim} budget. How should it be handled?`,
     options: ['deny', 'park', 'bounce'],
     links: [goal.id],
-    deadlineMs: 30_000,
+    deadlineMs: RECORDED_BRIEF_MS,
     onTimeout: 'deny',
   };
 }
@@ -113,7 +113,7 @@ export function isomorphicBrief(goal: Goal, signature: string): DecisionBrief {
     question: `Goal "${goal.title}" is repeating the same failure (signature: "${signature}"). Needs human resolution.`,
     options: ['deny', 'park', 'bounce'],
     links: [goal.id],
-    deadlineMs: 30_000,
+    deadlineMs: RECORDED_BRIEF_MS,
     onTimeout: 'deny',
   };
 }
@@ -132,7 +132,7 @@ export function nonConvergenceBrief(goal: Goal, diagnosis?: string): DecisionBri
     question,
     options: ['deny', 'park', 'bounce'],
     links: [goal.id],
-    deadlineMs: 30_000,
+    deadlineMs: RECORDED_BRIEF_MS,
     onTimeout: 'deny',
   };
 }

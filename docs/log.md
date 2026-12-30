@@ -16,6 +16,9 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **A refused model key ends the run**, whoever owns it (ADR-018). Live run 10 went on for
+  two minutes after its key was refused, and logged verdicts no judge had given.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
 - **Two security reviews** of the wave found 22 problems, all fixed. Ids decide who a person
   and a repo are, a job another worker took stops, a tool's path is judged by where it leads,
   the commit that was scanned is the one pushed, and a job's ceiling covers all its runs.

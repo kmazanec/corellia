@@ -86,6 +86,44 @@ describe('milestone loop', () => {
     expect(store.types()).toEqual(['round-started', 'round-assessed', 'emitted']);
   });
 
+  it('keeps the work of a round it was stopped in, and gives it no verdict', async () => {
+    const store = new MemoryEventStore();
+    const treeState = createTreeState();
+    const committed: number[] = [];
+    let refused: Error | null = null;
+    treeState.stopped = () => refused;
+    const unexpected = async () => {
+      throw new Error('not expected');
+    };
+
+    const finalReport = await runMilestoneLoop({
+      goal: makeGoal(),
+      initialChildren: [criteriaChild],
+      effectiveMaxRounds: 3,
+      treeState,
+      store,
+      now: () => 1,
+      runRound: async () => {
+        refused = new Error('the key is out of credit');
+        return { report: report(textArtifact('half')), mergedArtifact: textArtifact('half'), childOutcomes: [] };
+      },
+      reDecideRound: unexpected,
+      persistCriteria: unexpected,
+      commitRound: async (round) => {
+        committed.push(round);
+        return 'round-0';
+      },
+      assessRound: unexpected,
+      raiseBrief: unexpected,
+      ceilingReachedOnce: unexpected,
+      ceilingReport: unexpected,
+    });
+
+    expect(finalReport.blockers).toEqual(['the key is out of credit']);
+    expect(committed).toEqual([0]);
+    expect(store.types()).toEqual(['round-started']);
+  });
+
   it('halts with halt-deadline when the tree deadline passes at a round boundary', async () => {
     // Regression (proof-word-count live run): after the tree deadline passed,
     // the loop started fresh rounds whose children all instantly blocked on

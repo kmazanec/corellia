@@ -40,6 +40,7 @@ import { memoryRoutingFor, type MemoryRouting } from './report-memory.js';
 import { runRootGoal } from './root-runner.js';
 import type { EngineOptions, JobBinding } from './options.js';
 import { createRecursiveRunner } from './recursive-runner.js';
+import { stoppedRun } from './stopped-run.js';
 
 export { WORST_CASE_PRICE_PER_TOKEN };
 export type { EngineOptions, EngineKnowledge, JobBinding } from './options.js';
@@ -134,7 +135,11 @@ export class Engine {
   private readonly ruleOnGate: GateAuthority = async (goal, risk, wanted) =>
     (await this.onGate?.(goal, risk, wanted)) ?? this._activeOnGate?.(goal, risk, wanted);
 
-  /** What the job being run brings; empty when the engine runs on its own brain and sandbox. */
+  /** The job the engine is bound to, and what each run brings while it is bound to none. */
+  private bound: JobBinding | null = null;
+  private readonly bindRun: EngineOptions['bindRun'];
+
+  /** What the run in flight brings; empty when it uses the engine's own brain and sandbox. */
   private job: JobBinding = {};
 
   /**
@@ -143,6 +148,7 @@ export class Engine {
    * instance, a binding serves one tree at a time.
    */
   bindJob(job: JobBinding | null): void {
+    this.bound = job;
     this.job = job ?? {};
   }
 
@@ -174,6 +180,7 @@ export class Engine {
     this.now = opts.now ?? (() => Date.now());
     this.goldenCapture = opts.goldenCapture ?? false;
     this.enforceToolCallBudget = opts.enforceToolCallBudget ?? false;
+    this.bindRun = opts.bindRun;
     this.onBrief = opts.onBrief;
     this.sensitivity = opts.sensitivity ?? DEFAULT_SENSITIVITY;
     this.onGate = opts.onGate;
@@ -185,8 +192,10 @@ export class Engine {
   }
 
   async run(goal: Goal): Promise<Report> {
+    this.job = this.bound ?? this.bindRun?.() ?? {};
     return runRootGoal({
       goal,
+      stopped: this.job.refusal,
       sandbox: this.job.sandbox ?? this.sandbox,
       registry: this.registry,
       store: this.store,
@@ -201,15 +210,19 @@ export class Engine {
     });
   }
 
-  /** Run the root goal, and reject when it failed because the job's credentials were refused, or the job was lost. */
+  /** Run the root goal, and reject when it failed because its credentials were refused, or its job was lost. */
   private async runJobTree(goal: Goal, treeState: TreeState): Promise<Report> {
-    const refusal = () => this.job.refusal?.() ?? null;
-    const report = await this._run(goal, treeState).catch((err: unknown) => {
-      throw refusal() ?? err;
-    });
-    const refused = report.blockers.length > 0 ? refusal() : null;
-    if (refused !== null) throw refused;
-    return report;
+    const { refusal } = this.job;
+    const ended = await this._run(goal, treeState).catch((err: unknown) => ({ err }));
+    const failed = 'err' in ended || ended.blockers.length > 0;
+    const refused = failed ? (refusal?.() ?? null) : null;
+    if (refused !== null) {
+      // A job's queue closes its record. Of a run with no job, the log is the only one there is.
+      if (this.bound === null) await this.store.append(stoppedRun(goal.id, refused.message, this.now()));
+      throw refused;
+    }
+    if ('err' in ended) throw ended.err;
+    return ended;
   }
 
   private memoryRouting(treeState: TreeState): MemoryRouting {

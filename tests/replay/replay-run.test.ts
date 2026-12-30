@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { recordedRuns, type RecordedRun } from '../../src/replay/recorded-run.js';
+import { childrenDelivered, recordedRuns, type RecordedRun } from '../../src/replay/recorded-run.js';
 import { replayRun, type ReplayResult } from '../../src/replay/replay-run.js';
 import { createRegistry } from '../../src/library/registry.js';
 import { patternKey, splitSteps } from '../../src/flywheel/pattern-key.js';
@@ -224,6 +224,23 @@ describe('an input the log does not hold', () => {
       missing: 'the split proposal that failed its structural check',
     });
     expect(stoppedAt(result)).toEqual({ goalId: 'root', type: 'judge-verdict' });
+  });
+
+  it('is the integrated artifact when no child of that round reported one, whatever an earlier round did', () => {
+    const round = (n: number): FactoryEvent => ({ type: 'round-started', at: n, goalId: 'root', round: n, spentUsd: 0, roundWallClockMs: 1 });
+    const emitted = (delivered: boolean): FactoryEvent => ({
+      type: 'emitted',
+      at: 1,
+      goalId: 'root/build',
+      report: { artifact: delivered ? textArtifact('x') : null, proof: [], lessons: [], memoriesUsed: [], blockers: [], findings: [], learned: '' },
+    });
+    const verdict = (): FactoryEvent => ({ type: 'judge-verdict', at: 2, goalId: 'root', judgeType: 'judge-integration', verdict: passVerdict(), tier: 'mid' });
+    const [first, second] = [verdict(), verdict()];
+    const events = [round(0), emitted(true), first, round(1), emitted(false), second].map((event, i) => ({ position: i + 1, event }));
+    const run: RecordedRun = { root: makeGoal({ id: 'root' }), events, complete: true, goldenCapture: true };
+
+    expect(childrenDelivered(run, 'root', first)).toBe(true);
+    expect(childrenDelivered(run, 'root', second)).toBe(false);
   });
 });
 

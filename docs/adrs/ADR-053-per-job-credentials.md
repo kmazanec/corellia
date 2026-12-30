@@ -71,12 +71,12 @@ keep the operator's `GITHUB_TOKEN`.
 
 **A credential fault ends the job `blocked`.** An operator has to act, so it is
 not a failure of the work. Before the run, the reason goes on the job. During it,
-an org key its provider calls invalid, out of credit, or not allowed is not sent
+a key its provider calls invalid, out of credit, or not allowed is not sent
 again; the tree winds down and is preserved, and the job is blocked with a reason
-naming the org's key. No `blocker-routed` event is written, because the factory
-has nothing to learn from it. A run that ends clean stands even if a key was
-refused on the way: it passed its gates. The house key failing stays an ordinary
-provider failure (ADR-018), and the job `failed`.
+saying whether the key is the org's or the operator's
+([ADR-018](ADR-018-provider-failure-semantics.md)). No `blocker-routed` event is
+written, because the factory has nothing to learn from it. A run that ends clean stands even if a key was
+refused on the way: it passed its gates.
 
 ## Tradeoffs
 

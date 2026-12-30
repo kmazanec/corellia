@@ -52,6 +52,9 @@ export interface ChildPlan {
 /** How long a person gets to answer: a full day, so nobody has to be watching when the question is asked. */
 export const PERSON_ANSWER_MS = 24 * 60 * 60 * 1000;
 
+/** The deadline on a brief that records why a goal stopped. It asks nobody, so nothing waits this long. */
+export const RECORDED_BRIEF_MS = 30_000;
+
 /** What a grant lets one commission do: change these sensitive paths, and run these gated goal types. */
 export interface Authority {
   paths: string[];

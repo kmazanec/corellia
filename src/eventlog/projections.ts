@@ -8,6 +8,7 @@ import type { FactoryEvent } from '../contract/events.js';
 import type { Decision } from '../contract/decision.js';
 import type { Tier, Usage } from '../contract/goal.js';
 import type { SplitMemo } from '../contract/pattern.js';
+import { isJudged } from '../contract/verdict.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
 import { labelsBySubtree, type GoldenLabel } from './golden-labels.js';
 
@@ -190,7 +191,7 @@ export function traceStats(events: FactoryEvent[]): Record<string, GoalTypeStats
 
       case 'judge-verdict':
         if (e.verdict.pass) s.passes += 1;
-        else s.failures += 1;
+        else if (isJudged(e.verdict)) s.failures += 1;
         break;
 
       case 'repair-applied':

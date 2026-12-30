@@ -19,8 +19,8 @@ export interface RecordedInputs {
   readonly calls: Map<string, RecordedToolCall>;
   /** Whether the integrate- and accept-edge verdicts were logged. */
   readonly goldenCapture: boolean;
-  /** Whether any child of this goal reported an artifact. */
-  readonly childrenDelivered: boolean;
+  /** Whether a child of this goal reported an artifact in the round that led to `verdict`. */
+  childrenDelivered(verdict: FactoryEvent): boolean;
   /** The inputs supplied by stand-in, and still in play. */
   standIns: Set<StandIn>;
 }
@@ -53,7 +53,7 @@ export function missingInput(
   if (expected.type === 'judge-verdict' && expected.judgeType === 'split-structure' && expected.proposal === undefined) {
     return 'the split proposal that failed its structural check';
   }
-  if (expected.type === 'judge-verdict' && expected.judgeType === 'judge-integration' && !inputs.childrenDelivered) {
+  if (expected.type === 'judge-verdict' && expected.judgeType === 'judge-integration' && !inputs.childrenDelivered(expected)) {
     return 'the integrated artifact, which came from the worktree and not from a child report';
   }
   if (expected.type === 'blocked' && expected.brief.question.includes('returned an empty artifact')) {

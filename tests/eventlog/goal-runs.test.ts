@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FactoryEvent } from '../../src/contract/events.js';
+import { NO_VERDICT } from '../../src/contract/verdict.js';
 import { sampleRun } from '../../src/dev/sample-run.js';
 import { goalRuns, recordByGoalType } from '../../src/eventlog/goal-runs.js';
 import { costSummary, traceStats } from '../../src/eventlog/projections.js';
@@ -36,6 +37,8 @@ describe('goalRuns', () => {
     expect(run(checked('g', true), emitted('g'))).toMatchObject({ state: 'done', attempts: 1, firstTry: true });
     expect(run(checked('g', false), repaired('g'), checked('g', true), emitted('g'))).toMatchObject({ state: 'done', attempts: 2, firstTry: false });
     expect(run(checked('g', false), emitted('g'))).toMatchObject({ attempts: 1, firstTry: false });
+    const unjudged: FactoryEvent = { type: 'judge-verdict', at: 2, goalId: 'g', judgeType: 'critique-code', tier: 'mid', verdict: { pass: false, findings: [], failureSignature: NO_VERDICT } };
+    expect(run(unjudged, emitted('g'))).toMatchObject({ state: 'done', firstTry: true });
     expect(run(asked('g', 'answered'), emitted('g'))).toMatchObject({ state: 'done', firstTry: false });
     expect(run(emitted('g', ['boom']))).toMatchObject({ state: 'failed', firstTry: false });
     expect(run(checked('g', true))).toMatchObject({ state: 'running', firstTry: false });

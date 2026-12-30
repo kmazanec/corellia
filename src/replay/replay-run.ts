@@ -21,7 +21,7 @@ import { recordedGate, recordedPatterns, recordedResolution } from './recorded-a
 import { RecordedBrain } from './recorded-brain.js';
 import { recordedRoundChecks, withRecordedChecks } from './recorded-checks.js';
 import { missingInput, type RecordedInputs } from './recorded-inputs.js';
-import type { RecordedRun } from './recorded-run.js';
+import { childrenDelivered, type RecordedRun } from './recorded-run.js';
 import { recordedTools } from './recorded-tools.js';
 import { holdToRecordedSpend, recordedTime, recordedTreeState } from './recorded-tree-state.js';
 
@@ -74,9 +74,7 @@ function openInputs(params: {
     assume: (assumption) => assumptions.push(assumption),
     calls: new Map(),
     goldenCapture: run.goldenCapture,
-    childrenDelivered: run.events.some(
-      ({ event }) => event.type === 'emitted' && event.goalId.startsWith(`${goalId}/`) && event.report.artifact !== null,
-    ),
+    childrenDelivered: (verdict) => childrenDelivered(run, goalId, verdict),
     standIns: new Set(),
   };
 }

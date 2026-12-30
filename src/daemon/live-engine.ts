@@ -27,6 +27,7 @@
 
 import { Engine } from '../engine/engine.js';
 import { LlmBrain } from '../brains/llm.js';
+import { houseModelKeys } from '../brains/model-env.js';
 import { openRouterConfig } from '../brains/openrouter.js';
 import type { Brain } from '../contract/brain.js';
 import { createRegistry } from '../library/registry.js';
@@ -37,6 +38,8 @@ import {
   rebindKnowledgeScan,
   type SandboxConfig,
 } from '../engine/assembly.js';
+import { watchKeys } from '../credentials/watched-keys.js';
+import type { JobBinding } from '../engine/options.js';
 import { memoryViewOver } from '../memory/ledger.js';
 import { buildExternalAccess, buildSharedStore } from './config.js';
 import { semanticSearchFromEnv } from './semantic-search.js';
@@ -75,6 +78,12 @@ export function buildLiveBrain(env: NodeJS.ProcessEnv = process.env, fetchImpl?:
     { ...openRouterConfig(env), ...(fetchImpl !== undefined ? { fetchImpl } : {}) },
     childTypes,
   );
+}
+
+/** The operator's own brain, for one run: a key they have since replaced or topped up is tried again by the next. */
+function operatorRun(): JobBinding {
+  const keys = watchKeys(houseModelKeys(process.env), 'factory');
+  return { brain: buildLiveBrain(process.env, keys.fetch), refusal: keys.refusal };
 }
 
 // ── Options ────────────────────────────────────────────────────────────────────
@@ -185,6 +194,7 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
     }),
     goldenCapture: opts.goldenCapture ?? true,
     recordLearned: learnedRecorder(opts.store, registry),
+    ...(opts.brain === undefined ? { bindRun: operatorRun } : {}),
     ...(opts.patterns !== undefined ? { patterns: opts.patterns } : {}),
   };
 

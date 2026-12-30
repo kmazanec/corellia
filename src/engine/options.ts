@@ -55,6 +55,8 @@ export interface EngineOptions {
    * Re-arm once a genuine runaway appears in the trace.
    */
   enforceToolCallBudget?: boolean;
+  /** What each run brings of its own while the engine is bound to no job ({@link JobBinding}); asked once a run. */
+  bindRun?: () => JobBinding;
   /**
    * Called when a goal blocks. The resolution drives the blocked event.
    * Returning 'answered' means the brief was handled (goal can continue or not

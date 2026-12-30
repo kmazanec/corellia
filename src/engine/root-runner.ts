@@ -34,6 +34,8 @@ export async function runRootGoal(params: {
   /** Tools that act on the engine's own stores rather than on the worktree. */
   engineTools?: (treeState: TreeState) => ToolImpl[];
   setActiveAssembly: (assembly: SandboxAssembly | undefined) => void;
+  /** See {@link TreeState.stopped}. */
+  stopped?: (() => Error | null) | undefined;
   runTree: (treeState: TreeState) => Promise<Report>;
 }): Promise<Report> {
   const startedAt = params.now();
@@ -41,6 +43,7 @@ export async function runRootGoal(params: {
     params.goal.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD,
     startedAt + params.goal.budget.wallClockMs,
   );
+  if (params.stopped !== undefined) treeState.stopped = params.stopped;
   const report = await runInSandbox(params, treeState);
   await settleSplits({
     splits: treeState.splits,

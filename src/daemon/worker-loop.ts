@@ -19,6 +19,7 @@ import type { EventStore } from '../contract/events.js';
 import type { ClaimedJob, JobOutcome, JobRecord, JobResume, WorkerLink } from '../contract/jobs.js';
 import { isOutage } from '../credentials/outage.js';
 import { credentialFault, CredentialRefusal } from '../credentials/refusal.js';
+import { stoppedRun } from '../engine/stopped-run.js';
 import type { Listener } from '../listener/listener.js';
 import { closeUnanswered } from '../listener/questions.js';
 import type { EventContext } from '../substrate/pg-event-store.js';
@@ -301,13 +302,7 @@ export class WorkerLoop {
 
   /** Put in the log why a job was handed back to its operator. */
   async #recordBounce(jobId: string, question: string): Promise<void> {
-    await this.#o.store.append({
-      type: 'blocked',
-      at: this.#o.now(),
-      goalId: jobId,
-      brief: { question, options: ['bounce'], links: [jobId], deadlineMs: 0, onTimeout: 'park' },
-      resolution: 'bounce',
-    });
+    await this.#o.store.append(stoppedRun(jobId, question, this.#o.now()));
   }
 }
 

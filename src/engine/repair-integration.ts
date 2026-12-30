@@ -3,7 +3,7 @@ import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Artifact, Report } from '../contract/report.js';
-import type { Finding, Verdict } from '../contract/verdict.js';
+import { isJudged, type Finding, type Verdict } from '../contract/verdict.js';
 import {
   appendChildSpawnedEvents,
   buildSplitChildGoals,
@@ -33,10 +33,11 @@ export interface IntegrationRepairOutcome {
  * repairable when it carries at least one gating finding and NONE of its findings
  * is `escalated`. An escalated finding needs a frozen-contract change or a
  * re-architecture — the human's call, not a fixer's — so it skips the rung
- * straight to block, exactly as the verdict contract prescribes.
+ * straight to block, exactly as the verdict contract prescribes. A stand-in for a
+ * verdict found nothing, so it leaves nothing to fix.
  */
 export function isRepairableIntegrationVerdict(verdict: Verdict | undefined): boolean {
-  if (verdict === undefined || verdict.pass) return false;
+  if (verdict === undefined || verdict.pass || !isJudged(verdict)) return false;
   if (verdict.findings.some((finding) => finding.escalated === true)) return false;
   return verdict.findings.some((finding) => finding.gating);
 }

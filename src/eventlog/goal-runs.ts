@@ -6,6 +6,7 @@
  */
 
 import type { FactoryEvent } from '../contract/events.js';
+import { isJudged } from '../contract/verdict.js';
 import { projectGoalTree, type GoalState, type GoalTreeNode } from './goal-tree.js';
 import { costSummary } from './projections.js';
 
@@ -109,7 +110,7 @@ function count(tally: Tally, e: FactoryEvent): void {
       return;
     case 'deterministic-checked':
     case 'judge-verdict':
-      if (!e.verdict.pass) tally.stumbled = true;
+      if (!e.verdict.pass && isJudged(e.verdict)) tally.stumbled = true;
       return;
     case 'blocked':
       tally.stumbled = true;

@@ -50,4 +50,5 @@ requirement with the finished half kept and the reason stated.
 [Detail](../iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
 
 Remaining: the green pull request (these runs had no push target), and a live
-run that converges after a failed round.
+run that converges after a failed round. Two runs have gone into a second round: one parked with
+a question, and one met the proof's own spending limit.

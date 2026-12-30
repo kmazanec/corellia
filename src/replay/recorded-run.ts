@@ -61,6 +61,16 @@ function cutRun(events: readonly FactoryEvent[], start: number, root: Goal): Rec
   return { root, events: recorded, complete: emission !== -1, goldenCapture };
 }
 
+/** Whether a child of `goalId` reported an artifact in the round that led to `verdict`: since the goal's last round began, if it runs rounds. */
+export function childrenDelivered(run: RecordedRun, goalId: string, verdict: FactoryEvent): boolean {
+  const events = run.events.map((recorded) => recorded.event);
+  const before = events.slice(0, events.indexOf(verdict));
+  const roundStart = before.map((e) => e.type === 'round-started' && e.goalId === goalId).lastIndexOf(true);
+  return before
+    .slice(roundStart + 1)
+    .some((e) => e.type === 'emitted' && e.goalId.startsWith(`${goalId}/`) && e.report.artifact !== null);
+}
+
 /** One goal's recorded events, consumed as the replay reproduces them. */
 export class GoalTape {
   readonly #events: RecordedEvent[];

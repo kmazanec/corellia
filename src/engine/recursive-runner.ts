@@ -31,6 +31,7 @@ import type { ExternalWorld } from './external/world.js';
 import type { RoundChecks } from './milestone/round-assessment.js';
 import type { EngineKnowledge } from './options.js';
 import { memoryRoutingFor, routeReportMemory } from './report-memory.js';
+import { blockedReport } from './reports.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
 import { fsRegionScanner } from './region-scanner.js';
@@ -104,6 +105,9 @@ async function runRecursiveGoal(
   goal: Goal,
   treeState: TreeState,
 ): Promise<Report> {
+  const stopped = treeState.stopped?.();
+  if (stopped) return blockedReport(stopped.message);
+
   const entry = await enterRecursiveGoal(deps, goal, treeState);
   if (entry.kind === 'ceiling') {
     return runCeilingReport(deps, goal, treeState);

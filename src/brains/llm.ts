@@ -32,10 +32,10 @@ import { anthropicWire } from './anthropic-wire.js';
 // Re-exported for callers/tests that consumed these from the brain before the
 // provider-wire codec seam extracted them into openai-wire.ts.
 export { readUsage, buildStepRequest };
-import { PERSON_ANSWER_MS, type Decision, type ChildPlan, type DecisionBrief } from '../contract/decision.js';
+import { PERSON_ANSWER_MS, RECORDED_BRIEF_MS, type Decision, type ChildPlan, type DecisionBrief } from '../contract/decision.js';
 import type { Artifact, EmptyDiagnosis } from '../contract/report.js';
 import type { ToolDef, ToolCall } from '../contract/tool.js';
-import type { Verdict, Finding } from '../contract/verdict.js';
+import { NO_VERDICT, type Verdict, type Finding } from '../contract/verdict.js';
 import { renderPersonaBlock } from '../library/personas.js';
 import { summarizeJudgeSubject } from './judge-subject-summary.js';
 import { lensSection, patternSection } from './split-guidance.js';
@@ -1423,7 +1423,7 @@ export class LlmBrain implements Brain {
           question: `Decision-maker could not produce a valid decision: ${reason}`,
           options: ['retry', 'abandon'],
           links: [],
-          deadlineMs: 0,
+          deadlineMs: RECORDED_BRIEF_MS,
           onTimeout: 'bounce',
         },
       };
@@ -1592,7 +1592,7 @@ export class LlmBrain implements Brain {
               `Re-attempt or escalate — do not treat this as a judgement on the artifact's quality.`,
           },
         ],
-        failureSignature: 'judge-verdict-unparseable',
+        failureSignature: NO_VERDICT,
       };
       return { value: verdict, usage: ZERO_USAGE };
     }
