@@ -7,12 +7,16 @@ import type pg from 'pg';
 
 import { createApp } from '../src/api/app.js';
 import { PgEventSource } from '../src/events/pg-event-source.js';
-import { createSecretBox, ensureJobSchema, ensureControlPlaneSchema, PgEventStore, PgWorkerLink, sampleRun } from '../src/factory.js';
+import { createSecretBox, ensureJobSchema, ensureControlPlaneSchema, PgEventStore, PgWorkerLink, sampleRun, type TriagePolicy } from '../src/factory.js';
 import type { GitHubApp } from '../src/identity/app-registry.js';
 import { Identity } from '../src/identity/identity.js';
 import { originResolver } from '../src/identity/public-origin.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
+import type { PgProposalQueue } from '../src/proposals/pg-proposal-queue.js';
 import { ReadModel } from '../src/read-model/read-model.js';
+import type { FindingChannel } from '../src/signals/finding-channel.js';
+import type { GitHubSignals } from '../src/signals/github-signals.js';
+import { openProposals } from '../src/signals/open-proposals.js';
 import { APP, FakeGitHub } from './fake-github.js';
 import { FakeModelProviders } from './fake-model-providers.js';
 import { isolatedPool } from './pg-schema.js';
@@ -72,6 +76,10 @@ export interface ConsoleHarness {
   model: ReadModel;
   link: PgWorkerLink;
   queue: PgJobQueue;
+  proposals: PgProposalQueue;
+  signals: GitHubSignals;
+  findings: FindingChannel;
+  store: PgEventStore;
   app: App;
   browser(): Browser;
   /** A browser that has completed the whole sign-in as `login`. */
@@ -82,12 +90,14 @@ export interface ConsoleHarness {
   job(id: string, repo: string, orgId: string | null, opts?: { withEvents?: boolean }): Promise<void>;
   /** Enable a repo and let its org use the operator's model key, so it takes commissions. */
   ready(repo: string): Promise<void>;
+  /** Deliver a webhook signed with the App's secret, or with the headers given. */
+  deliver(event: string, payload: unknown, headers?: Record<string, string>): Promise<Response>;
   advance(ms: number): void;
   now(): number;
   close(): Promise<void>;
 }
 
-export async function openConsole(label: string, opts: { envApp?: GitHubApp | null; recheckMs?: number } = {}): Promise<ConsoleHarness> {
+export async function openConsole(label: string, opts: { envApp?: GitHubApp | null; recheckMs?: number; policy?: TriagePolicy } = {}): Promise<ConsoleHarness> {
   const { pool, drop } = await isolatedPool(DB_URL!, label);
   const store = new PgEventStore(pool);
   await store.ensureSchema();
@@ -109,7 +119,8 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
   const queue = new PgJobQueue(pool);
   const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
-  const app = createApp({ model, token: TOKEN, queue, identity, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
+  const { proposals, findings, github: signals } = openProposals({ pool, identity, now, ...(opts.policy ? { policy: opts.policy } : {}) });
+  const app = createApp({ model, token: TOKEN, queue, identity, proposals, signals, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
 
   const signIn = async (login: string, browser = new Browser(app)) => {
     const leave = await browser.request('/api/auth/login');
@@ -125,6 +136,10 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
     model,
     link: new PgWorkerLink(pool),
     queue,
+    proposals,
+    signals: signals!,
+    findings,
+    store,
     app,
     browser: () => new Browser(app),
     signIn,
@@ -145,6 +160,10 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
       await identity.modelKeys.allowHouseKey(org.id, true);
       await identity.repos.enable(org, repo, 'setup');
       await model.sync();
+    },
+    deliver: async (event, payload, headers) => {
+      const body = JSON.stringify(payload);
+      return app.request('/api/github/webhook', { method: 'POST', body, headers: headers ?? github.sign(event, body) });
     },
     advance: (ms) => {
       skew += ms;

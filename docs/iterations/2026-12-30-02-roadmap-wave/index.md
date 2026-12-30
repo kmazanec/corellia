@@ -47,4 +47,5 @@ the slices fan out.
 - [10 — Memory governance](10-memory-governance.md)
 - [11 — Org settings and the repo registry](11-org-settings-and-repo-registry.md)
 - [12 — Repo-agnostic workers](12-repo-agnostic-workers.md)
+- [13 — Listener channels and triage](13-listener-channels.md)
 - [16 — The structure flywheel](16-the-structure-flywheel.md)

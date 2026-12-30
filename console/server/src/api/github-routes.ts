@@ -10,6 +10,7 @@ import { bodyLimit } from 'hono/body-limit';
 
 import type { Identity } from '../identity/identity.js';
 import { isSignedBy, type Delivery } from '../identity/webhooks.js';
+import type { GitHubSignals, SignalDelivery } from '../signals/github-signals.js';
 import type { Identify } from './auth.js';
 import { SIGN_IN_PATH } from './me-routes.js';
 import { ErrorBody, refusals } from './schemas.js';
@@ -43,7 +44,7 @@ const installed = createRoute({
   responses: { 302: { description: 'To the console, through sign-in when there is no session' } },
 });
 
-export function githubRoutes(identify: Identify, identity: Identity | undefined) {
+export function githubRoutes(identify: Identify, identity: Identity | undefined, signals?: GitHubSignals) {
   const router = apiRouter();
   router.use('/github/webhook', bodyLimit({ maxSize: WEBHOOK_MAX_BYTES, onError: (c) => c.json({ error: 'too large' }, 413) }));
   return router
@@ -55,9 +56,11 @@ export function githubRoutes(identify: Identify, identity: Identity | undefined)
       const delivery = parseDelivery(body);
       if (delivery === null) return c.json({ error: 'not a JSON object' }, 400);
       try {
-        await identity.webhooks.handle(c.req.header('x-github-event') ?? '', delivery);
+        const event = c.req.header('x-github-event') ?? '';
+        await identity.webhooks.handle(event, delivery);
+        await signals?.handle(event, delivery);
       } catch (err) {
-        // Cached access is already expired; only the re-read failed. Saying so lets the delivery be sent again.
+        // Cached access is already expired and the poll will look again; only the re-read failed. Saying so lets the delivery be sent again.
         console.error('[console] webhook follow-up failed:', err instanceof Error ? err.message : 'unknown error');
         return c.json({ error: 'GitHub could not be read back; redeliver later' }, 503);
       }
@@ -71,7 +74,7 @@ export function githubRoutes(identify: Identify, identity: Identity | undefined)
     });
 }
 
-function parseDelivery(body: Uint8Array): Delivery | null {
+function parseDelivery(body: Uint8Array): (Delivery & SignalDelivery) | null {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : null;

@@ -9,6 +9,7 @@
 
 import type { CommissionInput, JobQueue, RepoSettings } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
+import { underRepoTerms } from '../settings/job-terms.js';
 import { refuse } from './authorization.js';
 
 /** The key workers claim the repo by, and what its admins settled for its jobs. */
@@ -32,13 +33,11 @@ export async function requireModelKey(orgId: string, identity: Identity): Promis
   if (problem !== null) refuse(422, problem);
 }
 
-/** Put a repo's settings on a commission. Scripts and captures come only from there. */
+/** Put a repo's settings on a commission, or refuse one that breaks them. */
 export function underSettings(input: CommissionInput, settings: RepoSettings | null): CommissionInput {
   if (settings === null) return input;
-  const { ceilingUsd, declaredScripts, declaredCaptures } = settings;
-  if (ceilingUsd !== null && (input.spendCeilingUsd ?? 0) > ceilingUsd) refuse(422, `${settings.slug} allows at most $${ceilingUsd} a job`);
-  const spendCeilingUsd = input.spendCeilingUsd ?? ceilingUsd;
-  return { ...input, ...(spendCeilingUsd === null ? {} : { spendCeilingUsd }), declaredScripts, declaredCaptures };
+  const terms = underRepoTerms(input, settings.slug, settings);
+  return 'problem' in terms ? refuse(422, terms.problem) : terms.input;
 }
 
 async function pinnedTerms(repo: string, settings: RepoSettings | null, queue: JobQueue): Promise<CommissionTerms> {

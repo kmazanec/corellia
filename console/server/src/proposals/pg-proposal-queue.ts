@@ -1,0 +1,282 @@
+/**
+ * The proposal queue on Postgres (ADR-055).
+ *
+ * The queue is a projection of the event log, so what makes a decision happen
+ * once is not a row but a lock: every change reads the proposals on record and
+ * appends its events inside one transaction that holds the proposals lock. An
+ * approval queues its job in that same transaction, under the terms a commission
+ * on the repo would run under.
+ */
+
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type pg from 'pg';
+
+import { corelliaEvents, corelliaJobs, corelliaRepos } from '../db/schema.js';
+import {
+  appendEvent,
+  approvalEvent,
+  approvedCommission,
+  HOLD_EVERYTHING,
+  mayStart,
+  parseFactoryEvent,
+  PROPOSAL_EVENTS,
+  projectProposals,
+  refuseDecision,
+  rejectionEvent,
+  resolutionEvents,
+  triage,
+  triageEvents,
+  TRIAGE_ACTOR,
+  withdrawalEvents,
+  type Candidate,
+  type CommissionEdits,
+  type CommissionInput,
+  type FactoryEvent,
+  type JobRecord,
+  type Proposal,
+  type ProposalRecord,
+  type Subject,
+  type Triage,
+  type TriagePolicy,
+} from '../factory.js';
+import { enqueueJob } from '../jobs/pg-job-queue.js';
+import { underRepoTerms, type JobTerms } from '../settings/job-terms.js';
+import { readyRepo } from './ready-repos.js';
+
+type Tx = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
+/** What a change to the queue works with: its transaction, and the log as part of it. */
+interface Change {
+  tx: Tx;
+  records: ProposalRecord[];
+  append(events: FactoryEvent[]): Promise<void>;
+}
+type MergeObserved = Extract<FactoryEvent, { type: 'merge-observed' }>;
+
+export type DecisionResult =
+  | { ok: true; record: ProposalRecord; job: JobRecord | null }
+  | { ok: false; error: 'not-found' | 'conflict' | 'invalid'; message: string };
+
+/** Who decides, and which version of the proposal they read. */
+export interface Decider {
+  /** Recorded as the decision's author. */
+  by: string;
+  /** The GitHub login the job is commissioned by; absent for the operator token. */
+  login?: string | undefined;
+  revision: number;
+}
+
+/** The advisory lock that puts proposal changes in one line (arbitrary, fixed). */
+const PROPOSALS_LOCK = 0x636f7270;
+
+export interface ProposalQueueOptions {
+  policy?: TriagePolicy;
+  /** Why an org's jobs have no model key to run on, or null when they have one. */
+  keyProblem?: (orgId: string) => Promise<string | null>;
+  now?: () => number;
+}
+
+export class PgProposalQueue {
+  readonly #pool: pg.Pool;
+  readonly #db: NodePgDatabase;
+  readonly #o: Required<ProposalQueueOptions>;
+
+  constructor(pool: pg.Pool, opts: ProposalQueueOptions = {}) {
+    this.#pool = pool;
+    this.#db = drizzle(pool);
+    this.#o = { policy: HOLD_EVERYTHING, keyProblem: async () => null, now: Date.now, ...opts };
+  }
+
+  /** Every proposal, oldest first. */
+  list(): Promise<ProposalRecord[]> {
+    return readRecords(this.#db);
+  }
+
+  async get(id: string): Promise<ProposalRecord | null> {
+    return (await this.list()).find((r) => r.proposal.id === id) ?? null;
+  }
+
+  /** Put a sighting through triage. */
+  offer(candidate: Candidate): Promise<Triage> {
+    return this.#change((change) => this.#triage(change, candidate));
+  }
+
+  /**
+   * Record a merge and offer the refresh it calls for, if any. `since` is the sha
+   * the change was computed from; when somebody recorded a merge meanwhile, this
+   * one is already covered or out of date and nothing happens.
+   */
+  observeMerge(since: string | null, merge: Omit<MergeObserved, 'type' | 'at' | 'goalId'>, refresh: Candidate | null): Promise<Triage | null> {
+    return this.#change(async (change) => {
+      if ((await lastMerge(change.tx, merge.repo)) !== since) return null;
+      await change.append([{ type: 'merge-observed', at: this.#o.now(), goalId: `repo:${merge.repo}`, ...merge }]);
+      return refresh === null ? null : this.#triage(change, refresh);
+    });
+  }
+
+  /** The head of `repo`'s default branch when a merge was last recorded. */
+  lastMerge(repo: string): Promise<string | null> {
+    return lastMerge(this.#db, repo);
+  }
+
+  /** Withdraw the open proposal about `subject`: what prompted it is gone. */
+  withdraw(subject: Subject, reason: string): Promise<void> {
+    return this.#change(({ records, append }) => append(withdrawalEvents(subject, reason, records, this.#o.now())));
+  }
+
+  /** Withdraw as {@link withdraw} does, and let the same evidence count as new if the problem returns. */
+  resolve(subject: Subject, reason: string): Promise<void> {
+    return this.#change(({ records, append }) => append(resolutionEvents(subject, reason, records, this.#o.now())));
+  }
+
+  async accept(id: string, who: Decider, edits: CommissionEdits = {}): Promise<DecisionResult> {
+    const keyProblem = await this.#keyProblem((await this.get(id))?.proposal);
+    return this.#change(async (change) => {
+      const record = change.records.find((r) => r.proposal.id === id);
+      if (record === undefined) return unknown(id);
+      const refusal = refuseDecision(record, who.revision);
+      if (refusal !== null) return refusal;
+      if (keyProblem !== null) return { ok: false, error: 'invalid', message: keyProblem };
+      return this.#approve(change, record, who, edits);
+    });
+  }
+
+  reject(id: string, who: Decider, reason: string): Promise<DecisionResult> {
+    return this.#change(async ({ tx, records, append }) => {
+      const record = records.find((r) => r.proposal.id === id);
+      if (record === undefined) return unknown(id);
+      const refusal = refuseDecision(record, who.revision);
+      if (refusal !== null) return refusal;
+      await append([rejectionEvent(record, who.by, this.#o.now(), reason)]);
+      return decided(tx, id, null);
+    });
+  }
+
+  /** Queue the open proposals the operator's policy lets start without a person. Returns the job ids. */
+  async startAllowed(): Promise<string[]> {
+    const payable = new Set<string>();
+    for (const record of await this.list()) {
+      if (this.#mayStart(record) !== null && (await this.#keyProblem(record.proposal)) === null) payable.add(record.proposal.id);
+    }
+    if (payable.size === 0) return [];
+    return this.#change(async (change) => {
+      const started: string[] = [];
+      for (const record of change.records) {
+        const reason = payable.has(record.proposal.id) ? this.#mayStart(record) : null;
+        if (reason === null) continue;
+        const result = await this.#approve(change, record, { by: TRIAGE_ACTOR, revision: record.revision }, {}, reason);
+        if (result.ok) started.push(result.job!.id);
+      }
+      return started;
+    });
+  }
+
+  #mayStart(record: ProposalRecord): string | null {
+    return mayStart(record, this.#o.policy, this.#o.now());
+  }
+
+  /** Asked before the lock is taken, because a key may have to be checked with its provider. */
+  async #keyProblem(proposal: Proposal | undefined): Promise<string | null> {
+    return proposal?.orgId === undefined ? null : this.#o.keyProblem(proposal.orgId);
+  }
+
+  async #triage({ tx, records, append }: Change, candidate: Candidate): Promise<Triage> {
+    const context = { records, jobs: await jobStates(tx, records), policy: this.#o.policy, now: this.#o.now() };
+    const verdict = triage(candidate, context);
+    await append(triageEvents(candidate, verdict, context));
+    return verdict;
+  }
+
+  async #approve({ tx, append }: Change, record: ProposalRecord, who: Decider, edits: CommissionEdits, reason?: string): Promise<DecisionResult> {
+    const { orgId, jobKind } = record.proposal;
+    const workable = await workableRepo(tx, record.proposal);
+    if (workable === null) return { ok: false, error: 'conflict', message: `${record.proposal.repo ?? 'no repo'} is not enabled for work` };
+    const { repo, terms } = workable;
+    const approved = approvedCommission(record, edits);
+    if (!approved.ok) return approved;
+    const commission = edits.spendCeilingUsd === undefined ? withinCeiling(approved.commission, terms) : approved.commission;
+    const job = terms === null ? { input: commission } : underRepoTerms(commission, repo, terms);
+    if ('problem' in job) return { ok: false, error: 'invalid', message: job.problem };
+    const opts = {
+      kind: jobKind ?? 'product',
+      ...(orgId === undefined ? {} : { orgId }),
+      ...(who.login === undefined ? {} : { commissionedBy: who.login }),
+    };
+    const queued = await enqueueJob(tx, job.input, repo, opts, this.#o.now());
+    if (!queued.ok) return queued;
+    await append([approvalEvent(record, who.by, this.#o.now(), reason)]);
+    return decided(tx, record.proposal.id, queued.job);
+  }
+
+  async #change<T>(work: (change: Change) => Promise<T>): Promise<T> {
+    const client = await this.#pool.connect();
+    const append = async (events: FactoryEvent[]): Promise<void> => {
+      for (const event of events) await appendEvent(client, event);
+    };
+    try {
+      return await drizzle(client).transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${PROPOSALS_LOCK})`);
+        return work({ tx, append, records: await readRecords(tx) });
+      });
+    } finally {
+      client.release();
+    }
+  }
+}
+
+/** The factory prices its proposals without knowing the repo, so its figure gives way to the repo's ceiling. */
+function withinCeiling(commission: CommissionInput, terms: JobTerms | null): CommissionInput {
+  const ceilingUsd = terms?.ceilingUsd ?? null;
+  if (ceilingUsd === null) return commission;
+  return { ...commission, spendCeilingUsd: Math.min(commission.spendCeilingUsd ?? ceilingUsd, ceilingUsd) };
+}
+
+/** The proposal as the log now shows it. */
+async function decided(tx: Tx, id: string, job: JobRecord | null): Promise<DecisionResult> {
+  return { ok: true, record: (await readRecords(tx)).find((r) => r.proposal.id === id)!, job };
+}
+
+function unknown(id: string): DecisionResult {
+  return { ok: false, error: 'not-found', message: `no proposal ${id}` };
+}
+
+async function readRecords(db: Pick<Tx, 'select'>): Promise<ProposalRecord[]> {
+  const rows = await db
+    .select({ payload: corelliaEvents.payload })
+    .from(corelliaEvents)
+    .where(inArray(corelliaEvents.type, [...PROPOSAL_EVENTS]))
+    .orderBy(asc(corelliaEvents.id));
+  return projectProposals(rows.map((r) => parseFactoryEvent(r.payload)).filter((e) => e !== null));
+}
+
+async function jobStates(tx: Tx, records: ProposalRecord[]): Promise<Map<string, JobRecord['state']>> {
+  const ids = records.filter((r) => r.state === 'approved').map((r) => r.proposal.commission.id);
+  if (ids.length === 0) return new Map();
+  const rows = await tx.select({ id: corelliaJobs.id, state: corelliaJobs.state }).from(corelliaJobs).where(inArray(corelliaJobs.id, ids));
+  return new Map(rows.map((r) => [r.id, r.state]));
+}
+
+async function lastMerge(db: Pick<Tx, 'select'>, repo: string): Promise<string | null> {
+  const [row] = await db
+    .select({ payload: corelliaEvents.payload })
+    .from(corelliaEvents)
+    .where(and(eq(corelliaEvents.type, 'merge-observed'), eq(corelliaEvents.goalId, `repo:${repo}`)))
+    .orderBy(desc(corelliaEvents.id))
+    .limit(1);
+  const event = row ? parseFactoryEvent(row.payload) : null;
+  return event?.type === 'merge-observed' ? event.sha : null;
+}
+
+/**
+ * The proposal's repo as its job must name it, with the terms its admins set, or
+ * null when no job may run there. A registered repo must be ready and still the
+ * org's; only a proposal no org owns may name an unregistered one, which has no terms.
+ */
+async function workableRepo(tx: Tx, { repo, orgId }: Proposal): Promise<{ repo: string; terms: JobTerms | null } | null> {
+  if (repo === null) return null;
+  const ready = await readyRepo(tx, repo);
+  if (ready !== null) return orgId === undefined || ready.orgId === orgId ? { repo: ready.repo, terms: ready } : null;
+  if (orgId !== undefined) return null;
+  const [registered] = await tx.select({ slug: corelliaRepos.slug }).from(corelliaRepos).where(sql`lower(${corelliaRepos.slug}) = lower(${repo})`);
+  return registered === undefined ? { repo, terms: null } : null;
+}

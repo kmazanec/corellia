@@ -7,6 +7,7 @@ import type { PatternStore, SplitPattern } from '../../contract/pattern.js';
 import type { Report } from '../../contract/report.js';
 import { patternKey } from '../../flywheel/pattern-key.js';
 import { specShape } from '../../flywheel/shape.js';
+import { isKnowledgeRefresh, refreshChildren } from '../../library/knowledge-refresh.js';
 import type {
   CheckpointShaMemo,
   CheckpointVerifyGateway,
@@ -63,6 +64,8 @@ export async function resolveDecisionPhase(params: {
   debitUsage: (usage: Usage) => void;
   hasReachedCeiling: () => boolean;
 }): Promise<DecisionPhaseResult> {
+  if (isKnowledgeRefresh(params.goal)) return refreshDecision(params.goal);
+
   let decision: Decision;
   let terracedLoserFindings: string[] = [];
   let decideUsage: Usage | undefined;
@@ -158,6 +161,17 @@ export async function resolveDecisionPhase(params: {
     decideUsage,
     terracedLoserFindings,
     pattern,
+  };
+}
+
+/** A refresh lists its own parts, so there is nothing to decide, judge, or remember as a pattern. */
+function refreshDecision(goal: Goal): DecisionPhaseResult {
+  return {
+    kind: 'ready',
+    decision: { kind: 'split', children: refreshChildren(goal) },
+    decideUsage: undefined,
+    terracedLoserFindings: [],
+    pattern: null,
   };
 }
 

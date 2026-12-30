@@ -197,7 +197,8 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 | **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | `fs.read`, `retrieval.api`, `spawn` (its probes are children: a region dive, external research, or a spike build for a repro), `docs.issues.write` (to file follow-on work it finds) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | mid → high | no |
 
 `map-repo` is also the refresh type: merge-triggered refresh mints `map-repo`
-goals for drift-fired categories. There is no separate bootstrap type —
+goals for drift-fired categories: one root whose spec lists the categories, which
+the engine splits into one child for each (ADR-055). There is no separate bootstrap type —
 discovery is just-in-time, and the split gate spawns these as dependencies.
 
 `ground-fact` is spawned the same way. A child lists the outside values it relies

@@ -20,6 +20,9 @@ export const JOB_TOKEN_PERMISSIONS = {
   checks: 'read',
 } as const;
 
+/** GitHub App permission names and levels, as an installation token is asked for. */
+export type RepoTokenPermissions = Readonly<Record<string, 'read' | 'write'>>;
+
 export interface GitHubAppKey {
   appId: string;
   /** PEM private key. */
@@ -91,12 +94,16 @@ function errorMessage(body: string): string {
   return 'no message';
 }
 
-/** Mint an installation token that works on `repo` (`owner/name`) and nothing else. */
+/**
+ * Mint an installation token that works on `repo` (`owner/name`) and nothing
+ * else, with a job's permissions unless told otherwise. GitHub refuses to mint
+ * one with a permission the installation has not been granted.
+ */
 export async function mintRepoToken(
   key: GitHubAppKey,
   installationId: number,
   repo: string,
-  opts: { fetchImpl?: typeof fetch; now?: () => number } = {},
+  opts: { fetchImpl?: typeof fetch; now?: () => number; permissions?: RepoTokenPermissions } = {},
 ): Promise<GitCredential> {
   const name = repo.split('/')[1];
   if (name === undefined || name === '') throw new Error(`"${repo}" is not an owner/name repo slug`);
@@ -105,7 +112,7 @@ export async function mintRepoToken(
       method: 'POST',
       path: `/app/installations/${installationId}/access_tokens`,
       token: signAppJwt(key, opts.now?.()),
-      body: { repositories: [name], permissions: JOB_TOKEN_PERMISSIONS },
+      body: { repositories: [name], permissions: opts.permissions ?? JOB_TOKEN_PERMISSIONS },
       operation: `mint token for ${repo}`,
     },
     opts.fetchImpl,

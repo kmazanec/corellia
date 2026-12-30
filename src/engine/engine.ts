@@ -65,6 +65,7 @@ export class Engine {
   private readonly broker: ToolBroker | undefined;
   private readonly sandbox: SandboxConfig | undefined;
   private readonly knowledge: EngineOptions['knowledge'];
+  private readonly recordLearned: EngineOptions['recordLearned'];
 
   /**
    * The composed sandbox assembly for the in-flight tree, set by run() at the
@@ -172,6 +173,7 @@ export class Engine {
     this.broker = opts.broker;
     this.sandbox = opts.sandbox;
     this.knowledge = opts.knowledge;
+    this.recordLearned = opts.knowledge?.persist ?? opts.recordLearned;
   }
 
   async run(goal: Goal): Promise<Report> {
@@ -246,7 +248,7 @@ export class Engine {
    * passed and BEFORE the 'emitted' event is appended, so a knowledge-written /
    * knowledge-facts-written event lands ahead of the leaf's emission in the log.
    *
-   * No-op when knowledge wiring or the persist hook is absent. The hook itself
+   * No-op when neither the persist hook nor `recordLearned` is wired. The hook itself
    * decides whether the goal is a learn type and whether artifact.text parses —
    * the engine stays free of knowledge-shape knowledge (it lives in assembly).
    * A looked-up external fact goes on record here too, with or without knowledge
@@ -254,9 +256,7 @@ export class Engine {
    */
   private async persistLeafKnowledge(goal: Goal, artifact: Artifact): Promise<void> {
     await this._activeAssembly?.external.recordFact(goal, artifact);
-    const persist = this.knowledge?.persist;
-    if (persist === undefined) return;
-    await persist(goal, artifact);
+    await this.recordLearned?.(goal, artifact, this._activeAssembly?.worktree.repoRoot);
   }
 
   /**

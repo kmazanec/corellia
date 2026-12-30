@@ -27,7 +27,7 @@ none is a commitment to build.
 | Lessons | A child reports a lesson, its parent promotes it, a later goal is handed it | At the report: every report says `lessons: []` |
 | Structure | A split that keeps working becomes the default shape | Closed in code: a split that delivered is shown to the next goal of its shape, and a person signs the ones that keep working. Not yet seen live |
 | Improvement | A blocker becomes a fix to the factory itself | At admission, and the job would lack the tools it needs |
-| Work | A finding, signal, or backlog item becomes proposed work | At the report, where findings are concatenated |
+| Work | A finding, signal, or backlog item becomes proposed work | At the backlog: findings and GitHub signals wait as proposals ([ADR-055](adrs/ADR-055-listener-channels-and-triage.md)), issues do not |
 | Escalation | A question the tree cannot answer reaches a person | At the brief: it denies itself in the same instant |
 
 ## Ranked by leverage

@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Listener channels and triage** landed (ADR-055, live proof pending). Findings of
+  finished jobs, merges, failing CI, and labelled issues wait as proposals; approving
+  one queues one job on the terms a commission would run on. A merge proposes a refresh
+  of just the repo knowledge it outdated. `listener-missing-channels` →
+  fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/13-listener-channels.md).
 - **The structure flywheel turns** (ADR-011 amended, live proof pending). A split that
   delivered is shown to the next goal of its shape, however worded; one whose trees
   failed is not. Memos hold no text from any repo, so every worker shares them.

@@ -4,7 +4,7 @@
  */
 
 import type { GitCredential } from '../contract/credentials.js';
-import { GitHubApiError, isRateLimited, mintRepoToken, type GitHubAppKey } from './github-app.js';
+import { GitHubApiError, isRateLimited, JOB_TOKEN_PERMISSIONS, mintRepoToken, type GitHubAppKey, type RepoTokenPermissions } from './github-app.js';
 
 /**
  * How long before expiry a token counts as spent. Longer than any single push
@@ -17,6 +17,8 @@ const RETRY_DELAY_MS = 1_000;
 export interface RepoTokensOptions {
   /** The App to act as. Asked for each mint, so a replaced key takes effect at once. */
   appKey: () => Promise<GitHubAppKey>;
+  /** What the tokens may do; a job's permissions by default. */
+  permissions?: RepoTokenPermissions;
   fetchImpl?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -32,6 +34,7 @@ export class RepoTokens {
 
   constructor(opts: RepoTokensOptions) {
     this.#o = {
+      permissions: JOB_TOKEN_PERMISSIONS,
       fetchImpl: fetch,
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -59,13 +62,13 @@ export class RepoTokens {
 
   /** Mint, with one more try when GitHub or the network was at fault: short enough to stay inside a job's lease. */
   async #mint(key: GitHubAppKey, installationId: number, repo: string): Promise<GitCredential> {
-    const { fetchImpl, now, sleep } = this.#o;
+    const { fetchImpl, now, sleep, permissions } = this.#o;
     try {
-      return await mintRepoToken(key, installationId, repo, { fetchImpl, now });
+      return await mintRepoToken(key, installationId, repo, { fetchImpl, now, permissions });
     } catch (err) {
       if (err instanceof GitHubApiError && err.status < 500 && !isRateLimited(err)) throw err;
       await sleep(RETRY_DELAY_MS);
-      return mintRepoToken(key, installationId, repo, { fetchImpl, now });
+      return mintRepoToken(key, installationId, repo, { fetchImpl, now, permissions });
     }
   }
 }

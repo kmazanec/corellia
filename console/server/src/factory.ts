@@ -15,7 +15,7 @@ export {
   type GoalState,
   type GoalTreeNode,
 } from '../../../src/eventlog/goal-tree.js';
-export { costSummary, traceStats, type UsageTotals } from '../../../src/eventlog/projections.js';
+export { costSummary, projectKnowledge, traceStats, type UsageTotals } from '../../../src/eventlog/projections.js';
 export { loadDotEnv } from '../../../src/env.js';
 export type {
   ClaimedJob,
@@ -33,12 +33,36 @@ export type {
   WorkerRecord,
 } from '../../../src/contract/jobs.js';
 export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from '../../../src/contract/credentials.js';
-export type { Proposal, ProposalDecision, ProposalSource } from '../../../src/contract/proposal.js';
+export { TRIAGE_ACTOR, type Proposal, type ProposalDecision, type ProposalSource } from '../../../src/contract/proposal.js';
 export type { CommissionInput } from '../../../src/contract/brief.js';
 export type { CaptureDef, DeclaredCaptures } from '../../../src/contract/capture.js';
 export type { DeclaredScripts } from '../../../src/library/script-runner.js';
 export { declaredScriptsProblem } from '../../../src/library/declared-scripts.js';
 export { validateDeclaredCaptures } from '../../../src/library/capture-runner.js';
+export type { KnowledgeArtifact, KnowledgeCategory } from '../../../src/contract/knowledge.js';
+export type { Candidate, RepoRef } from '../../../src/triage/candidate.js';
+export {
+  approvalEvent,
+  approvedCommission,
+  refuseDecision,
+  rejectionEvent,
+  type CommissionEdits,
+} from '../../../src/triage/decisions.js';
+export { findingProposal, proposableFindings } from '../../../src/triage/finding-proposals.js';
+export { driftedCategories, type ChangedPath } from '../../../src/triage/knowledge-drift.js';
+export { PROPOSAL_EVENTS, projectProposals, type ProposalRecord, type Subject } from '../../../src/triage/proposal-records.js';
+export { refreshProposal } from '../../../src/triage/refresh-proposal.js';
+export { CI_KEY, failingCiProposal, issueKey, issueProposal } from '../../../src/triage/signal-proposals.js';
+export {
+  HOLD_EVERYTHING,
+  mayStart,
+  resolutionEvents,
+  triage,
+  triageEvents,
+  withdrawalEvents,
+  type Triage,
+  type TriagePolicy,
+} from '../../../src/triage/triage.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
@@ -58,5 +82,6 @@ export {
   signAppJwt,
   type GitHubAppKey,
 } from '../../../src/credentials/github-app.js';
+export { RepoTokens } from '../../../src/credentials/repo-tokens.js';
 export { sampleRun, type SampleOutcome } from '../../../src/dev/sample-run.js';
 export { appendEvent, PgEventStore } from '../../../src/substrate/pg-event-store.js';

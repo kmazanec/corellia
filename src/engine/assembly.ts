@@ -68,6 +68,7 @@ import {
 import type { ChildPlan } from '../contract/decision.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
+import type { RecordLearned } from './options.js';
 import { scopeWatchedTool } from './scope-watch.js';
 import { secretGatedPush } from './secret-gate.js';
 import { reviewablePr } from './reviewable-pr.js';
@@ -700,6 +701,7 @@ async function persistLearnArtifact(
   registry: Registry,
   goal: Goal,
   artifact: Artifact,
+  repoRoot: string | undefined,
 ): Promise<void> {
   if (!registry.has(goal.type)) return;
   const def = registry.get(goal.type);
@@ -714,18 +716,23 @@ async function persistLearnArtifact(
     return;
   }
   if (typeof parsed !== 'object' || parsed === null) return;
-  const obj = parsed as Record<string, unknown>;
+  const obj = { ...parsed, ...(repoRoot === undefined ? {} : { repoRoot }) } as Record<string, unknown>;
 
   // RegionFacts: has region + facts array.
   if (typeof obj['region'] === 'string' && Array.isArray(obj['facts'])) {
-    await writeRegionFacts(store, goal.id, parsed as RegionFacts);
+    await writeRegionFacts(store, goal.id, obj as unknown as RegionFacts);
     return;
   }
   // KnowledgeArtifact: has category + pointers array + summary.
   if (typeof obj['category'] === 'string' && Array.isArray(obj['pointers'])) {
-    await writeKnowledge(store, goal.id, parsed as KnowledgeArtifact);
+    await writeKnowledge(store, goal.id, obj as unknown as KnowledgeArtifact);
     return;
   }
+}
+
+/** Records what learn goals learn on `store`, filed under the repo their tree works on. */
+export function learnedRecorder(store: EventStore, registry: Registry): RecordLearned {
+  return (goal, artifact, repoRoot) => persistLearnArtifact(store, registry, goal, artifact, repoRoot);
 }
 
 /**
@@ -769,8 +776,7 @@ export function assembleKnowledgeWiring(
     },
     mintComprehension: (missing: MissingRequirement[]): ChildPlan[] =>
       defaultMintComprehension(config.repoRoot, missing),
-    persist: (goal: Goal, artifact: Artifact): Promise<void> =>
-      persistLearnArtifact(store, registry, goal, artifact),
+    persist: learnedRecorder(store, registry),
     factsForRegions: async (repoRoot: string, scope: string[]): Promise<RegionFacts[]> => {
       // The dive→build handoff (ADR-040): return the FULL RegionFacts (anchored
       // claims, not the existence-only CoverageRegionFact `query` returns) for any

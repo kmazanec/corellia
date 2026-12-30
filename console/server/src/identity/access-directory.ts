@@ -117,9 +117,10 @@ export class AccessDirectory {
     return swept;
   }
 
+  /** What is stored for the user, all of it from one sweep: the stamp on the orgs has to be true of the repos too. */
   async #load(userId: string): Promise<UserAccess> {
-    const [orgs, repos] = await Promise.all([
-      this.#db
+    const [orgs, repos] = await this.#db.transaction(async (tx) => [
+      await tx
         .select({
           id: corelliaOrgs.id,
           login: corelliaOrgs.login,
@@ -132,12 +133,12 @@ export class AccessDirectory {
         .innerJoin(corelliaOrgs, eq(corelliaOrgs.id, corelliaMemberships.orgId))
         .where(eq(corelliaMemberships.userId, userId))
         .orderBy(corelliaOrgs.login),
-      this.#db
+      await tx
         .select({ repo: corelliaRepoAccess.repo, orgId: corelliaRepoAccess.orgId, permission: corelliaRepoAccess.permission })
         .from(corelliaRepoAccess)
         .innerJoin(corelliaOrgs, eq(corelliaOrgs.id, corelliaRepoAccess.orgId))
         .where(and(eq(corelliaRepoAccess.userId, userId), eq(corelliaOrgs.status, 'active'))),
-    ]);
+    ] as const, { isolationLevel: 'repeatable read', accessMode: 'read only' });
     return {
       verifiedAt: orgs.length === 0 ? (this.#foundNothingAt.get(userId) ?? 0) : Math.min(...orgs.map((o) => o.verifiedAt)),
       orgs: orgs.map(({ verifiedAt: _stamp, ...org }) => org),
