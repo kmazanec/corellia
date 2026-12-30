@@ -6,7 +6,7 @@
 import type { PrStanding } from '../contract/pull-request.js';
 import type { JobState } from '../contract/jobs.js';
 import { oneLine } from '../triage/quoted-evidence.js';
-import { brokenBefore, inWords, named, outstanding, type Outstanding } from './outstanding.js';
+import { brokenBefore, inWords, named, outstanding, unansweredChecks, type Outstanding } from './outstanding.js';
 import { itemsForRevision } from './review-items.js';
 import { countedRounds, lastDirection, whyNotRevise } from './revision-limits.js';
 import type { PrDecision, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from './types.js';
@@ -69,7 +69,7 @@ function whyTooEarly(open: readonly Outstanding[], { checks }: PullRequestSnapsh
   return now < enoughAt ? { reason: `Other checks have not finished yet, beside ${inWords(open)}.`, until: enoughAt } : null;
 }
 
-/** Ready, unless something is still unknown. */
+/** Ready, unless something is still unknown, or only a person can find it out. */
 function whenNothingIsOpen(record: PullRequestRecord, snapshot: PullRequestSnapshot, now: number): PrDecision {
   const { checks, mergeable } = snapshot;
   if (checks.some((c) => c.state === 'running')) return stands('settling', 'Not every check has finished.');
@@ -80,10 +80,19 @@ function whenNothingIsOpen(record: PullRequestRecord, snapshot: PullRequestSnaps
     return stands('settling', checks.length === 0 ? 'No check has started on the latest commit yet.' : 'The checks have only just finished, and more may follow.', appearedBy);
   }
 
-  const before = brokenBefore(snapshot);
-  if (before.length > 0) {
-    return stands('ready', `Nothing is unanswered and it merges cleanly, but ${named(before)} ${before.length === 1 ? 'fails' : 'fail'} both here and on ${oneLine(snapshot.base, 80)}.`);
+  const unanswered = unansweredChecks(snapshot);
+  if (unanswered.here.length > 0) {
+    const them = unanswered.here.length === 1 ? 'it' : 'them';
+    return stands('stuck', `${named(unanswered.here)} finished without an answer. Somebody has to run ${them} again or let ${them} go on.`);
   }
+
+  const base = oneLine(snapshot.base, 80);
+  const broken = brokenBefore(snapshot);
+  const before = [
+    ...(broken.length === 0 ? [] : [`${named(broken)} ${broken.length === 1 ? 'fails' : 'fail'} both here and on ${base}`]),
+    ...(unanswered.onBaseToo.length === 0 ? [] : [`${named(unanswered.onBaseToo)} ${unanswered.onBaseToo.length === 1 ? 'has' : 'have'} passed neither here nor on ${base}`]),
+  ];
+  if (before.length > 0) return stands('ready', `Nothing is unanswered and it merges cleanly, but ${before.join(', and ')}.`);
   return stands('ready', `${checks.length === 0 ? 'It has no checks' : 'Its checks pass'}, nothing is unanswered, and it merges cleanly.`);
 }
 

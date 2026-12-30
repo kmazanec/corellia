@@ -11,7 +11,7 @@ import type { RepoReads } from './repo-reads.js';
 
 const SUMMARY_CHARS = 1_000;
 const ANNOTATIONS_CHARS = 1_000;
-const LOG_CHARS = 4_000;
+const LOG_CHARS = 5_500;
 const ANNOTATIONS_READ = 50;
 /** Finished runs whose output is kept: a pull request that stays red is looked at many times. */
 const REMEMBERED = 200;

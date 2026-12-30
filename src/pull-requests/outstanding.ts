@@ -52,6 +52,13 @@ export function brokenBefore({ checks, failingOnBase }: PullRequestSnapshot): st
   return [...new Set(failing)].filter((name) => failingOnBase.includes(name));
 }
 
+/** The names of the checks that finished without an answer, by whether the base branch passes them. */
+export function unansweredChecks({ checks, failingOnBase, unansweredOnBase }: PullRequestSnapshot): { here: string[]; onBaseToo: string[] } {
+  const names = [...new Set(checks.filter((c) => c.state === 'unanswered').map((c) => c.name))];
+  const isOnBaseToo = (name: string) => failingOnBase.includes(name) || unansweredOnBase.includes(name);
+  return { here: names.filter((name) => !isOnBaseToo(name)), onBaseToo: names.filter(isOnBaseToo) };
+}
+
 /** The checks this pull request broke, those of one name taken together. */
 function brokenChecks({ checks, failingOnBase }: PullRequestSnapshot): { id: string; name: string; output: string; failedAt: number }[] {
   const broken = checks.filter((c) => c.state === 'failed' && !failingOnBase.includes(c.name));

@@ -96,6 +96,7 @@ export const snapshot = (over: Partial<PullRequestSnapshot> = {}): PullRequestSn
   mergeable: true,
   checks: [check('test', 'passed')],
   failingOnBase: [],
+  unansweredOnBase: [],
   feedback: [],
   directions: [],
   paths: ['src/limit.ts'],

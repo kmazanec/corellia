@@ -74,7 +74,7 @@ export class FakeRepos {
   }
 
   /** Report checks on the head commit: a conclusion for each name, or null while it still runs. */
-  check(slug: string, results: Record<string, 'success' | 'failure' | 'timed_out' | 'skipped' | null>): void {
+  check(slug: string, results: Record<string, 'success' | 'failure' | 'timed_out' | 'skipped' | 'cancelled' | 'action_required' | null>): void {
     const at = '2026-12-30T00:00:00Z';
     this.repo(slug).commits.at(-1)!.checks = Object.entries(results).map(([name, conclusion], i) => ({
       id: i + 1,

@@ -43,10 +43,11 @@ export async function readChecks(reads: RepoReads, outputs: CheckOutputs, sha: s
   );
 }
 
-/** The names of the checks that fail on the head of `branch`. */
-export async function failingOn(reads: RepoReads, branch: string): Promise<string[]> {
+/** The names of the checks that do not pass on the head of `branch`. */
+export async function notPassingOn(reads: RepoReads, branch: string): Promise<{ failing: string[]; unanswered: string[] }> {
   const results = await latestResults(reads, encodeURIComponent(`heads/${branch}`));
-  return results.filter((r) => r.state === 'failed').map((r) => r.name);
+  const named = (state: Result['state']) => results.filter((r) => r.state === state).map((r) => r.name);
+  return { failing: named('failed'), unanswered: named('unanswered') };
 }
 
 async function latestResults(reads: RepoReads, ref: string): Promise<Result[]> {
@@ -63,11 +64,15 @@ async function latestResults(reads: RepoReads, ref: string): Promise<Result[]> {
 }
 
 function ofRun(run: RawCheckRun): Result {
-  const finished = run.status === 'completed' && !UNANSWERED.has(run.conclusion);
   // One that has not started is newer than any that has.
   const began = run.started_at === null ? Infinity : Date.parse(run.started_at);
-  const state = !finished ? 'running' : FAILED.has(run.conclusion) ? 'failed' : 'passed';
-  return { name: run.name, state, began, finishedAt: finished && run.completed_at !== null ? Date.parse(run.completed_at) : null, run };
+  return { name: run.name, state: stateOf(run), began, finishedAt: run.status === 'completed' && run.completed_at !== null ? Date.parse(run.completed_at) : null, run };
+}
+
+function stateOf({ status, conclusion }: RawCheckRun): Result['state'] {
+  if (status !== 'completed') return 'running';
+  if (FAILED.has(conclusion)) return 'failed';
+  return UNANSWERED.has(conclusion) ? 'unanswered' : 'passed';
 }
 
 function ofStatus({ context, state: said, description, updated_at }: RawStatus): Result {
