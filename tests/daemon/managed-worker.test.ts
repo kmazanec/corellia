@@ -29,6 +29,7 @@ import { PgWorkerLink } from '../../src/substrate/pg-worker-link.js';
 import { ManagedWorkspaces } from '../../src/workspace/managed-workspaces.js';
 import { startGitHost, type GitHost } from '../workspace/git-host.js';
 import { isolatedPool } from '../substrate/pg-schema.js';
+import { heldJob } from './held-job.js';
 import { scriptedModel, type ModelCall } from './scripted-model.js';
 
 const TOKEN = 'ghs_JOBSECRET';
@@ -149,7 +150,7 @@ describe('a job whose worker was lost before it could say how it went', () => {
     const lost = managedWorker(stores, { [repo]: 'main' }, { id: 'lost', root: join(dir, 'lost'), ...firstWorker });
     await queue.register({ id: 'lost', repos: ['*'], host: 'test' });
     const claimed = (await queue.claim('lost', ['*']))!;
-    const run = await managedRuns(lost.deps)({ ...claimed, credentials: { git: { token: TOKEN, expiresAt: now + 3_600_000 }, model: null } });
+    const run = await managedRuns(lost.deps)({ ...claimed, credentials: { git: { token: TOKEN, expiresAt: now + 3_600_000 }, model: null } }, heldJob());
     await run.listener.commission(claimed.job.input);
     await run.release();
 
@@ -265,7 +266,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
   const during = async <T>(open: ReturnType<typeof managedRuns>, job: JobRecord, use: () => Promise<T>): Promise<T> => {
     store.setContext({ jobId: job.id, workerId: 'w1' });
     const claimed: ClaimedJob = { job, resume: null, credentials: { git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null } };
-    const run = await open(claimed);
+    const run = await open(claimed, heldJob());
     try {
       return await use();
     } finally {

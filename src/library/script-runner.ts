@@ -220,6 +220,7 @@ export function networkCommandBlock(command: string): string | null {
 export function createCommandRunner(
   worktreeRoot: string,
   env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): { run(command: string, timeLimitMs?: number): Promise<ScriptResult> } {
   return {
     async run(command: string, timeLimitMs = DEFAULT_TIME_LIMIT_MS): Promise<ScriptResult> {
@@ -242,6 +243,7 @@ export function createCommandRunner(
         shell: true,
         timeLimitMs,
         ...(env !== undefined ? { env } : {}),
+        ...(signal !== undefined ? { signal } : {}),
       });
     },
   };

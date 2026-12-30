@@ -147,8 +147,12 @@ export type JobOutcome = 'done' | 'failed' | 'blocked' | 'interrupted';
 export interface WorkerLink {
   register(worker: { id: string; repos: string[]; host: string }): Promise<void>;
   deregister(workerId: string): Promise<void>;
-  /** Mark the worker alive and extend the lease on the job it holds, if any. */
-  heartbeat(workerId: string): Promise<void>;
+  /**
+   * Mark the worker alive and extend the lease on the job it holds, if any.
+   * Answers whether it holds one: false once the job it claimed has been taken
+   * back, given to another worker, or ended, and then its run must stop.
+   */
+  heartbeat(workerId: string): Promise<boolean>;
   /**
    * Take the next claimable job for one of `repos`, or null: product work first,
    * then the oldest. A job whose lease lapsed counts as queued again. What makes
@@ -170,6 +174,12 @@ export interface WorkerLink {
    * free again either way.
    */
   defer(jobId: string, workerId: string, reason: string): Promise<'deferred' | 'blocked'>;
+  /**
+   * Record that the worker's run of a job it lost has ended. The worker is free,
+   * and the job is left as it is. What the run spent after losing the job is
+   * counted now, unless another run has the job, whose own end counts it.
+   */
+  letGo(jobId: string, workerId: string): Promise<void>;
   /** Move parked jobs past their deadline to `blocked`; returns the jobs moved. */
   sweepExpiredParks(now: number): Promise<JobRecord[]>;
 }

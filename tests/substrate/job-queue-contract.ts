@@ -283,6 +283,40 @@ export function describeJobQueueContract(name: string, make: () => Promise<Queue
       expect(await h.queue.get(c.id)).toMatchObject({ state: 'failed', detail: `lease lost after ${MAX_JOB_ATTEMPTS} claims` });
     });
 
+    it('tells a worker on every heartbeat whether it still has its job, and gives a lost one back to nobody', async () => {
+      const c = commission(['src/lost']);
+      await h.queue.enqueue(c, R);
+      expect(await h.link.heartbeat(w1())).toBe(false); // nothing claimed yet
+      await h.link.claim(w1(), [R]);
+      expect(await h.link.heartbeat(w1())).toBe(true);
+      at(t + JOB_LEASE_MS + 1); // late, but nobody has taken it
+      expect(await h.link.heartbeat(w1())).toBe(true);
+
+      at(t + JOB_LEASE_MS + 1);
+      expect((await h.link.claim(w2(), [R]))?.job.id).toBe(c.id);
+      const taken = await h.queue.get(c.id);
+      at(t + 1);
+      expect(await h.link.heartbeat(w1())).toBe(false);
+      await h.link.finish(c.id, w1(), 'done');
+      await h.link.letGo(c.id, w1());
+      expect(await h.queue.get(c.id)).toEqual(taken);
+      expect((await h.queue.workers()).find((w) => w.id === w1())?.currentJobId).toBeNull();
+      expect(await h.link.heartbeat(w2())).toBe(true);
+      await h.link.finish(c.id, w2(), 'done');
+      expect(await h.link.heartbeat(w2())).toBe(false);
+    });
+
+    it('lets the lease of a job run out once its worker has let go of it', async () => {
+      const c = commission(['src/let-go']);
+      await h.queue.enqueue(c, R);
+      await h.link.claim(w1(), [R]);
+      await h.link.letGo(c.id, w1());
+      expect(await h.link.heartbeat(w1())).toBe(false);
+      expect(await h.link.claim(w2(), [R])).toBeNull();
+      at(t + JOB_LEASE_MS + 1);
+      expect((await h.link.claim(w2(), [R]))?.job).toMatchObject({ id: c.id, attempts: 2 });
+    });
+
     it('sweeps parks past their deadline to blocked', async () => {
       const c = commission(['src/s']);
       await h.queue.enqueue(c, R);

@@ -27,6 +27,7 @@ import type { JobBinding } from '../../src/engine/options.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
 import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
+import { heldJob } from './held-job.js';
 import { scriptedModel, type ModelCall } from './scripted-model.js';
 
 const REPO = 'acme/widgets';
@@ -206,7 +207,7 @@ function bindingOf(credentials: JobCredentials, settings: Record<string, string>
     gitFor: async () => null,
   });
   const bindJob = vi.spyOn(jobs.engine, 'bindJob');
-  jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout });
+  jobs.bind({ job: { id: 'job-1', repo: REPO } as JobRecord, credentials }, { repoRoot: checkout }, heldJob());
   return bindJob.mock.calls[0]![0]!;
 }
 const boundSandbox = (credentials: JobCredentials, settings: Record<string, string>): SandboxConfig =>

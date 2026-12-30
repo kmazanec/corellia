@@ -46,21 +46,21 @@ async function refuseDelivered({ job }: ClaimedJob, store: EventStore): Promise<
 /** Every job runs in the one checkout at `repoRoot`. */
 export function pinnedRuns(repoRoot: string, deps: JobRunDeps): OpenJob {
   const listener = listenerFor(repoRoot, deps);
-  return (claimed) =>
+  return (claimed, hold) =>
     opened(async (undo) => {
       const { repo, orgId } = claimed.job;
       // The operator's daemon and CLIs stamp no job on what they log; an org's job has no business reading it.
       deps.log.scopeReads({ repo, unstamped: orgId === null });
       undo(() => deps.log.scopeReads(null));
       await refuseDelivered(claimed, deps.store);
-      undo(deps.jobs.bind(claimed, { repoRoot }));
+      undo(deps.jobs.bind(claimed, { repoRoot }, hold));
       return { listener, repoRoot };
     });
 }
 
 /** Each job runs in a clone of its own repo, made ready for it. */
 export function managedRuns(deps: ManagedRunDeps): OpenJob {
-  return (claimed) =>
+  return (claimed, hold) =>
     opened(async (undo) => {
       const { id, repo } = claimed.job;
       deps.log.scopeReads({ repo, unstamped: false });
@@ -74,7 +74,7 @@ export function managedRuns(deps: ManagedRunDeps): OpenJob {
       undo(() => workspace.release());
 
       const { repoRoot } = workspace;
-      undo(deps.jobs.bind(claimed, { repoRoot, defaultBranch }));
+      undo(deps.jobs.bind(claimed, { repoRoot, defaultBranch }, hold));
       return { listener: listenerFor(repoRoot, deps), repoRoot };
     });
 }

@@ -74,6 +74,7 @@ import { scopeWatchedTool } from './scope-watch.js';
 import { secretGatedPush } from './secret-gate.js';
 import { reviewablePr } from './reviewable-pr.js';
 import { onePerJob } from './job-pull-request.js';
+import { endedWith, heldBroker, heldChecks, type RunHold } from './run-hold.js';
 import { rootGoal } from './root-goal.js';
 import { goalText } from '../library/anchor-grounding.js';
 
@@ -174,6 +175,8 @@ export interface SandboxConfig {
    * to one pull request over all its runs. Absent when no queue runs the tree.
    */
   queueAttempt?: number;
+  /** Asked before the tree starts a tool or a check. Absent when nobody can take the run's job away. */
+  hold?: RunHold;
 }
 
 /**
@@ -257,7 +260,7 @@ export async function openSandboxAssembly(
 
   // The base runner is bound to the worktree root + declared scripts, with a
   // scrubbed child env so repo scripts never inherit the factory's secrets.
-  const baseRunner: ScriptRunner = createScriptRunner(root, config.declaredScripts, scrubEnv());
+  const baseRunner: ScriptRunner = endedWith(config.hold, createScriptRunner(root, config.declaredScripts, scrubEnv()));
 
   // The broker's run_script tool logs each run against the CALLING goal's id
   // (ToolImpl.execute receives the goal). We wrap the base runner per call so
@@ -279,7 +282,7 @@ export async function openSandboxAssembly(
   // (repo.command) by the broker; logged per calling goal like run_script.
   // A shell can write anywhere, so each call is scope-checked after the fact
   // against the calling goal's scope (C1; see scope-watch.ts).
-  const commandRunner = createCommandRunner(root, scrubEnv());
+  const commandRunner = createCommandRunner(root, scrubEnv(), config.hold?.signal);
   const runCommandImpl: ToolImpl = scopeWatchedTool(
     (() => {
       const base = runCommandTool(commandRunner);
@@ -400,7 +403,7 @@ export async function openSandboxAssembly(
   const runScriptAtBase = createBaseScriptRunner({
     worktree,
     declaredScripts: config.declaredScripts,
-    logged: (runner) => loggingScriptRunner(store, runner, rootGoalId, now),
+    logged: (runner) => loggingScriptRunner(store, endedWith(config.hold, runner), rootGoalId, now),
     timeLimitMs: CHECK_SCRIPT_TIME_LIMIT_MS,
     now,
   });
@@ -439,9 +442,9 @@ export async function openSandboxAssembly(
   };
 
   return {
-    broker,
+    broker: heldBroker(broker, config.hold),
     worktree,
-    checkContextFor,
+    checkContextFor: (goalId) => heldChecks(checkContextFor(goalId), config.hold),
     external,
     ...(pushTool !== undefined ? { pushBranch: (goal: Goal) => pushTool.execute(goal, {}) } : {}),
   };
@@ -520,7 +523,7 @@ export function openLearnAssembly(
     // runScript intentionally absent: learn roots have no sandbox worktree.
   });
 
-  return { broker, worktree, checkContextFor, external };
+  return { broker: heldBroker(broker, config.hold), worktree, checkContextFor, external };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
