@@ -27,9 +27,12 @@ low band, a larger one at mid and high.
 | 3 | word count | **Delivered.** One round, 2 of 2 criteria, round commit kept, collected. The operator's smoke check passes 5 of 5 cases on the result. | $0.06 |
 | 4 | [honest partial](../../../commissions/example-honest-partial.ts) | **Halted honestly.** 4 of 4 mechanical criteria passed and the acceptance judge still refused. | $0.75 |
 | 5 | word count | **Delivered**, on the engine with retrieval, gates, greenfield, and memory merged. One round, 2 of 2 criteria; the smoke check passes 5 of 5. | $0.09 |
+| 6 | [cron next-run](../../../commissions/example-cron-next.ts), built by a small model | **Halted honestly** at its 15-minute limit, 2 of 3 criteria. The integration judge had caught a real bug and sent it to repair, and the repair broke the file. | $0.44 |
 
-Runs 3 and 5 also replay: `corellia replay` reaches the same decisions from their
-logs, over 33 and 41 events. Run 4's log diverges at its last event, because the
+Runs 3 and 5 also replayed: `corellia replay` reached the same decisions from their
+logs, over 33 and 41 events. Since [slice 14](14-the-loop-tells-the-truth.md) it stops
+both at `round-assessed`, with three criteria where the log has two, because the
+operator's own check now counts. Run 4's log diverges at its last event, because the
 engine now also records why a halted commission is blocked.
 
 ## What run 4 showed
@@ -49,6 +52,18 @@ pointless.
 
 The engine then lost that answer and reported an unrelated blocker. It now leads
 the report.
+
+## What run 6 showed
+
+The commission is possible but strict: 22 cases, with rules that are easy to
+read past. The first build passed 14. Two weaknesses let the work go downhill:
+
+- The builder handed over a module that did not parse, and its reviewer passed
+  it. Module files and `package.json` are now parsed before any judge
+  (`code-parses`), and a failure goes to the repair step with the line and error.
+- The builder handed over while the test it had written was failing. Nothing in
+  the artifact said so. A judge is now told which of the author's own commands
+  last failed, read from the event log.
 
 ## Defects found and fixed
 

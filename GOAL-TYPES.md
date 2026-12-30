@@ -118,14 +118,15 @@ memory:
 
 eval:
   deterministic:                       # always first; intent may never relax
-    - compile, lint, typecheck
-    - impacted test slice green
+    - module files and package.json parse  # compile, lint, typecheck, and tests are the
+                                          # round's acceptance criteria (ADR-032)
     - diff ⊆ scope
     - vault-ref scan (no secret values in added lines; references to one pass)
     - process-reference grep (no goal IDs or factory language in code/comments)
     - declared external files present with their recorded digest (ADR-058)
     - declared external facts on record, their values in the work (ADR-058)
-  judge: critique-code                 # delegated; intent modulates the bar
+  judge: critique-code                 # delegated; intent modulates the bar. It is told which
+                                       # of the author's own checks last failed
   calibration: golden pairs pinned at the SHA they shipped against
 
 tier:                                  # demand bands, never model names (ADR-061)

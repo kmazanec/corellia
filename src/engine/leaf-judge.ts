@@ -5,6 +5,7 @@ import type { GoalTypeDef, Registry } from '../contract/goal-type.js';
 import type { Artifact } from '../contract/report.js';
 import type { Verdict } from '../contract/verdict.js';
 import { appendGoldenCandidate, enrichRubric } from './judge-support.js';
+import { failingOwnRuns } from './own-check-runs.js';
 
 export interface LeafJudgeResult {
   verdict: Verdict;
@@ -24,11 +25,13 @@ export async function judgeLeafArtifact(params: {
   goldenCapture: boolean;
   brainConfig?: { modelByTier?: Record<string, string> };
 }): Promise<LeafJudgeResult> {
-  const rubric = enrichRubric(params.registry,
-    `Judge this artifact as a ${params.judgeType} for goal type ${params.typeDef.name}`,
-    params.judgeType,
-    params.goal.intent,
-  );
+  const rubric =
+    enrichRubric(
+      params.registry,
+      `Judge this artifact as a ${params.judgeType} for goal type ${params.typeDef.name}`,
+      params.judgeType,
+      params.goal.intent,
+    ) + (await failingOwnRuns(params.store, params.goal.id));
   const judgeCtx: BrainContext = {
     tier: params.tier,
     memories: params.goal.memories,
