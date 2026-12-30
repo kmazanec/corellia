@@ -8,12 +8,13 @@
 import { join } from 'node:path';
 
 import type { EventStore } from '../contract/events.js';
+import { latestAttemptName } from '../engine/tree-attempts.js';
 import { preserveTree, sanitizeTreeId } from '../engine/worktree.js';
 
 export async function preserveInFlight(intentIds: string[], repoRoot: string, store: EventStore, reason: string): Promise<void> {
   await Promise.all(
     intentIds.map(async (intentId) => {
-      const treeId = sanitizeTreeId(intentId);
+      const treeId = latestAttemptName(repoRoot, sanitizeTreeId(intentId));
       const branch = `tree/${treeId}`;
       // Same path layout as openTreeWorktree (worktree.ts).
       const root = join(repoRoot, '.corellia', 'worktrees', treeId);

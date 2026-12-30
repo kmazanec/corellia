@@ -15,6 +15,8 @@ import { createHash } from 'node:crypto';
 import type { EventStore } from '../contract/events.js';
 import type { Artifact } from '../contract/report.js';
 import { isInScope } from './tools.js';
+import { nextAttemptName } from './tree-attempts.js';
+import { holdArgs, releaseTree } from './tree-hold.js';
 
 // ---------------------------------------------------------------------------
 // Sanitize a goal id to a branch/directory-safe string.
@@ -165,8 +167,9 @@ export async function openTreeWorktree(
   repoRoot: string,
   rootGoalId: string,
   store: EventStore,
+  deadlineMs?: number,
 ): Promise<{ treeId: string; branch: string; root: string; baseSha: string }> {
-  const treeId = sanitizeTreeId(rootGoalId);
+  const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId));
   const branch = `tree/${treeId}`;
   const root = join(repoRoot, '.corellia', 'worktrees', treeId);
 
@@ -187,7 +190,8 @@ export async function openTreeWorktree(
 
   // Create the worktree on a new branch.
   // execFileSync with args-array (no shell string).
-  execFileSync('git', ['-C', repoRoot, 'worktree', 'add', '-b', branch, root], {
+  const hold = deadlineMs === undefined ? [] : holdArgs(deadlineMs);
+  execFileSync('git', ['-C', repoRoot, 'worktree', 'add', ...hold, '-b', branch, root], {
     stdio: 'pipe',
   });
 
@@ -698,6 +702,7 @@ export async function collectTree(
   }
 
   // Remove the worktree.
+  releaseTree(repoRoot, root);
   execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', root], { stdio: 'pipe' });
 
   await store.append({
@@ -721,7 +726,8 @@ export async function preserveTree(
   store: EventStore,
   reason: string,
 ): Promise<void> {
-  const { root, branch, treeId, goalId } = worktree;
+  const { root, repoRoot, branch, treeId, goalId } = worktree;
+  releaseTree(repoRoot, root);
 
   await store.append({
     type: 'worktree-preserved',

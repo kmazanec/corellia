@@ -85,6 +85,7 @@ async function runSandboxedRoot(
     params.registry,
     params.store,
     params.now,
+    treeState.deadline,
   );
   params.setActiveAssembly(assembly);
   let report: Report | undefined;

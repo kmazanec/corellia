@@ -107,16 +107,27 @@ describe('worktree reaper', () => {
     expect(outcome.skipped.find((s) => s.path === root)?.reason).toMatch(/uncommitted|salvage/i);
   });
 
-  it('never reaps the active worktree even when merged', async () => {
+  it('leaves a live run alone until its deadline has passed, though it looks merged', async () => {
     const repo = makeTempRepo();
     const store = new InMemoryEventStore();
-    const wt = await openTreeWorktree(repo, 'active-goal', store);
-    commitInTree(wt.root, 'feature.ts');
-    git(repo, 'merge', '--no-ff', wt.branch, '-m', 'merge tree');
+    const deadline = 1_000_000;
+    const wt = await openTreeWorktree(repo, 'live-goal', store, deadline);
 
-    const outcome = await reapTreeWorktrees(repo, store, { activePath: wt.root });
+    await reapTreeWorktrees(repo, store, { reapAll: true, now: () => deadline });
+    expect(existsSync(wt.root)).toBe(true);
 
-    expect(outcome.reaped).toHaveLength(0);
+    await reapTreeWorktrees(repo, store, { now: () => deadline + 24 * 60 * 60_000 });
+    expect(existsSync(wt.root)).toBe(false);
+  });
+
+  it('leaves alone a worktree someone locked by hand', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    const wt = await openTreeWorktree(repo, 'locked-goal', store);
+    git(repo, 'worktree', 'lock', '--reason', 'inspecting this', wt.root);
+
+    await reapTreeWorktrees(repo, store, { reapAll: true });
+
     expect(existsSync(wt.root)).toBe(true);
   });
 
