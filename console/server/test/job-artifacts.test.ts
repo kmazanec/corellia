@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { withArtifacts } from '../src/dev/sample-artifacts.js';
 import { sampleRun, type FactoryEvent, type SampleOutcome } from '../src/factory.js';
 import { capList, capText } from '../src/read-model/artifacts/capped.js';
+import { fileDiff } from '../src/read-model/artifacts/diffs.js';
 import { emittedBody, MAX_BODY_BYTES } from '../src/read-model/artifacts/emissions.js';
 import { jobArtifacts } from '../src/read-model/artifacts/job-artifacts.js';
 
@@ -58,10 +59,46 @@ describe('jobArtifacts', () => {
   it('falls back to the touched files when there is no manifest', () => {
     const touched: FactoryEvent = { type: 'files-touched', at: 5, goalId: 'j', scope: ['a'], files: [{ path: 'a/x.ts', inScope: true }, { path: 'b/y.ts', inScope: false }] };
     expect(jobArtifacts([received('j', null), touched], NOW).changes).toEqual({
-      files: { items: [{ path: 'a/x.ts', change: null, inScope: true, goalId: null }, { path: 'b/y.ts', change: null, inScope: false, goalId: null }], total: 2 },
+      files: { items: [{ path: 'a/x.ts', from: null, change: null, inScope: true, goalId: null, diff: null }, { path: 'b/y.ts', from: null, change: null, inScope: false, goalId: null, diff: null }], total: 2 },
       contracts: [],
       tests: null,
     });
+  });
+});
+
+describe('the diff of a changed file', () => {
+  const change = { status: 'modified', additions: 1, deletions: 1, inScope: true };
+  const recorded = (files: Record<string, unknown>[], total = files.length) =>
+    ({ type: 'diff-recorded', at: 6, goalId: 'j', treeId: 'j', diff: { files: files.map((f) => ({ ...change, ...f })), total } }) as unknown as FactoryEvent;
+  const manifest = (...paths: string[]) =>
+    ({
+      type: 'review-manifest',
+      at: 5,
+      goalId: 'j',
+      treeId: 'j',
+      manifest: { scope: [], scopeConforms: true, files: paths.map((path) => ({ ...change, path })), symbols: [], contracts: [], tests: { files: [], casesAdded: 0, casesRemoved: 0 } },
+    }) as FactoryEvent;
+  const states = (...events: FactoryEvent[]) => jobArtifacts([received('j', null), ...events], NOW).changes!.files.items.map((f) => [f.path, f.diff]);
+  const PATCH = '@@ -1 +1 @@\n-a\n+b';
+
+  it('is named beside each file of the manifest: there to read, cut, or why not', () => {
+    const files = [{ path: 'a', patch: PATCH }, { path: 'b', patch: PATCH, cut: true }, { path: 'c', omitted: 'binary' }, { path: 'd', omitted: 'a reason from later' }, { path: 'e', patch: 7 }];
+    expect(states(manifest('a', 'b', 'c', 'd', 'e'), recorded(files))).toEqual([['a', 'whole'], ['b', 'cut'], ['c', 'binary'], ['d', 'unreadable'], ['e', 'unreadable']]);
+    expect(states(manifest('a', 'z'), recorded([{ path: 'a', patch: PATCH }], 2))).toEqual([['a', 'whole'], ['z', 'record-full']]);
+    expect(states(manifest('a'))).toEqual([['a', null]]);
+  });
+
+  it('is the list of changed files when the work was kept, not gathered', () => {
+    const { changes } = jobArtifacts([received('j', null), recorded([{ path: 'new.ts', from: 'old.ts', status: 'renamed', patch: PATCH }], 300)], NOW);
+    expect(changes).toMatchObject({ files: { total: 300, items: [{ path: 'new.ts', from: 'old.ts', change: { status: 'renamed', additions: 1, deletions: 1 }, diff: 'whole' }] }, contracts: [], tests: null });
+  });
+
+  it('is read by path from the newest record, and never without end', () => {
+    const events = [recorded([{ path: 'a', patch: 'old' }]), recorded([{ path: 'a', patch: PATCH }, { path: 'b', omitted: 'credential-file' }, { path: 'long', patch: '+'.repeat(1_000_000) }])];
+    expect(fileDiff(events, 'a')).toEqual({ patch: PATCH, cut: false });
+    expect(fileDiff(events, 'b')).toBeNull();
+    expect(fileDiff(events, 'nope')).toBeNull();
+    expect(fileDiff(events, 'long')).toEqual({ patch: '+'.repeat(256 * 1024), cut: true });
   });
 });
 

@@ -17,7 +17,9 @@ export interface Described {
 
 const spend = (u?: { costUsd?: number }): string => (u?.costUsd ? ` · ${usd(u.costUsd)}` : '');
 
-export function describeEvent(e: FactoryEvent): Described {
+/** `lengths` is how long the lists really are that `e` has only the start of, by their path in it. */
+export function describeEvent(e: FactoryEvent, lengths: Record<string, number> = {}): Described {
+  const lengthOf = (path: string, list: readonly unknown[]): number => lengths[path] ?? list.length;
   switch (e.type) {
     case 'goal-received':
       return { kind: 'received', text: `[${e.goal.type}] ${e.goal.title}`, tone: 'active' };
@@ -25,7 +27,7 @@ export function describeEvent(e: FactoryEvent): Described {
       const d = e.decision;
       const text =
         d.kind === 'split'
-          ? `split into ${d.children.length}: ${d.children.map((c) => c.title).join(' · ')}`
+          ? `split into ${lengthOf('decision.children', d.children)}: ${d.children.map((c) => c.title).join(' · ')}`
           : d.kind === 'block'
             ? `block — ${d.brief.question}`
             : 'satisfy here';
@@ -52,7 +54,7 @@ export function describeEvent(e: FactoryEvent): Described {
       return { kind: 'escalated', text: `${e.from} → ${e.to}`, tone: 'active' };
     case 'emitted': {
       const b = e.report.blockers;
-      return { kind: 'emitted', text: b.length ? `with ${b.length} blocker(s): ${b.join(' · ')}` : 'clean', tone: b.length ? 'fail' : 'pass' };
+      return { kind: 'emitted', text: b.length ? `with ${lengthOf('report.blockers', b)} blocker(s): ${b.join(' · ')}` : 'clean', tone: b.length ? 'fail' : 'pass' };
     }
     case 'blocked':
       return { kind: `blocked·${e.resolution}`, text: e.brief.question, tone: e.resolution === 'park' || e.resolution === 'answered' ? 'human' : 'fail' };
@@ -73,7 +75,7 @@ export function describeEvent(e: FactoryEvent): Described {
     case 'worktree-created':
       return { kind: 'worktree', text: `${e.branch} at ${e.path}`, tone: 'quiet' };
     case 'worktree-collected':
-      return { kind: 'collected', text: `${e.branch} · ${e.commits.length} commit(s)`, tone: 'pass' };
+      return { kind: 'collected', text: `${e.branch} · ${lengthOf('commits', e.commits)} commit(s)`, tone: 'pass' };
     case 'worktree-preserved':
       return { kind: 'preserved', text: `${e.branch} — ${e.reason}`, tone: 'fail' };
     case 'branch-pushed':
@@ -83,7 +85,7 @@ export function describeEvent(e: FactoryEvent): Described {
     case 'scope-escaped':
       return { kind: 'scope', text: `${e.source} wrote outside scope: ${e.paths.join(', ')}`, tone: 'fail' };
     case 'partial-delivered':
-      return { kind: 'partial', text: `${e.blockedModules.length} module(s) held back`, tone: 'fail' };
+      return { kind: 'partial', text: `${lengthOf('blockedModules', e.blockedModules)} module(s) held back`, tone: 'fail' };
     case 'transport-retry':
     case 'malformation-reprompt':
     case 'context-evicted':
@@ -95,7 +97,7 @@ export function describeEvent(e: FactoryEvent): Described {
     case 'knowledge-written':
       return { kind: 'knowledge', text: `${e.artifact.category} artifact`, tone: 'quiet' };
     case 'knowledge-facts-written':
-      return { kind: 'knowledge', text: `${e.facts.region}: ${e.facts.facts.length} fact(s)`, tone: 'quiet' };
+      return { kind: 'knowledge', text: `${e.facts.region}: ${lengthOf('facts.facts', e.facts.facts)} fact(s)`, tone: 'quiet' };
     case 'knowledge-checked':
       return { kind: 'knowledge', text: `${e.category} ${e.outcome === 'invalid' ? 'is out of date' : 'still holds'}`, tone: 'quiet' };
     case 'round-started':
@@ -105,9 +107,11 @@ export function describeEvent(e: FactoryEvent): Described {
     case 'review-manifest':
       return {
         kind: 'manifest',
-        text: `${e.manifest.files.length} file(s) · tests +${e.manifest.tests.casesAdded}/-${e.manifest.tests.casesRemoved}`,
+        text: `${lengthOf('manifest.files', e.manifest.files)} file(s) · tests +${e.manifest.tests.casesAdded}/-${e.manifest.tests.casesRemoved}`,
         tone: e.manifest.scopeConforms ? 'pass' : 'fail',
       };
+    case 'diff-recorded':
+      return { kind: 'diff', text: `the lines changed in ${e.diff.total} file(s)`, tone: 'quiet' };
     case 'asset-acquired':
       return { kind: 'asset', text: `${e.asset.path} ← ${e.asset.url}`, tone: 'tool' };
     case 'fact-grounded':

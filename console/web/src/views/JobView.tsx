@@ -106,7 +106,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
               </ToggleButton>
             }
           >
-            <Trace events={trace} caughtUpAt={live.caughtUpAt} showGoal={!(onlySelected && goal)} />
+            <Trace jobId={jobId} events={trace} caughtUpAt={live.caughtUpAt} showGoal={!(onlySelected && goal)} />
           </Panel>
         </div>
         <div className="lg:sticky lg:top-5">

@@ -261,9 +261,18 @@ export const FactoryEvent = z
   .looseObject({ type: z.string(), at: z.number(), goalId: z.string() })
   .openapi('FactoryEvent');
 
-export const StoredEvent = z
-  .object({ seq: z.number().int(), event: FactoryEvent })
-  .openapi('StoredEvent');
+export const StoredEvent = z.object({ seq: z.number().int(), event: FactoryEvent }).openapi('StoredEvent');
+
+/** An event as lists and streams of them carry it. */
+export const WireEvent = StoredEvent.extend({
+  shortened: z
+    .object({
+      bytes: z.number().int().openapi({ description: 'Size of the whole event, as JSON' }),
+      lists: z.record(z.string(), z.number().int()).openapi({ description: 'How many items each list that was cut really has, by its path in the event' }),
+    })
+    .optional()
+    .openapi({ description: 'Present when the event was too large to send whole. Its long strings are cut, and say so. `GET /jobs/{jobId}/events/{seq}` has all of it' }),
+}).openapi('WireEvent');
 
 export const UsageTotals = z
   .object({

@@ -48,7 +48,7 @@ describe.skipIf(!DB_URL)('a name that passes to another repo', () => {
 
   it('shows its new readers nothing of the old one', async () => {
     await console_.job('old-job', NAME, acme, { withEvents: true });
-    const paths = ['/api/jobs/old-job', '/api/jobs/old-job/events', '/api/jobs/old-job/artifacts', '/api/jobs/old-job/stream'];
+    const paths = ['/api/jobs/old-job', '/api/jobs/old-job/events', '/api/jobs/old-job/events/1', '/api/jobs/old-job/artifacts', '/api/jobs/old-job/stream'];
     for (const path of paths) expect((await bob.request(path)).status, path).toBe(404);
     await passName();
     for (const path of paths) expect((await bob.request(path)).status, path).toBe(404);

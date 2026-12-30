@@ -59,9 +59,11 @@ describe.skipIf(!DB_URL)('authorization', () => {
   const jobRoutes = (id: string): [string, string, unknown?][] => [
     ['GET', `/api/jobs/${id}`],
     ['GET', `/api/jobs/${id}/events`],
+    ['GET', `/api/jobs/${id}/events/1`],
     ['GET', `/api/jobs/${id}/goals/${id}`],
     ['GET', `/api/jobs/${id}/artifacts`],
     ['GET', `/api/jobs/${id}/artifacts/body?goalId=${id}.1&path=notes.md`],
+    ['GET', `/api/jobs/${id}/artifacts/diff?path=notes.md`],
     ['GET', `/api/jobs/${id}/stream`],
     ['POST', `/api/jobs/${id}/answer`, { answer: 'yes' }],
     ['POST', `/api/jobs/${id}/cancel`],

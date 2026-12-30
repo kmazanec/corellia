@@ -16,7 +16,7 @@ import { knowledge, lookups, type KnowledgeEntry, type Lookups, type RegionEntry
 
 export interface JobArtifacts {
   branches: CappedList<Branch>;
-  /** Null until the job's work has been collected. */
+  /** Null until the job's run has ended, whether its work was then collected or kept. */
   changes: Changes | null;
   acceptance: CappedList<AcceptanceSheet>;
   emissions: CappedList<Emission>;
