@@ -18,6 +18,8 @@ import type { ReadModel } from '../read-model/read-model.js';
 import type { GitHubSignals } from '../signals/github-signals.js';
 import { artifactsRoutes } from './artifacts-routes.js';
 import { authenticate, identifier, type ApiEnv } from './auth.js';
+import { billingRoutes } from './billing-routes.js';
+import { billingWebhookRoutes } from './billing-webhook-routes.js';
 import { commandRoutes } from './commands-routes.js';
 import { fleetRoutes } from './fleet-routes.js';
 import { githubRoutes } from './github-routes.js';
@@ -29,6 +31,7 @@ import { proposalsRoutes } from './proposals-routes.js';
 import { repoRoutes } from './repo-routes.js';
 import { signInRoutes, signOutRoutes } from './session-routes.js';
 import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
+import { spendRoutes } from './spend-routes.js';
 import { statsRoutes } from './stats-routes.js';
 import { streamRoutes, type StreamOptions } from './streams.js';
 
@@ -66,11 +69,14 @@ export function createApp({ model, token, queue, identity, proposals, signals, n
     .route('/', signInRoutes(identity))
     .route('/', setupCallbackRoutes(identity))
     .route('/', githubRoutes(identify, identity, signals))
+    .route('/', billingWebhookRoutes(identity))
     .use('*', authenticate(identify, identity))
     .route('/', signOutRoutes(identity))
     .route('/', setupRoutes(identity))
     .route('/', orgsRoutes(identity))
     .route('/', modelKeyRoutes(identity))
+    .route('/', spendRoutes(identity, now))
+    .route('/', billingRoutes(identity))
     .route('/', repoRoutes(model, identity))
     .route('/', jobsRoutes(model))
     .route('/', artifactsRoutes(model, now))

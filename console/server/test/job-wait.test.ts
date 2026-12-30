@@ -45,6 +45,17 @@ describe('why a job is waiting', () => {
     expect(JSON.stringify(waits)).not.toContain('someone-elses');
   });
 
+  it('says a spend cap holds the job, without the figures a member may not see', async () => {
+    const { queue, waiting } = await setup();
+    await queue.register({ id: 'w1', repos: [REPO], host: 'h' });
+    queue.registerRepo(REPO, { orgId: '1', status: 'ready' });
+    queue.setSpendCap('1', 'org', 0);
+    await queue.enqueue(job('a', ['src/a']), REPO, { orgId: '1' });
+    const wait = await waiting('a');
+    expect(wait).toMatchObject({ reason: 'spend-cap', explanation: expect.stringContaining('spend cap') });
+    expect(JSON.stringify(wait)).not.toContain('$');
+  });
+
   it('names who can enable a repo that is not ready', async () => {
     const { queue, waiting } = await setup();
     queue.registerRepo(REPO, { orgId: '1', status: 'disabled' });

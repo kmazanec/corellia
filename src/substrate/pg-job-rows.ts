@@ -31,6 +31,11 @@ export interface JobRow {
   /** How many times in a row an outage has put the job off, and when it may be tried again. Bookkeeping. */
   deferrals: number;
   not_before: string | null;
+  /** What the last claim was given to spend, and who pays for it. Bookkeeping, as above. */
+  granted_micros: string | null;
+  markup_bps: number;
+  billed_to: string | null;
+  billed_from: string | null;
 }
 
 export function jobFromRow(r: JobRow): JobRecord {

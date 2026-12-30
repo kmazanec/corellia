@@ -25,6 +25,11 @@ const TABLES = [
   schema.corelliaOrgKeys,
   schema.corelliaRepos,
   schema.corelliaEnvelope,
+  schema.corelliaSpendCaps,
+  schema.corelliaSpend,
+  schema.corelliaBilling,
+  schema.corelliaOrgBilling,
+  schema.corelliaUsageOutbox,
 ];
 
 describe.skipIf(url === undefined)('control-plane schema', () => {

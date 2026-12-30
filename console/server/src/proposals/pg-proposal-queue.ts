@@ -42,11 +42,13 @@ import {
 } from '../factory.js';
 import { enqueueJob } from '../jobs/pg-job-queue.js';
 import { underRepoTerms, type JobTerms } from '../settings/job-terms.js';
+import { unfundable } from '../settings/spend-caps.js';
 import { readyRepo } from './ready-repos.js';
 
 type Tx = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 /** What a change to the queue works with: its transaction, and the log as part of it. */
 interface Change {
+  client: pg.PoolClient;
   tx: Tx;
   records: ProposalRecord[];
   append(events: FactoryEvent[]): Promise<void>;
@@ -187,7 +189,7 @@ export class PgProposalQueue {
     return verdict;
   }
 
-  async #approve({ tx, append }: Change, record: ProposalRecord, who: Decider, edits: CommissionEdits, reason?: string): Promise<DecisionResult> {
+  async #approve({ client, tx, append }: Change, record: ProposalRecord, who: Decider, edits: CommissionEdits, reason?: string): Promise<DecisionResult> {
     const { orgId, jobKind } = record.proposal;
     const workable = await workableRepo(tx, record.proposal);
     if (workable === null) return { ok: false, error: 'conflict', message: `${record.proposal.repo ?? 'no repo'} is not enabled for work` };
@@ -197,6 +199,9 @@ export class PgProposalQueue {
     const commission = edits.spendCeilingUsd === undefined ? withinCeiling(approved.commission, terms) : approved.commission;
     const job = terms === null ? { input: commission } : underRepoTerms(commission, repo, terms);
     if ('problem' in job) return { ok: false, error: 'invalid', message: job.problem };
+    const commissionedBy = who.login ?? null;
+    const capped = orgId === undefined ? null : await unfundable(client, { orgId, commissionedBy, input: job.input }, this.#o.now());
+    if (capped !== null) return { ok: false, error: 'invalid', message: capped };
     const opts = {
       kind: jobKind ?? 'product',
       ...(orgId === undefined ? {} : { orgId }),
@@ -216,7 +221,7 @@ export class PgProposalQueue {
     try {
       return await drizzle(client).transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${PROPOSALS_LOCK})`);
-        return work({ tx, append, records: await readRecords(tx) });
+        return work({ client, tx, append, records: await readRecords(tx) });
       });
     } finally {
       client.release();

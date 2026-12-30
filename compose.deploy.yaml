@@ -55,6 +55,9 @@ services:
     environment:
       # The target repo is mounted at /workspace (below); the daemon builds there.
       CORELLIA_REPO_ROOT: /workspace
+      # Only the control plane bills orgs, and target-repo scripts run in here.
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
     ports:
       - '127.0.0.1:${HOST_PORT:-8080}:8080'
     volumes:
@@ -115,6 +118,9 @@ services:
       - .env
     environment:
       CORELLIA_REPO_ROOT: /workspace
+      # Only the control plane bills orgs, and target-repo scripts run in here.
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
     volumes:
       - '${TARGET_REPO_PATH:-./}:/workspace'
     deploy:

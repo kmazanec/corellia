@@ -1,9 +1,10 @@
 /**
  * Operator commands on the queue (ADR-051): commission a job, answer a parked
  * one, cancel one no worker has taken. Each needs write access to the job's
- * repo, and starting or resuming one needs a model key it may spend. Each writes
- * through the {@link JobQueue} and then syncs the read-model, so the response
- * carries the job as the console will show it.
+ * repo, starting or resuming one needs a model key it may spend, and starting one
+ * needs room under its org's spend caps. Each writes through the
+ * {@link JobQueue} and then syncs the read-model, so the response carries the job
+ * as the console will show it.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ import type { CommissionInput, ExternalNeeds, JobCommandResult, JobQueue } from 
 import type { Identity } from '../identity/identity.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import { requireSteerableJob } from './authorization.js';
-import { commissionTerms, requireModelKey, underSettings } from './commission-gate.js';
+import { commissionTerms, requireModelKey, requireRoomUnderCaps, underSettings } from './commission-gate.js';
 import { commissionerFor } from './commissioner.js';
 import { AnswerRequest, CommissionRequest, ErrorBody, JobId, JobView, refusals } from './schemas.js';
 import { apiRouter, wire } from './wire.js';
@@ -74,7 +75,9 @@ export function commandRoutes(model: ReadModel, queue: JobQueue | undefined, ide
       // Ids are shared by every org, so a chosen one that is taken would reveal another org's job.
       if (req.id !== undefined && c.get('caller').kind === 'user') return c.json({ error: 'only the operator token may choose a job id' }, 422);
       const { repo, settings } = await commissionTerms(req.repo, commissioner.orgId, identity, queue);
-      const result = await settle(await queue.enqueue(underSettings(toCommission(req), settings), repo, commissioner));
+      const input = underSettings(toCommission(req), settings);
+      await requireRoomUnderCaps(commissioner, input, identity);
+      const result = await settle(await queue.enqueue(input, repo, commissioner));
       if (!result.ok) return c.json({ error: result.message }, 409);
       return c.json({ job: result.job }, 201);
     })

@@ -1,3 +1,4 @@
+import type { FactoryEvent } from '../contract/events.js';
 import type { Usage } from '../contract/goal.js';
 import type { FinishedSplit } from '../flywheel/settle-splits.js';
 
@@ -82,6 +83,15 @@ export function debitTreeState(treeState: TreeState, usage: Usage): void {
   // spend. This prevents uncapped execution on cost-silent endpoints.
   const tokens = usage.promptTokens + usage.completionTokens;
   treeState.spentUsd += tokens * WORST_CASE_PRICE_PER_TOKEN;
+}
+
+/** What the calls logged in `events` count for against a ceiling, priced as {@link debitTreeState} prices them. */
+export function debitedUsd(events: readonly FactoryEvent[]): number {
+  const state = createTreeState();
+  for (const event of events) {
+    if ('usage' in event && event.usage !== undefined) debitTreeState(state, event.usage);
+  }
+  return state.spentUsd;
 }
 
 export function hasReachedSpendCeiling(treeState: TreeState): boolean {

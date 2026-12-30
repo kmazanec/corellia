@@ -62,6 +62,9 @@ services:
     environment:
       # The target repo is mounted at /workspace (below); the daemon builds there.
       CORELLIA_REPO_ROOT: /workspace
+      # Only the control plane bills orgs, and target-repo scripts run in here.
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
       # Trace backend, opt-in via `--profile observe`. The default is EMPTY, so a
       # plain `docker compose up` (no profile) leaves the OTLP sink off and
       # default deploys unchanged (config.ts: an empty endpoint builds no sink).
@@ -151,6 +154,9 @@ services:
       - .env
     environment:
       CORELLIA_REPO_ROOT: /workspace
+      # Only the control plane bills orgs, and target-repo scripts run in here.
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
       CORELLIA_OTLP_ENDPOINT: '${CORELLIA_OTLP_ENDPOINT:-}'
     volumes:
       - '${TARGET_REPO_PATH:-./}:/workspace'

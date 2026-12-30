@@ -10,6 +10,8 @@ describe('withholdSecrets', () => {
       OPENROUTER_API_KEY: 'a',
       GITHUB_APP_PRIVATE_KEY: 'b',
       CORELLIA_SECRET_KEY: 'c',
+      STRIPE_SECRET_KEY: 'f',
+      STRIPE_WEBHOOK_SECRET: 'g',
       LAN_LLM_AUTH: 'd',
       CORELLIA_NOTIFY_WEBHOOK: 'https://hooks.example/T0/secret',
       CORELLIA_OTLP_HEADERS: '{"authorization":"e"}',

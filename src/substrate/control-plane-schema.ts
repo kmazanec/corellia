@@ -126,6 +126,86 @@ export const CONTROL_PLANE_DDL = [
      period_ms    bigint,
      period_start bigint NOT NULL
    )`,
+  // Spend caps per calendar month (ADR-063), in micro-dollars, as is every other
+  // `*_micros` column. `scope` is `org`, `user` (then `login` is the lowercased
+  // GitHub login, else empty), or `house`: what the org may spend on the
+  // operator's key, which only a factory admin sets.
+  `CREATE TABLE IF NOT EXISTS corellia_spend_caps (
+     org_id     text   NOT NULL,
+     scope      text   NOT NULL,
+     login      text   NOT NULL DEFAULT '',
+     cap_micros bigint NOT NULL CHECK (cap_micros >= 0),
+     set_by     text   NOT NULL,
+     set_at     bigint NOT NULL,
+     PRIMARY KEY (org_id, scope, login)
+   )`,
+  // What each run of an org's job spent, written when the run stops. `run` is the
+  // job's claim count. `cost_micros` is the provider's price, `counted_micros`
+  // what counts against the org's caps, `charged_micros` what the org is billed.
+  `CREATE TABLE IF NOT EXISTS corellia_spend (
+     job_id         text    NOT NULL,
+     run            integer NOT NULL,
+     org_id         text    NOT NULL,
+     login          text,
+     key_source     text,
+     cost_micros    bigint  NOT NULL,
+     counted_micros bigint  NOT NULL,
+     charged_micros bigint  NOT NULL DEFAULT 0,
+     markup_bps     integer NOT NULL DEFAULT 0,
+     at             bigint  NOT NULL,
+     PRIMARY KEY (job_id, run)
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_spend_org ON corellia_spend (org_id, at)`,
+  // Whether this deployment bills orgs, which only the control plane's host can
+  // say, and the markup a factory admin offers them.
+  `CREATE TABLE IF NOT EXISTS corellia_billing (
+     id         integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+     enabled    boolean NOT NULL DEFAULT false,
+     markup_bps integer CHECK (markup_bps >= 0),
+     set_by     text,
+     set_at     bigint
+   )`,
+  // An org's account with the billing provider, as last read from it at
+  // `read_at`, and the markup the org agreed to. `reference` names the account in
+  // requests that must not create it twice; `setup_id` is the last payment-method
+  // form the org was sent to.
+  `CREATE TABLE IF NOT EXISTS corellia_org_billing (
+     org_id          text    PRIMARY KEY,
+     reference       text    NOT NULL,
+     customer_id     text,
+     setup_id        text,
+     setup_open      boolean NOT NULL DEFAULT false,
+     subscription_id text,
+     status          text    NOT NULL DEFAULT 'unset',
+     status_reason   text,
+     markup_bps      integer NOT NULL,
+     agreed_by       text    NOT NULL,
+     agreed_at       bigint  NOT NULL,
+     read_at         bigint  NOT NULL DEFAULT 0
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_org_billing_customer ON corellia_org_billing (customer_id)`,
+  // Usage owed to the billing provider: one row per charged run, written with its
+  // `corellia_spend` row. `id` is the identifier the provider tells repeats by.
+  // `sent_at` is the first send whose outcome is not known; `unconfirmed_at` is
+  // set when that is too long ago to send again without risking a second charge.
+  `CREATE TABLE IF NOT EXISTS corellia_usage_outbox (
+     id             text    PRIMARY KEY,
+     job_id         text    NOT NULL,
+     run            integer NOT NULL,
+     org_id         text    NOT NULL,
+     customer_id    text    NOT NULL,
+     amount_micros  bigint  NOT NULL CHECK (amount_micros > 0),
+     created_at     bigint  NOT NULL,
+     attempts       integer NOT NULL DEFAULT 0,
+     next_try_at    bigint  NOT NULL DEFAULT 0,
+     sent_at        bigint,
+     reported_at    bigint,
+     unconfirmed_at bigint,
+     last_error     text,
+     UNIQUE (job_id, run)
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_usage_outbox_pending ON corellia_usage_outbox (next_try_at)
+     WHERE reported_at IS NULL AND unconfirmed_at IS NULL`,
 ];
 
 /** The advisory-lock key that serialises schema creation (arbitrary, fixed). */

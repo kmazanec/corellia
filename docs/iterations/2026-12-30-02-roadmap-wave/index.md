@@ -51,3 +51,4 @@ the slices fan out.
 - [14 — The loop tells the truth](14-the-loop-tells-the-truth.md)
 - [15 — Console work views](15-console-work-views.md)
 - [16 — The structure flywheel](16-the-structure-flywheel.md)
+- [17 — Spend caps and metered billing](17-metered-billing-and-caps.md)

@@ -1,4 +1,4 @@
-/** What a commission needs before it is queued: an enabled repo, and a model key its org may spend. */
+/** What a commission needs before it is queued: an enabled repo, a model key its org may spend, and room under its spend caps. */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -107,6 +107,33 @@ describe.skipIf(!DB_URL)('the commission gate', () => {
       expect(await console_.queue.get('waiting')).toMatchObject({ state: 'parked' });
       await console_.identity.modelKeys.allowHouseKey(acme, true);
       expect((await answer()).status).toBe(200);
+    });
+  });
+
+  describe('the spend caps', () => {
+    it("refuses what they could never fund, counting the repo's own ceiling", async () => {
+      const { identity } = console_;
+      await identity.spendCaps.capOrg(acme, { capUsd: 5, by: 'ada' });
+      expect(await refusal({ spendCeilingUsd: 6 })).toMatch(/^acme's spend cap cannot fund this job: \$0\.00 of \$5\.00 spent this month, and the job may cost up to \$6\.00\. An admin of acme can raise it\.$/);
+      await identity.repos.configure('acme/widgets', { ceilingUsd: 8 }, 'ada');
+      expect(await refusal()).toMatch(/may cost up to \$8\.00/);
+      await queued({ spendCeilingUsd: 5 });
+
+      await identity.spendCaps.capUser(acme, 'ADA', { capUsd: 1, by: 'ada' });
+      expect(await refusal({ spendCeilingUsd: 2 })).toMatch(/ada's spend cap in acme cannot fund this job/);
+      await identity.spendCaps.capUser(acme, 'ada', { capUsd: null, by: 'ada' });
+      await identity.spendCaps.capHouse(acme, { capUsd: 0, by: 'operator token' });
+      expect(await refusal({ spendCeilingUsd: 2 })).toMatch(/what acme spends on the factory's model key.*A factory admin can raise it/);
+    });
+
+    it('queues what only has to wait for running jobs, and the queue says so', async () => {
+      const { identity, link } = console_;
+      await identity.spendCaps.capOrg(acme, { capUsd: 5, by: 'ada' });
+      await link.register({ id: 'w1', repos: ['acme/widgets'], host: 'box' });
+      await queued({ spendCeilingUsd: 4, scope: ['src/a'] });
+      await link.claim('w1', ['acme/widgets']);
+      const waiting = await queued({ spendCeilingUsd: 4, scope: ['src/b'] });
+      expect(await link.holds()).toMatchObject([{ jobId: waiting.id, reason: 'spend-cap', detail: expect.stringMatching(/\$4\.00 held by running jobs/) as string }]);
     });
   });
 

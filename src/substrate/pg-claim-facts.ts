@@ -1,4 +1,4 @@
-/** Reads what the claim rules need from Postgres (ADR-056). */
+/** Reads what the claim rules need from Postgres (ADR-056, ADR-063). */
 
 import type pg from 'pg';
 
@@ -6,6 +6,7 @@ import { ANY_REPO, type WorkerRecord } from '../contract/jobs.js';
 import type { ClaimFacts, RepoRegistration } from './claim-rules.js';
 import { openEnvelopes } from './pg-envelope.js';
 import { jobFromRow, type JobRow } from './pg-job-rows.js';
+import { readCappedBudgets } from './pg-org-budgets.js';
 
 interface WorkerRow {
   id: string;
@@ -24,14 +25,16 @@ export async function readClaimFacts(c: pg.ClientBase | pg.Pool, now: number, re
   );
   const active = jobs.rows.map(jobFromRow);
   if (!active.some((j) => j.state === 'queued')) {
-    return { now, active, registry: new Map(), envelopes: new Map(), workers: [], deferredUntil: new Map() };
+    return { now, active, registry: new Map(), envelopes: new Map(), budgets: new Map(), workers: [], deferredUntil: new Map() };
   }
   const slugs = [...new Set(active.map((j) => j.repo))];
+  const waitingOrgs = [...new Set(active.flatMap((j) => (j.state === 'queued' ? (j.orgId ?? []) : [])))];
   return {
     now,
     active,
     registry: await readRegistry(c, slugs),
     envelopes: await openEnvelopes(c, slugs, now),
+    budgets: await readCappedBudgets(c, waitingOrgs, now),
     workers: await readWorkers(c),
     deferredUntil: new Map(jobs.rows.flatMap((r) => (r.not_before === null ? [] : [[r.id, Number(r.not_before)]]))),
   };

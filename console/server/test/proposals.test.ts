@@ -153,6 +153,17 @@ describe.skipIf(!DB_URL)('the proposal API', () => {
       expect((await only()).state).toBe('open');
       expect((await decide(writer, id, 'reject', { revision: 1, reason: 'later' })).status).toBe(200);
     });
+
+    it('and not at all when a spend cap could never fund it', async () => {
+      const { id, commission } = await only();
+      await console_.identity.spendCaps.capUser(orgId, 'wren', { capUsd: 2, by: 'ada' });
+      const refused = await decide(writer, id, 'accept', { revision: 1 });
+      expect(refused.status).toBe(422);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/wren's spend cap in acme cannot fund this job/);
+      expect(await console_.queue.list()).toEqual([]);
+      expect((await decide(writer, id, 'accept', { revision: 1, edits: { spendCeilingUsd: 2 } })).status).toBe(200);
+      expect(await console_.queue.get(commission.id)).toMatchObject({ input: { spendCeilingUsd: 2 } });
+    });
   });
 
   it('starts nothing on a repo that has stopped being enabled', async () => {

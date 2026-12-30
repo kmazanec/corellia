@@ -154,8 +154,8 @@ export interface WorkerLink {
    * then the oldest. A job whose lease lapsed counts as queued again. What makes
    * a queued job claimable is one set of rules for every implementation
    * (`src/substrate/claim-rules.ts`, ADR-056); {@link JobHold} names each reason
-   * a job can fail them. An improvement job comes back with its spend ceiling
-   * bounded by what its envelope can still fund.
+   * a job can fail them. A job comes back with its spend ceiling lowered to what
+   * its org's spend caps, and an improvement job's envelope, can still fund.
    */
   claim(workerId: string, repos: string[]): Promise<ClaimedJob | null>;
   /** Record that the held job parked on `brief`. The worker is free again. */
@@ -183,11 +183,20 @@ export interface WorkerLink {
  * - `waiting-on-product` — product work is queued or running on the repo.
  * - `envelope-empty`     — the repo's standing envelope cannot fund the job, or
  *                          the repo has none.
+ * - `spend-cap`          — a spend cap on the job's org, or on whoever
+ *                          commissioned it, leaves too little for it (ADR-063).
  * - `scope-busy`         — a running job on the repo holds overlapping scope.
  * - `deferred`           — a service the job needs was down when it was last
  *                          claimed, and the pause before its next try is not over.
  */
-export type JobHoldReason = 'repo-not-ready' | 'no-worker' | 'waiting-on-product' | 'envelope-empty' | 'scope-busy' | 'deferred';
+export type JobHoldReason =
+  | 'repo-not-ready'
+  | 'no-worker'
+  | 'waiting-on-product'
+  | 'envelope-empty'
+  | 'spend-cap'
+  | 'scope-busy'
+  | 'deferred';
 
 export interface JobHold {
   jobId: string;

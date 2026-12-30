@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Spend caps and metered billing** landed as an API (ADR-063). Monthly caps on an org,
+  its users, and its house-key use hold jobs at claim and lower their ceilings. An org
+  with a payment method can run on the house key at cost plus a markup, billed through
+  Stripe. Issue `metered-billing-house-key` awaits a run against a Stripe test account.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/17-metered-billing-and-caps.md).
 - **The loop tells the truth** landed (ADR-008, 010, 031, 032 amended; live proof
   pending). A commission's own checks bind, failures older than the tree are reported
   and not charged to it, and a question for a person waits 24 hours for one, in the

@@ -51,6 +51,10 @@ const WORDS: Record<JobWait['reason'], (job: JobRecord) => Omit<JobWait, 'reason
     explanation: `The standing budget for improvement work on ${repo} is spent, or was never set.`,
     remedy: "The factory's operator sets that budget.",
   }),
+  'spend-cap': () => ({
+    explanation: 'A monthly spend cap leaves too little for it, counting what running jobs may still spend.',
+    remedy: 'It starts when running jobs give back enough, when the month turns, or when whoever set the cap raises it.',
+  }),
   'scope-busy': ({ repo }) => ({
     explanation: `A running job on ${repo} may be changing the same files.`,
     remedy: 'Nobody needs to act: it starts when that job stops.',

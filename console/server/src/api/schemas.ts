@@ -23,7 +23,7 @@ export const JobBrief = z
 
 export const JobWait: z.ZodType<JobWaitShape> = z
   .object({
-    reason: z.enum(['repo-not-ready', 'no-worker', 'waiting-on-product', 'envelope-empty', 'scope-busy', 'deferred', 'next-free-worker']),
+    reason: z.enum(['repo-not-ready', 'no-worker', 'waiting-on-product', 'envelope-empty', 'spend-cap', 'scope-busy', 'deferred', 'next-free-worker']),
     explanation: z.string().openapi({ description: 'What it is waiting for, in plain words' }),
     remedy: z.string().openapi({ description: 'Who can move it along, or that nobody needs to' }),
   })

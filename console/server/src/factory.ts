@@ -82,7 +82,11 @@ export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-s
 export { readRepoSettings, type RepoSettings } from '../../../src/substrate/pg-repo-settings.js';
 export { MODEL_PROVIDERS } from '../../../src/brains/model-env.js';
 export { keyFault, type KeyFault } from '../../../src/brains/keyed-fetch.js';
-export { modelKeyProblem } from '../../../src/credentials/model-key.js';
+export { modelKeyChoice, modelKeyProblem } from '../../../src/credentials/model-key.js';
+export { readBillingStandings, type BillingStanding } from '../../../src/credentials/billing-standing.js';
+export { capProblem, spendPeriod, withoutReservations, type OrgBudget, type SpendLine } from '../../../src/substrate/spend-caps.js';
+export { readOrgBudgets } from '../../../src/substrate/pg-org-budgets.js';
+export { toMicros, toUsd } from '../../../src/substrate/micro-dollars.js';
 export { orgKeyContext } from '../../../src/credentials/sealed-store.js';
 export { PgCredentialProvider } from '../../../src/credentials/pg-credential-provider.js';
 export { createSecretBox, secretBoxFromEnv, type SecretBox } from '../../../src/credentials/secret-box.js';
