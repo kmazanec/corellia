@@ -9,6 +9,7 @@ import type pg from 'pg';
 import type { CommissionInput } from '../contract/brief.js';
 import type { EnqueueOptions, JobCommandResult } from '../contract/jobs.js';
 import { jobFromRow } from './pg-job-rows.js';
+import { pgJson, pgText } from './pg-text.js';
 import { ensureJobSchema } from './pg-worker-link.js';
 
 export async function enqueueJob(
@@ -26,8 +27,8 @@ export async function enqueueJob(
     [
       input.id,
       repo,
-      input.title,
-      JSON.stringify(input),
+      pgText(input.title),
+      pgJson(input),
       (opts.now ?? Date.now)(),
       opts.kind ?? 'product',
       opts.orgId ?? null,

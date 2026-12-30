@@ -66,5 +66,3 @@ Covers the looking-at and starting-work parts of
   each event whole, artifact bodies included.
 - **No patch.** The log holds each file's content and its line counts, so the page
   shows those and not a diff.
-- **NUL bytes.** A goal that emits a binary file writes an event Postgres refuses to
-  store, because `jsonb` cannot hold `\u0000`. A saved local run has one.

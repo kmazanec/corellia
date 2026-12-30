@@ -122,6 +122,12 @@ describe.skipIf(skip)('PgEventStore (integration)', () => {
     expect(stored).toEqual(SAMPLE_EVENT);
   });
 
+  it('keeps an event whose text Postgres would refuse', async () => {
+    const report = { artifact: { kind: 'text', text: 'GIF89a\0\0 \ud83d' }, proof: [], lessons: [], blockers: [], findings: [] };
+    await store.append({ type: 'emitted', at: 1, goalId: 'binary', report } as unknown as FactoryEvent);
+    expect(await store.list({ goalId: 'binary' })).toMatchObject([{ report: { artifact: { text: 'GIF89a\ufffd\ufffd \ufffd' } } }]);
+  });
+
   it('multiple events come back in append order', async () => {
     const e1: FactoryEvent = { ...SAMPLE_EVENT, goalId: 'g1', at: 1000 };
     const e2: FactoryEvent = {

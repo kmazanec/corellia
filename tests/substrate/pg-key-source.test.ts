@@ -37,9 +37,9 @@ describe.skipIf(!DB_URL)('PgWorkerLink.recordKeySource', () => {
       { id: 'theirs', key_source: null },
     ]);
 
-    await link.finish('mine', 'w1', 'blocked', 'the key was refused');
+    await link.finish('mine', 'w1', 'blocked', 'the key was refused\0');
     expect((await pool.query(`SELECT state, detail, key_source FROM corellia_jobs WHERE id = 'mine'`)).rows).toEqual([
-      { state: 'blocked', detail: 'the key was refused', key_source: 'org' },
+      { state: 'blocked', detail: 'the key was refused\ufffd', key_source: 'org' },
     ]);
   });
 });

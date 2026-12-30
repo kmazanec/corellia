@@ -41,6 +41,7 @@ import { coveredRepos, readClaimFacts, readRegistry } from './pg-claim-facts.js'
 import { openEnvelopes, setEnvelopeTerms, settleEnvelopes } from './pg-envelope.js';
 import { jobFromRow, notifyJob, type JobRow } from './pg-job-rows.js';
 import { openPool } from './pg-pool.js';
+import { pgJson, pgText } from './pg-text.js';
 
 /**
  * The queue's own tables. Idempotent. `envelope_usd` is what a job has been
@@ -165,7 +166,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
              attempts = attempts + 1, brief = NULL, answer = NULL, resume = $5, detail = NULL,
              not_before = NULL, updated_at = $4
          WHERE id = $1 RETURNING *`,
-        [pick.id, workerId, now + JOB_LEASE_MS, now, resume && JSON.stringify(resume)],
+        [pick.id, workerId, now + JOB_LEASE_MS, now, resume && pgJson(resume)],
       );
       await c.query('UPDATE corellia_workers SET current_job_id = $2, last_seen_at = $3 WHERE id = $1', [workerId, pick.id, now]);
       await notifyJob(c, pick.id);
@@ -181,7 +182,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
          SET state = 'parked', brief = $3, affinity_worker_id = $2, lease_until = NULL, resume = NULL,
              deferrals = 0, updated_at = $4
          WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
-        [jobId, workerId, JSON.stringify(brief), now],
+        [jobId, workerId, pgJson(brief), now],
       ),
     );
   }
@@ -193,7 +194,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
         `UPDATE corellia_jobs
          SET state = $3, detail = $4, lease_until = NULL, affinity_worker_id = NULL, resume = NULL, updated_at = $5
          WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
-        [jobId, workerId, outcome, detail ?? null, now],
+        [jobId, workerId, outcome, detail === undefined ? null : pgText(detail), now],
       ),
     );
   }
@@ -216,7 +217,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
          SET state = 'queued', ${ANSWER_RESTORED}, detail = $3, not_before = $4, deferrals = deferrals + 1,
              attempts = attempts - 1, lease_until = NULL, updated_at = $5
          WHERE id = $1 AND worker_id = $2 AND state = 'running' RETURNING *`,
-        [jobId, workerId, reason, until, now],
+        [jobId, workerId, pgText(reason), until, now],
       ),
     );
     return 'deferred';
@@ -261,7 +262,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       const added = await c.query(
         `INSERT INTO corellia_jobs (id, repo, title, input, state, created_at, updated_at, kind, org_id)
          VALUES ($1, $2, $3, $4, 'queued', $5, $5, 'improvement', $6) ON CONFLICT (id) DO NOTHING`,
-        [commission.id, factoryRepo, commission.title, JSON.stringify(commission), now, orgId],
+        [commission.id, factoryRepo, pgText(commission.title), pgJson(commission), now, orgId],
       );
       if (!added.rowCount) return 'already-queued';
       await notifyJob(c, commission.id);

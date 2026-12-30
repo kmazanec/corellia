@@ -28,6 +28,7 @@ import type { EventStore, FactoryEvent } from '../contract/events.js';
 import { parseFactoryEvent } from '../contract/event-parser.js';
 import { openPool } from './pg-pool.js';
 import { withinScope, type ReadScope } from './pg-read-scope.js';
+import { pgJson, pgText } from './pg-text.js';
 
 const CREATE_TABLE = `
   CREATE TABLE IF NOT EXISTS corellia_events (
@@ -75,7 +76,7 @@ export async function appendEvent(c: pg.Pool | pg.ClientBase, e: FactoryEvent, c
        RETURNING id, job_id
      )
      SELECT pg_notify('corellia_events', json_build_object('id', id, 'job', job_id)::text) FROM ins`,
-    [e.at, e.goalId, e.type, JSON.stringify(e), context?.jobId ?? null, context?.workerId ?? null],
+    [e.at, pgText(e.goalId), e.type, pgJson(e), context?.jobId ?? null, context?.workerId ?? null],
   );
 }
 
