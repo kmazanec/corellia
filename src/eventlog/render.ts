@@ -61,7 +61,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'knowledge-checked':
       return `knowledge-checked: ${e.category} → ${e.outcome}`;
     case 'gate-checked':
-      return `gate-checked: ${e.ok ? 'ok' : `missing [${e.missing.join(', ')}]`}`;
+      return `gate-checked: ${e.ok ? 'the repo knowledge needed is on file' : unmetKnowledge(e)}`;
     case 'budget-exhausted':
       return `⚠ budget-exhausted: ${e.dimension}`;
     case 'transport-retry':
@@ -287,4 +287,13 @@ function describeTierSignal(s: TierToolCallStats): string {
     `retries=${s.transportRetries} tools=${s.toolCallsRan}/${s.toolCallsRan + s.toolCallsRefused} ` +
     `escalated-from=${s.escalationsFrom}`
   );
+}
+
+/** What the coverage gate has the tree learn before the work, and what it has no budget to learn. */
+function unmetKnowledge({ missing, skipped = [] }: Extract<FactoryEvent, { type: 'gate-checked' }>): string {
+  const mapping = missing.filter((label) => !skipped.includes(label));
+  return [
+    ...(mapping.length > 0 ? [`mapping the repo first [${mapping.join(', ')}]`] : []),
+    ...(skipped.length > 0 ? [`no budget to map [${skipped.join(', ')}]`] : []),
+  ].join('; ');
 }

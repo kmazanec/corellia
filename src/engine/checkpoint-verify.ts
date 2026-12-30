@@ -20,6 +20,8 @@ export interface CheckpointVerifyGateway {
   headSha: (repoRoot: string) => Promise<string>;
   validate: (artifact: KnowledgeArtifact) => Promise<boolean>;
   mintComprehension: (missing: MissingRequirement[]) => ChildPlan[];
+  /** Those of the given plans the tree has the money and time for. Absent, it has them for all. */
+  affordable?: (plans: ChildPlan[]) => ChildPlan[];
 }
 
 /**

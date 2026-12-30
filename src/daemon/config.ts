@@ -251,6 +251,14 @@ function isEnabled(value: string | undefined): boolean {
 }
 
 /**
+ * Whether a deployed engine learns what it does not know about a repo before it
+ * splits work on it (ADR-065): yes, unless CORELLIA_KNOWLEDGE says `off`.
+ */
+export function learnsRepoFirst(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+  return !['off', '0', 'false', 'no'].includes(env['CORELLIA_KNOWLEDGE']?.trim().toLowerCase() ?? '');
+}
+
+/**
  * The default JSONL event-log path when CORELLIA_EVENTS_PATH is unset.
  *
  * Per target repo: `out/<sanitized-basename>/events.jsonl`, so runs against

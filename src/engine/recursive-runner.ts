@@ -1,7 +1,7 @@
 import type { Brain } from '../contract/brain.js';
-import type { Decision, DecisionBrief } from '../contract/decision.js';
+import type { ChildPlan, Decision, DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
-import type { Goal, Usage } from '../contract/goal.js';
+import type { Goal, Kind, Usage } from '../contract/goal.js';
 import type { CheckContext, Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
@@ -21,6 +21,7 @@ import {
   type CheckpointShaMemo,
   type CheckpointVerifyGateway,
 } from './checkpoint-verify.js';
+import { affordableComprehension } from './comprehension-purse.js';
 import {
   resolveDecisionPhase,
   type DecisionPhaseResult,
@@ -226,7 +227,7 @@ function runSplitDecision(
   treeState: TreeState,
   decision: ReadySplitDecision,
 ): Promise<Report> {
-  const splitRunner = createSplitRunnerFor(deps);
+  const splitRunner = createSplitRunnerFor(deps, treeState, decision.entry.typeDef.kind);
   return runSplitDispatch({
     goal,
     typeDef: decision.entry.typeDef,
@@ -242,7 +243,7 @@ function runSplitDecision(
   });
 }
 
-function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
+function createSplitRunnerFor(deps: RecursiveRunnerDeps, tree: TreeState, kind: Kind) {
   return createSplitRunner({
     memory: deps.memory,
     registry: deps.registry,
@@ -255,7 +256,8 @@ function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
     externalWorld: deps.externalWorld,
     factsForRegions: deps.knowledge?.factsForRegions,
     headSha: deps.knowledge?.headSha,
-    checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),
+    // A goal that learns relies on no artifact, so it has none to keep fresh.
+    checkpointKnowledge: kind === 'learn' ? undefined : checkpointGatewayFrom(knowledgeWithinMeans(deps, tree)),
     checkpointShaMemo: deps.checkpointShaMemo,
     regionScanner: fsRegionScanner(),
     checkContextFor: deps.checkContextFor,
@@ -284,6 +286,7 @@ async function decideGoal(
 ) {
   const brainConfig = (deps.brain as { config?: { modelByTier?: Record<string, string> } }).config;
   const emptyTarget = isEmptyTarget(goal, deps.activeWorktree());
+  const knowledge = knowledgeWithinMeans(deps, treeState);
   const decision = await resolveDecisionPhase({
     goal,
     typeDef: entry.typeDef,
@@ -302,8 +305,8 @@ async function decideGoal(
       ? { repoRoot: deps.activeWorktree()!.repoRoot }
       : {}),
     // An empty repo has nothing to comprehend, so the coverage gate has nothing to ask for.
-    ...(deps.knowledge !== undefined && !emptyTarget ? { knowledge: deps.knowledge } : {}),
-    checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),
+    ...(knowledge !== undefined && !emptyTarget ? { knowledge } : {}),
+    checkpointKnowledge: checkpointGatewayFrom(knowledge),
     checkpointShaMemo: deps.checkpointShaMemo,
     debitUsage: (usage: Usage) => debitTreeState(treeState, usage),
     hasReachedCeiling: () => hasReachedSpendCeiling(treeState),
@@ -313,6 +316,15 @@ async function decideGoal(
     : decision;
 }
 
+type AffordableKnowledge = EngineKnowledge & { affordable: (plans: ChildPlan[]) => ChildPlan[] };
+
+/** The knowledge wiring, starting only what the tree has the money and time to learn. */
+function knowledgeWithinMeans(deps: RecursiveRunnerDeps, tree: TreeState): AffordableKnowledge | undefined {
+  return deps.knowledge === undefined
+    ? undefined
+    : { ...deps.knowledge, affordable: (plans) => affordableComprehension(tree, plans, deps.now()) };
+}
+
 /**
  * The checkpoint verify-on-read gateway is the freshness slice of the full
  * knowledge wiring: re-read facts (`query`/`headSha`) and, on drift, self-validate
@@ -320,7 +332,7 @@ async function decideGoal(
  * checkpoint, so the decide and integrate edges run exactly as before.
  */
 function checkpointGatewayFrom(
-  knowledge: EngineKnowledge | undefined,
+  knowledge: AffordableKnowledge | undefined,
 ): CheckpointVerifyGateway | undefined {
   return knowledge === undefined
     ? undefined
@@ -329,6 +341,7 @@ function checkpointGatewayFrom(
         headSha: knowledge.headSha,
         validate: knowledge.validate,
         mintComprehension: knowledge.mintComprehension,
+        affordable: knowledge.affordable,
       };
 }
 

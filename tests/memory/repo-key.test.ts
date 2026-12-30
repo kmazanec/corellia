@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { remoteName, repoKey } from '../../src/memory/repo-key.js';
+import { knowledgeKey, remoteName, repoKey } from '../../src/memory/repo-key.js';
 
 describe('remoteName', () => {
   it.each([
@@ -37,5 +37,31 @@ describe('repoKey', () => {
     expect(repoKey(repo)).toBe(basename(repo));
     expect(repoKey(temp())).toBeUndefined();
     expect(repoKey(undefined)).toBeUndefined();
+  });
+
+  it('files knowledge under the hosted name, and tells apart directories that only share one', () => {
+    const git = (at: string, ...args: string[]) =>
+      execFileSync('git', ['-C', at, '-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', ...args], { stdio: 'pipe' });
+    const repoAt = (parent: string, message: string): string => {
+      const repo = join(parent, 'widgets');
+      execFileSync('git', ['init', '-q', repo]);
+      git(repo, 'commit', '-q', '--allow-empty', '-m', message);
+      return repo;
+    };
+    const ours = repoAt(temp(), 'ours');
+    const theirs = repoAt(temp(), 'theirs');
+    const clone = join(temp(), 'widgets');
+    execFileSync('git', ['clone', '-q', ours, clone], { stdio: 'pipe' });
+
+    expect(repoKey(ours)).toBe(repoKey(theirs));
+    expect(knowledgeKey(ours)).toMatch(/^widgets#[0-9a-f]{12}$/);
+    expect(knowledgeKey(ours)).not.toBe(knowledgeKey(theirs));
+    expect(knowledgeKey(clone)).toBe(knowledgeKey(ours));
+
+    const hosted = repoAt(temp(), 'hosted');
+    git(hosted, 'remote', 'add', 'origin', 'git@github.com:Acme/Widgets.git');
+    expect(knowledgeKey(hosted)).toBe('acme/widgets');
+    const plain = temp();
+    expect(knowledgeKey(plain)).toBe(plain);
   });
 });

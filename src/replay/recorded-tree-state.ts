@@ -8,20 +8,49 @@
  */
 
 import type { FactoryEvent } from '../contract/events.js';
+import { comprehensionPurse } from '../engine/comprehension-purse.js';
 import { createTreeState, DEFAULT_SPEND_CEILING_USD, type TreeState } from '../engine/tree-spend.js';
 import type { GoalTape, RecordedRun } from './recorded-run.js';
 
 export function recordedTreeState(run: RecordedRun): TreeState {
+  const learning = comprehensionGoals(run);
+  const firstTrip = (among: (goalId: string) => boolean): number =>
+    run.events.find(({ event }) => tripsDeadline(event) && among(event.goalId))?.event.at ?? Number.POSITIVE_INFINITY;
+
   const deadline = startedAt(run) + run.root.budget.wallClockMs;
-  const firstTrip = run.events.find(({ event }) => tripsDeadline(event))?.event.at ?? Number.POSITIVE_INFINITY;
   // The deadline is set before the worktree is built, which the log does not time.
-  return createTreeState(run.root.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD, Math.min(deadline, firstTrip));
+  const tree = createTreeState(
+    run.root.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD,
+    Math.min(deadline, firstTrip((goalId) => !learning.has(goalId))),
+  );
+  // The purse's deadline is moved each time something is started on it. What that
+  // left it is only seen when a goal runs out.
+  if (learning.size > 0) comprehensionPurse(tree).deadline = firstTrip((goalId) => learning.has(goalId));
+  return tree;
 }
 
-/** Bring the tree's spend up to what the recording measured, if the ceiling is what comes next. */
+/** The goals that ran on the comprehension purse: the ones the coverage gate added to a split, and all below them. */
+function comprehensionGoals(run: RecordedRun): ReadonlySet<string> {
+  const learning = new Set<string>();
+  for (const { event } of run.events) {
+    if (event.type === 'decided' && event.decision.kind === 'split') {
+      for (const child of event.decision.children) {
+        if (child.comprehension) learning.add(`${event.goalId}/${child.localId}`);
+      }
+    }
+    if (event.type === 'child-spawned' && learning.has(event.goalId)) learning.add(event.childId);
+  }
+  return learning;
+}
+
+/** Bring the spend up to what the recording measured, if a ceiling is what comes next. */
 export function holdToRecordedSpend(tree: TreeState, next: readonly FactoryEvent[]): void {
   for (const event of next) {
     if (event.type === 'ceiling-reached') tree.spentUsd = Math.max(tree.spentUsd, event.spentUsd);
+    if (event.type === 'budget-exhausted' && event.dimension === 'comprehension') {
+      const purse = comprehensionPurse(tree);
+      purse.spentUsd = Math.max(purse.spentUsd, purse.ceilingUsd);
+    }
   }
 }
 

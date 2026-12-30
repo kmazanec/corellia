@@ -488,9 +488,9 @@ describe('split acceptance policy', () => {
         validate: async () => true,
         mintComprehension: () => [
           child({
-            localId: 'build',
-            type: 'deep-dive-region',
-            scope: ['src/'],
+            localId: 'dive',
+            type: 'anchored',
+            scope: [],
             budgetShare: 0.2,
           }),
         ],

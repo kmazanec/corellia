@@ -24,6 +24,7 @@ import {
 import { reDecideMilestoneRound } from './milestone/redecide-round.js';
 import { runSplitRound } from './split-round.js';
 import { createContradictionJudge } from '../memory/contradiction-judge.js';
+import { comprehensionPurse } from './comprehension-purse.js';
 import { debitTreeState, type TreeState } from './tree-spend.js';
 import { commitRound, outOfScopeChanges, type TreeWorktree } from './worktree.js';
 
@@ -104,7 +105,8 @@ export function createSplitRunner(deps: {
       regionScanner: deps.regionScanner,
       checkContext: deps.checkContextFor(goal.id),
       persist: deps.persistLeafKnowledge,
-      runChild: (childGoal) => deps.runChild(childGoal, treeState),
+      runChild: (childGoal, comprehension) =>
+        deps.runChild(childGoal, comprehension ? comprehensionPurse(treeState) : treeState),
     });
 
   const reDecideRound = (

@@ -21,6 +21,7 @@
  *   CORELLIA_WORKER_ID     stable worker id (default: <hostname>-<pid>)
  *   CORELLIA_WORKER_POLL_MS  idle poll period (default 2000)
  *   CORELLIA_ENGINE=simulated  run sample trees instead of a model (development)
+ *   CORELLIA_KNOWLEDGE=off  plan without mapping a repo first (ADR-065)
  *   CORELLIA_SECRET_KEY    opens the org keys and App key the console stored
  *   GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY  the GitHub App, when it was not
  *                          created in the console; these win over the stored one

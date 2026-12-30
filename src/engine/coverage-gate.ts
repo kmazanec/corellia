@@ -25,40 +25,25 @@ export function filterMissingCoveredByRefresh(
   return missing.filter((item) => !refreshedCategories.has(item.category));
 }
 
-export function gateMissingLabels(
-  missing: MissingRequirement[],
-  refreshChildren: ChildPlan[],
-): string[] {
-  return [
-    ...missing.map(encodeMissing),
-    ...refreshChildren.map((child) => `refresh:${child.type}:${child.localId}`),
-  ];
+/** Encode a refresh the checkpoint asked for into the same event's missing[]. */
+export function encodeRefresh(child: ChildPlan): string {
+  return `refresh:${child.type}:${child.localId}`;
 }
 
-export interface InjectCoverageChildrenParams {
+/** Put `comprehension` ahead of the split's own children, each of which waits for the pieces that concern it. */
+export function injectCoverageChildren(params: {
   children: ChildPlan[];
-  missing: MissingRequirement[];
-  refreshChildren: ChildPlan[];
-  mintComprehension: (missing: MissingRequirement[]) => ChildPlan[];
+  comprehension: ChildPlan[];
   resolveType?: (type: string) => GoalTypeDef | undefined;
-}
+}): ChildPlan[] {
+  if (params.comprehension.length === 0) return params.children;
 
-export function injectCoverageChildren(params: InjectCoverageChildrenParams): ChildPlan[] {
-  const comprehensionChildren =
-    params.missing.length === 0 ? [] : params.mintComprehension(params.missing);
-
-  const allInjected: ChildPlan[] = [
-    ...withoutDependencies(comprehensionChildren),
-    ...withoutDependencies(params.refreshChildren),
-  ];
-
-  if (allInjected.length === 0) return params.children;
-
+  const injected = params.comprehension.map((child) => ({ ...child, dependsOn: [], comprehension: true as const }));
   const rawAugmented: ChildPlan[] = [
-    ...allInjected,
+    ...injected,
     ...params.children.map((child) => ({
       ...child,
-      dependsOn: [...child.dependsOn, ...depsForChild(child, allInjected)],
+      dependsOn: [...child.dependsOn, ...depsForChild(child, injected)],
     })),
   ];
 
@@ -69,10 +54,6 @@ export function injectCoverageChildren(params: InjectCoverageChildrenParams): Ch
   }
 
   return augmented;
-}
-
-function withoutDependencies(children: ChildPlan[]): ChildPlan[] {
-  return children.map((child) => ({ ...child, dependsOn: [] }));
 }
 
 function depsForChild(child: ChildPlan, injected: ChildPlan[]): string[] {

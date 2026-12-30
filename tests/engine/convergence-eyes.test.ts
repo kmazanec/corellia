@@ -37,6 +37,7 @@ import { MemoryEventStore, NoopMemoryView, buildRegistry, makeGoal } from './stu
 import { starterTypes } from '../../src/library/starter-types.js';
 import { runScriptCheck } from '../../src/library/checks.js';
 import { costSummary } from '../../src/eventlog/projections.js';
+import { knowledgeKey } from '../../src/memory/repo-key.js';
 import type { Brain, BrainContext, StepOutput, StepTranscript } from '../../src/contract/brain.js';
 import type { Goal, Metered, Usage } from '../../src/contract/goal.js';
 import { ZERO_USAGE } from '../../src/contract/goal.js';
@@ -298,7 +299,7 @@ describe('convergence-eyes — full-stack scripted path', () => {
       type: 'deliver-intent',
       title: 'deliver the intent',
       scope: ['src/'],
-      budget: { attempts: 6, tokens: 500_000, toolCalls: 60, wallClockMs: 120_000 },
+      budget: { attempts: 6, tokens: 500_000, toolCalls: 60, wallClockMs: 600_000 },
     });
 
     const report = await engine.run(goal);
@@ -383,8 +384,8 @@ describe('convergence-eyes — SHA drift triggers verify-on-read', () => {
     const cursors = makeCursors();
     const sandbox: SandboxConfig = { repoRoot: repo, declaredScripts: { test: 'check.mjs' }, knowledge: true };
     const registry = buildRegistry([
-      rootSplitterType(),
       ...rebindKnowledgeScan(starterTypes()),
+      rootSplitterType(),
       codeLeafType(),
     ]);
 
@@ -392,6 +393,7 @@ describe('convergence-eyes — SHA drift triggers verify-on-read', () => {
     // longer exists on disk — so verify-on-read self-validation FAILS → invalid
     // → refresh child. Also pre-seed a fresh stack so only architecture refreshes.
     const staleArch: KnowledgeArtifact = {
+      repo: knowledgeKey(repo),
       repoRoot: repo,
       category: 'architecture',
       generatedAtSha: 'staaale0',
@@ -432,13 +434,11 @@ describe('convergence-eyes — SHA drift triggers verify-on-read', () => {
       rootDecision: () => ({
         kind: 'split',
         children: [
-          CRITERIA_CHILD,
-          { localId: 'code', type: 'implement', title: 'code', spec: {}, scope: ['src/'], budgetShare: 0.3, dependsOn: [] },
+          { localId: 'code', type: 'implement', title: 'code', spec: {}, scope: [], budgetShare: 0.3, dependsOn: [] },
         ],
       }),
       stepFor: (goal) => {
         const i = cursors.next(goal.id);
-        if (goal.type === 'author-acceptance-criteria') return CRITERIA_OUTPUT;
         if (goal.type === 'map-repo') {
           const cat = (goal.spec as { category?: string }).category;
           return {
@@ -477,8 +477,8 @@ describe('convergence-eyes — SHA drift triggers verify-on-read', () => {
       id: 'drift',
       type: 'deliver-intent',
       title: 'deliver',
-      scope: ['src/'],
-      budget: { attempts: 6, tokens: 500_000, toolCalls: 60, wallClockMs: 120_000 },
+      scope: [],
+      budget: { attempts: 6, tokens: 500_000, toolCalls: 60, wallClockMs: 600_000 },
     });
 
     const report = await engine.run(goal);

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ChildPlan } from '../../src/contract/decision.js';
 import {
   encodeMissing,
+  encodeRefresh,
   filterMissingCoveredByRefresh,
-  gateMissingLabels,
   injectCoverageChildren,
 } from '../../src/engine/coverage-gate.js';
 
@@ -36,11 +36,8 @@ describe('coverage gate helpers', () => {
     expect(filtered).toEqual([{ category: 'stack', reason: 'missing' }]);
   });
 
-  it('labels both policy misses and refresh children for gate events', () => {
-    expect(gateMissingLabels(
-      [{ category: 'conventions', region: 'src', reason: 'missing' }],
-      [child({ localId: 'refresh-arch', type: 'map-repo' })],
-    )).toEqual(['conventions:src', 'refresh:map-repo:refresh-arch']);
+  it('encodes a refresh for gate events', () => {
+    expect(encodeRefresh(child({ localId: 'refresh-arch', type: 'map-repo' }))).toBe('refresh:map-repo:refresh-arch');
   });
 
   it('injects only scope-relevant region dependencies', () => {
@@ -49,9 +46,7 @@ describe('coverage gate helpers', () => {
         child({ localId: 'build-src', scope: ['src/engine'] }),
         child({ localId: 'build-docs', scope: ['docs'] }),
       ],
-      missing: [{ category: 'conventions', region: 'src', reason: 'missing' }],
-      refreshChildren: [],
-      mintComprehension: () => [child({ localId: 'dive-src', type: 'deep-dive-region', scope: ['src'] })],
+      comprehension: [child({ localId: 'dive-src', type: 'deep-dive-region', scope: ['src'] })],
     });
 
     expect(augmented.find((plan) => plan.localId === 'build-src')?.dependsOn).toEqual(['dive-src']);
@@ -64,9 +59,7 @@ describe('coverage gate helpers', () => {
         child({ localId: 'build-src', scope: ['src'] }),
         child({ localId: 'build-docs', scope: ['docs'] }),
       ],
-      missing: [],
-      refreshChildren: [child({ localId: 'refresh-arch', type: 'map-repo', scope: [], dependsOn: ['stale'] })],
-      mintComprehension: () => [],
+      comprehension: [child({ localId: 'refresh-arch', type: 'map-repo', scope: [], dependsOn: ['stale'] })],
     });
 
     expect(augmented.find((plan) => plan.localId === 'refresh-arch')?.dependsOn).toEqual([]);
@@ -80,9 +73,7 @@ describe('coverage gate helpers', () => {
         child({ localId: 'a', budgetShare: 0.7 }),
         child({ localId: 'b', budgetShare: 0.7 }),
       ],
-      missing: [{ category: 'architecture', reason: 'missing' }],
-      refreshChildren: [],
-      mintComprehension: () => [child({ localId: 'map', type: 'map-repo', budgetShare: 0.7 })],
+      comprehension: [child({ localId: 'map', type: 'map-repo', budgetShare: 0.7 })],
     });
 
     const total = augmented.reduce((sum, plan) => sum + plan.budgetShare, 0);

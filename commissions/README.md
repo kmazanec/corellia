@@ -79,6 +79,19 @@ prints the goal tree, blockers, and a cost summary, and writes events under
 `out/commission-<id>/`. The artifact's `ceilingUsd` is the live per-tree dollar
 ceiling for the run — the engine halts the tree when measured spend reaches it.
 
+## Comparing runs with and without repo knowledge
+
+```bash
+npm run live:knowledge -- logs-since
+```
+
+This runs one commission four times, twice with the coverage gate and twice
+without it, and prints the cost, time, and criteria passed of each
+([ADR-065](../docs/adrs/ADR-065-knowledge-follows-the-repo.md)). It spends up to
+four times the commission's ceiling. `KNOWLEDGE_RUNS=1` does only the first run of
+each side, and `KNOWLEDGE_REPO_ROOT` runs it on another checkout. Choose a commission
+whose scope exists already: the gate has nothing to read where there is no code yet.
+
 ## Starting from an empty directory
 
 Set `greenfield: true` on the commission and point `repoRoot` at an empty

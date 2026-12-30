@@ -48,8 +48,6 @@ describe('split integration', () => {
       goal: makeGoal({ type: 'impl' }),
       typeDef: leafTypeDef({ name: 'impl', family: 'build' }),
       childReports: [],
-      activeRepoRoot: undefined,
-      headSha: undefined,
       checkContext: undefined,
       store: new MemoryEventStore(),
       now: () => 1,
@@ -80,8 +78,6 @@ describe('split integration', () => {
         }],
       }),
       childReports: [report({ artifact })],
-      activeRepoRoot: undefined,
-      headSha: async () => 'head',
       checkContext: undefined,
       store,
       now: () => 2,
@@ -92,7 +88,7 @@ describe('split integration', () => {
     if (result.kind === 'handled') {
       expect(result.blockers).toEqual([]);
       expect(result.mergedArtifact?.kind).toBe('text');
-      expect(result.mergedArtifact?.kind === 'text' ? result.mergedArtifact.text : '').toContain('"generatedAtSha":"head"');
+      expect(result.mergedArtifact?.kind === 'text' ? result.mergedArtifact.text : '').not.toContain('old-child-sha');
     }
     expect(persisted).toBe(true);
     expect(await store.list({ type: 'deterministic-checked' })).toHaveLength(1);
@@ -118,8 +114,6 @@ describe('split integration', () => {
         }],
       }),
       childReports: [report({ artifact })],
-      activeRepoRoot: undefined,
-      headSha: undefined,
       checkContext: undefined,
       store,
       now: () => 3,

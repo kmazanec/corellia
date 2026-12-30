@@ -54,7 +54,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
 | [isolate-jobs-on-a-worker](isolate-jobs-on-a-worker.md) | future-work | open | worker, security, tenancy, isolation, deploy, adr-064 |
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
-| [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
+| [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | partially-fixed | daemon, worker, knowledge, comprehend, coverage-gate |
 | [lessons-never-produced](lessons-never-produced.md) | bug | fixed-pending-live-proof | engine, memory, lessons, retrieval |
 | [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | partially-fixed | milestone-loop, engine, live-proof |
 | [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |

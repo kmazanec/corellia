@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Repo knowledge in deployment** landed (ADR-065). The daemon and workers map a repo
+  before they plan, and later jobs reuse the map from any clone or worker. Learning is held
+  to a third of a job's budget. `knowledge-gate-off-in-deployment` → partially-fixed: the
+  measured comparison remains. [Detail](iterations/2026-12-30-02-roadmap-wave/19-knowledge-in-deployment.md).
 - **Console settings screens** landed, live proof pending. Orgs, model keys, repos, spend
   caps, billing, the factory's markup, and the proposal queue have pages, so a script is no
   longer needed for them. Two checkouts at once now open one page.

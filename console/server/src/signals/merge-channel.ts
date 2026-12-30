@@ -45,7 +45,7 @@ export class MergeChannel {
     return (since === null ? null : await this.#github.changesBetween(repo, since, head.sha)) ?? head.changes;
   }
 
-  /** What jobs of this org have learned about the repo. */
+  /** What jobs of this org have learned about the repo, and a later job can be given: only what is filed under a repo. */
   async #builtKnowledge({ repo, orgId }: ReadyRepo): Promise<KnowledgeArtifact[]> {
     const jobs = this.#db.select({ id: corelliaJobs.id }).from(corelliaJobs).where(and(eq(corelliaJobs.repo, repo), eq(corelliaJobs.orgId, orgId)));
     const rows = await this.#db
@@ -54,7 +54,7 @@ export class MergeChannel {
       .where(and(eq(corelliaEvents.type, 'knowledge-written'), inArray(corelliaEvents.jobId, jobs)))
       .orderBy(asc(corelliaEvents.id));
     const events = rows.map((r) => parseFactoryEvent(r.payload)).filter((e) => e !== null);
-    return [...projectKnowledge(events).artifacts.values()].map((entry) => entry.artifact);
+    return [...projectKnowledge(events).artifacts.values()].map((entry) => entry.artifact).filter((artifact) => artifact.repo !== undefined);
   }
 }
 

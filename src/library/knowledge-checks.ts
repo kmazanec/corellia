@@ -81,6 +81,18 @@ function parseArtifactJson(artifact: Artifact | null): { ok: true; value: unknow
 }
 
 /**
+ * An artifact as it is checked: straight from the goal that wrote it, before the
+ * engine has added where and at which commit it was learned, or back from the log.
+ */
+type Learned<T extends KnowledgeArtifact | RegionFacts> = Omit<T, 'repoRoot' | 'generatedAtSha'> &
+  Partial<Pick<T, 'repoRoot' | 'generatedAtSha'>>;
+
+/** The checkout to check an artifact against: the sandbox, or where the artifact says it was learned. */
+function checkoutOf(artifact: { repoRoot?: string }, ctx: CheckContext | undefined): string {
+  return ctx?.sandboxRoot ?? artifact.repoRoot ?? '';
+}
+
+/**
  * Narrow an unknown value to KnowledgeArtifact by checking the required
  * structural fields. Returns a result object so callers can surface field-level
  * detail on failure instead of a generic "does not match shape" message.
@@ -89,15 +101,13 @@ function parseArtifactJson(artifact: Artifact | null): { ok: true; value: unknow
  */
 function toKnowledgeArtifactResult(
   value: unknown,
-): { ok: true; value: KnowledgeArtifact } | { ok: false; detail: string } {
+): { ok: true; value: Learned<KnowledgeArtifact> } | { ok: false; detail: string } {
   if (typeof value !== 'object' || value === null) {
     return { ok: false, detail: 'Artifact JSON is not an object.' };
   }
   const v = value as Record<string, unknown>;
   const missing: string[] = [];
-  if (typeof v['repoRoot'] !== 'string') missing.push('repoRoot');
   if (typeof v['category'] !== 'string') missing.push('category');
-  if (typeof v['generatedAtSha'] !== 'string') missing.push('generatedAtSha');
   if (typeof v['confidence'] !== 'string') missing.push('confidence');
   if (typeof v['status'] !== 'string') missing.push('status');
   if (!Array.isArray(v['pointers'])) missing.push('pointers');
@@ -115,7 +125,7 @@ function toKnowledgeArtifactResult(
       return p;
     }),
   };
-  return { ok: true, value: sanitized as unknown as KnowledgeArtifact };
+  return { ok: true, value: sanitized as unknown as Learned<KnowledgeArtifact> };
 }
 
 
@@ -125,20 +135,18 @@ function toKnowledgeArtifactResult(
  */
 function toRegionFactsResult(
   value: unknown,
-): { ok: true; value: RegionFacts } | { ok: false; detail: string } {
+): { ok: true; value: Learned<RegionFacts> } | { ok: false; detail: string } {
   if (typeof value !== 'object' || value === null) {
     return { ok: false, detail: 'Artifact JSON is not an object.' };
   }
   const v = value as Record<string, unknown>;
   const missing: string[] = [];
-  if (typeof v['repoRoot'] !== 'string') missing.push('repoRoot');
   if (typeof v['region'] !== 'string') missing.push('region');
-  if (typeof v['generatedAtSha'] !== 'string') missing.push('generatedAtSha');
   if (!Array.isArray(v['facts'])) missing.push('facts');
   if (missing.length > 0) {
     return { ok: false, detail: `RegionFacts shape mismatch — missing or invalid: ${missing.join(', ')}` };
   }
-  return { ok: true, value: value as RegionFacts };
+  return { ok: true, value: value as Learned<RegionFacts> };
 }
 
 
@@ -202,7 +210,7 @@ export function architectureCheck(scanFn: ArchScanFn): DeterministicCheck {
 
       // Resolve the single root used by both the existence check and the scan,
       // so both halves validate against the same tree.
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
 
       // 1. Pointer path existence check
       const missing: string[] = [];
@@ -228,7 +236,7 @@ export function architectureCheck(scanFn: ArchScanFn): DeterministicCheck {
       if (ka.pointers.length > 0) {
         let edges: ScanEdge[];
         try {
-          edges = await scanFn(root, ka.generatedAtSha);
+          edges = await scanFn(root, ka.generatedAtSha ?? '');
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           return { ok: false, detail: `Architecture scan failed: ${msg}` };
@@ -335,7 +343,7 @@ export function stackCheck(): DeterministicCheck {
         return { ok: false, detail: `Expected category "stack"; got "${ka.category}".` };
       }
 
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
 
       // Read package.json from the repo root
       let manifestVersions = new Map<string, string>();
@@ -423,7 +431,7 @@ export function conventionsCheck(): DeterministicCheck {
         return { ok: false, detail: `Expected category "conventions"; got "${ka.category}".` };
       }
 
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
       // An exemplar pointer is valid if its path EXISTS — a file OR a directory.
       // A directory exemplar ("src/contract/* demonstrates the type conventions")
       // is legitimate, so existence (stat), not readability (readFile), is the
@@ -591,7 +599,7 @@ export function depsCheck(): DeterministicCheck {
         return { ok: false, detail: `Expected category "deps"; got "${ka.category}".` };
       }
 
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
       const resolved = await resolveDepVersions(root);
       if (resolved.size === 0) {
         // No manifest/lockfile — nothing to diff against; soft pass.
@@ -693,7 +701,7 @@ export function credentialsCheck(): DeterministicCheck {
         return { ok: false, detail: `Expected category "credentials"; got "${ka.category}".` };
       }
 
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
 
       // 1 + 3. No value-shaped secret anywhere the artifact authored text: the
       //         summary and every pointer note. Reference-only is the invariant.
@@ -830,7 +838,7 @@ export function designSystemCheck(): DeterministicCheck {
         return { ok: false, detail: `Expected category "design-system"; got "${ka.category}".` };
       }
 
-      const root = ctx?.sandboxRoot ?? ka.repoRoot;
+      const root = checkoutOf(ka, ctx);
       const missing: string[] = [];
       for (const pointer of ka.pointers) {
         try {
@@ -886,6 +894,12 @@ export function mapRepoCheck(scanFn: ArchScanFn): DeterministicCheck {
         return { ok: false, detail: kaResult.detail };
       }
       const ka = kaResult.value;
+
+      // Filed under another category, it would leave the one that was asked for unmapped.
+      const asked = (goal.spec as { category?: unknown } | null)?.category;
+      if (typeof asked === 'string' && ka.category !== asked) {
+        return { ok: false, detail: `Asked to map "${asked}"; the artifact's category is "${ka.category}".` };
+      }
 
       switch (ka.category) {
         case 'architecture':
@@ -945,7 +959,7 @@ export function diveAnchorCheck(): DeterministicCheck {
       }
       const rf = rfResult.value;
 
-      const root = ctx?.sandboxRoot ?? rf.repoRoot;
+      const root = checkoutOf(rf, ctx);
       const failures: string[] = [];
 
       for (const fact of rf.facts) {

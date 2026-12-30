@@ -110,7 +110,8 @@ services:
 
   worker:
     profiles: ['fleet']
-    # The factory image, entered at the queue worker.
+    # The factory image, entered at the queue worker. CORELLIA_KNOWLEDGE=off in .env
+    # makes the daemon and every worker plan without mapping a repo first (ADR-065).
     image: ${CORELLIA_IMAGE:?set CORELLIA_IMAGE to a pinned ghcr.io/<owner>/corellia:<tag>}
     entrypoint: ['node', 'node_modules/.bin/tsx', 'src/daemon/worker.ts']
     restart: unless-stopped

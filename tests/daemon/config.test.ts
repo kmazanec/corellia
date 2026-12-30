@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStore, buildPatternStore, buildDeclaredScripts, buildExternalAccess, defaultEventsPath } from '../../src/daemon/config.js';
+import { buildStore, buildPatternStore, buildDeclaredScripts, buildExternalAccess, defaultEventsPath, learnsRepoFirst } from '../../src/daemon/config.js';
 import { JsonlEventStore } from '../../src/eventlog/jsonl-store.js';
 import { runTrust, runPatternsList } from '../../src/eventlog/patterns-cli.js';
 import type { Decision } from '../../src/contract/decision.js';
@@ -224,5 +224,15 @@ describe('buildExternalAccess — what the operator lets every run reach', () =>
     [{ CORELLIA_FACT_FRESH_DAYS: '-1' }, /CORELLIA_FACT_FRESH_DAYS/],
   ])('refuses %j at boot', (env, message) => {
     expect(() => buildExternalAccess(env)).toThrow(message);
+  });
+});
+
+describe('learnsRepoFirst — whether a deployed engine maps a repo it does not know', () => {
+  it.each(['off', 'OFF ', '0', 'false', 'no'])('is turned off by CORELLIA_KNOWLEDGE=%j', (value) => {
+    expect(learnsRepoFirst({ CORELLIA_KNOWLEDGE: value })).toBe(false);
+  });
+
+  it.each([{}, { CORELLIA_KNOWLEDGE: '' }, { CORELLIA_KNOWLEDGE: 'on' }])('is on for %j', (env) => {
+    expect(learnsRepoFirst(env)).toBe(true);
   });
 });

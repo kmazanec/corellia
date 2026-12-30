@@ -12,6 +12,7 @@
  * categories only. Learn-kind goals are exempt (they ARE the coverage).
  */
 
+import type { ChildPlan } from '../contract/decision.js';
 import type { KnowledgeArtifact, KnowledgeCategory } from '../contract/knowledge.js';
 
 // ── Structural types (structural so tests inject synthetics) ─────────────────
@@ -75,11 +76,15 @@ export interface CoverageRegionFact {
   repoRoot: string;
   region: string;
   generatedAtSha: string;
+  /** Nothing the dive read has changed between its sha and HEAD, so what it found still holds. */
+  unchanged?: boolean;
 }
 
 /** The knowledge shape the gate consumes. Structurally typed so assembly wires
  *  the real store/scanner implementations and tests inject synthetics. */
 export interface KnowledgeForCoverage {
+  /** What the repo's knowledge is filed under. */
+  repo?: string;
   /** Latest artifact per category (undefined = never generated). */
   artifacts: CoverageArtifact[];
   /** All region dives available for this repo. */
@@ -163,6 +168,41 @@ export interface CoverageCheckResult {
 }
 
 /**
+ * The table only covers make-kind goals. Learn-kind goals are the process that
+ * creates knowledge, and judge and evolve kinds have no row.
+ */
+function isCovered(kind: CoverageGoal['kind']): boolean {
+  return kind === 'make';
+}
+
+/** Normalize a scope entry to a region key, as `existsByRegion` is keyed. */
+function regionKey(scopeEntry: string): string {
+  return scopeEntry.replace(/\/$/, '');
+}
+
+/**
+ * The whole-repo categories `goal` needs, from the policy table: what it is
+ * checked for, and all a checkpoint has to keep fresh on its behalf.
+ *
+ * A goal with a scope is bounded to the regions it touches (ADR-029 Decision 2),
+ * so its comprehension is the dives of those regions and not a map of the whole
+ * repo: "a region no goal touches is never mapped; no comprehension is ever
+ * speculative". That holds for a root split and a code leaf alike. A one-file add
+ * to an existing directory needs to understand that directory; a map of a repo of
+ * hundreds of files cannot be built faithfully in a bounded read budget. Without a
+ * scope there is no region to bound to, so the maps are what is left.
+ *
+ * Characterize work reads the wider codebase to write its tests, so it keeps the
+ * whole-repo categories even when scoped.
+ */
+export function requiredCategories(goal: CoverageGoal): readonly KnowledgeCategory[] {
+  if (!isCovered(goal.kind)) return [];
+  if (goal.isRootSplit) return goal.scope.length > 0 ? [] : COVERAGE_POLICY_TABLE.ROOT_SPLIT_CATEGORIES;
+  if (COVERAGE_POLICY_TABLE.CHARACTERIZE_TYPE_NAMES.includes(goal.typeName)) return COVERAGE_POLICY_TABLE.CHARACTERIZE_CATEGORIES;
+  return goal.scope.length > 0 ? [] : COVERAGE_POLICY_TABLE.CODE_LEAF_CATEGORIES;
+}
+
+/**
  * Run the policy table against the available knowledge and return which
  * requirements are unmet.
  *
@@ -182,19 +222,10 @@ export function coverageCheck(
   knowledge: KnowledgeForCoverage,
   validatedCategories: Set<KnowledgeCategory> = new Set(),
 ): CoverageCheckResult {
-  // ── 1. learn-kind exemption ──────────────────────────────────────────────
-  if (goal.kind === 'learn') {
+  if (!isCovered(goal.kind)) {
     return { ok: true, missing: [] };
   }
 
-  // ── 2. judge / evolve — no table entry, exempt ──────────────────────────
-  // The table only covers make-kind goals (root splits and code leaves).
-  // judge and evolve kinds are exempt by omission.
-  if (goal.kind === 'judge' || goal.kind === 'evolve') {
-    return { ok: true, missing: [] };
-  }
-
-  // ── 3. make kind: determine which row of the table applies ───────────────
   const missing: MissingRequirement[] = [];
   const { headSha } = knowledge;
 
@@ -225,82 +256,8 @@ export function coverageCheck(
     return null;
   }
 
-  // ── Determine required categories by goal class ──────────────────────────
-
-  let requiredCategories: KnowledgeCategory[];
-
-  /** Normalize a scope entry to a region key (strip trailing slash). Must match
-   *  the region-dive loop's normalization so `existsByRegion` keys line up. */
-  const regionKey = (scopeEntry: string): string => scopeEntry.replace(/\/$/, '');
-  /** A region exists unless explicitly recorded as `false` in existsByRegion. */
-  const regionExists = (region: string): boolean =>
-    goal.existsByRegion?.[region] !== false;
-
-  // Relevance bound (ADR-029 Decision 2): a root split whose scope is non-empty
-  // and points ENTIRELY at new/untracked regions has no existing structure to
-  // comprehend, so it does not pull whole-repo architecture+stack maps. A
-  // scope-less root split (a genuine whole-repo intent) still requires them.
-  const isGreenfieldRootSplit =
-    goal.isRootSplit &&
-    goal.scope.length > 0 &&
-    goal.scope.every((s) => !regionExists(regionKey(s)));
-
-  // Relevance bound (ADR-029 Decision 2, amended for a SCOPED root split —
-  // AC-4 cats run #6): a root split whose scope is non-empty is bounded to the
-  // regions it touches, exactly like a scoped code leaf. Its comprehension is the
-  // deep-dive of those EXISTING regions (checked below), NOT a whole-repo
-  // architecture+stack map. The JIT rule ("a region no goal touches is never
-  // mapped; no comprehension is ever speculative") applies to the decomposition
-  // intent too: a tightly-scoped deliver intent does not need a whole-repo map to
-  // place a one-file helper into a known directory — it needs to understand THAT
-  // directory. Whole-repo maps stay reserved for a SCOPE-LESS root split (a
-  // genuine whole-repo / unscoped intent). Without this, run #6's scoped deliver
-  // intent demanded a whole-repo architecture map of cats' 259-file tree, which
-  // cannot be built faithfully in a bounded read budget (its anchors fail
-  // validation). The greenfield carve-out above is the special case where the
-  // touched regions also happen to be new.
-  const isScopedRootSplit = goal.isRootSplit && goal.scope.length > 0;
-
-  // Relevance bound, extended (ADR-029 Decision 2, amended for brownfield —
-  // AC-4 cats run #3): a code-emitting leaf whose scope is NON-EMPTY is bounded
-  // to the regions it touches. Its comprehension is the deep-dive of THOSE
-  // regions (checked below), NOT a whole-repo architecture/conventions map. The
-  // JIT rule is "a region no goal touches is never mapped; no comprehension is
-  // ever speculative" — so a tightly-scoped feature pulls region dives only, and
-  // the whole-repo maps are reserved for a SCOPE-LESS leaf (a genuine
-  // whole-repo / unscoped edit) where there is no region to bound to. Without
-  // this, a one-file add to an existing dir demanded a whole-repo map that times
-  // out on a large repo (cats: 259 files). The greenfield carve-out above is now
-  // the special case of this where the regions also happen to be new.
-  const isScopedCodeLeaf = !goal.isRootSplit && goal.scope.length > 0;
-
-  if (isGreenfieldRootSplit || isScopedRootSplit) {
-    // Scoped root split (brownfield or greenfield) — no whole-repo architecture/
-    // stack map. A scoped intent is bounded to its touched regions; their dives
-    // (checked below) are its comprehension. Greenfield is the case where those
-    // regions are also new (so even the dives are skipped per existsByRegion).
-    requiredCategories = [];
-  } else if (goal.isRootSplit) {
-    // Row 2: a SCOPE-LESS root split (a genuine whole-repo intent) — whole-repo
-    // architecture + stack maps, since there is no region to bound to.
-    requiredCategories = [...COVERAGE_POLICY_TABLE.ROOT_SPLIT_CATEGORIES];
-  } else if (COVERAGE_POLICY_TABLE.CHARACTERIZE_TYPE_NAMES.includes(goal.typeName)) {
-    // Row 4: characterize/test work. Characterize work genuinely reads the wider
-    // codebase to write tests, so it keeps the whole-repo categories even when
-    // scoped — only the plain code-emitting leaf narrows to region dives.
-    requiredCategories = [...COVERAGE_POLICY_TABLE.CHARACTERIZE_CATEGORIES];
-  } else if (isScopedCodeLeaf) {
-    // Row 3, scoped: a tightly-scoped code leaf — region dives (below) suffice;
-    // no whole-repo architecture/conventions map.
-    requiredCategories = [];
-  } else {
-    // Row 3, unscoped: a code-emitting leaf with NO scope — fall back to the
-    // whole-repo categories, since there is no region to bound comprehension to.
-    requiredCategories = [...COVERAGE_POLICY_TABLE.CODE_LEAF_CATEGORIES];
-  }
-
   // Check each required category
-  for (const category of requiredCategories) {
+  for (const category of requiredCategories(goal)) {
     const miss = checkCategory(category);
     if (miss !== null) {
       missing.push(miss);
@@ -308,16 +265,14 @@ export function coverageCheck(
   }
 
   // ── Region dive check (scoped leaves, characterize, AND scoped root splits) ──
-  // A region in the goal's scope that has no deep-dive fact at the current SHA →
-  // missing region dive. This now applies to a SCOPED root split too (AC-4 run
-  // #6): a scoped deliver intent pulls dives of its touched regions instead of a
-  // whole-repo map. A SCOPE-LESS root split (handled above with whole-repo maps)
-  // has no scope here, so it pulls no dives — its comprehension is the maps.
+  // A region in the goal's scope that has no deep-dive fact that still holds →
+  // missing region dive. A scoped deliver intent pulls dives of its touched
+  // regions instead of a whole-repo map; a scope-less root split has no regions
+  // here, so its comprehension is the maps.
   if (goal.scope.length > 0) {
-    // Build a set of (region, sha) pairs that are covered
     const coveredRegions = new Set<string>();
     for (const rf of knowledge.regionFacts) {
-      if (rf.generatedAtSha === headSha) {
+      if (rf.generatedAtSha === headSha || rf.unchanged === true) {
         coveredRegions.add(rf.region);
       }
     }
@@ -330,7 +285,7 @@ export function coverageCheck(
       const region = regionKey(scopeEntry);
       // Relevance bound (ADR-029 Decision 2): a region being created fresh has
       // nothing to deep-dive — only existing regions are comprehended.
-      if (!regionExists(region)) continue;
+      if (goal.existsByRegion?.[region] === false) continue;
       if (!coveredRegions.has(region)) {
         missing.push({
           category: 'architecture',  // region dives are architecture-class knowledge
@@ -345,4 +300,12 @@ export function coverageCheck(
     ok: missing.length === 0,
     missing,
   };
+}
+
+/** A split as it was planned, without the children the gate put ahead of it. */
+export function plannedChildren(children: readonly ChildPlan[]): ChildPlan[] {
+  const added = new Set(children.filter((child) => child.comprehension).map((child) => child.localId));
+  return children
+    .filter((child) => !added.has(child.localId))
+    .map((child) => ({ ...child, dependsOn: child.dependsOn.filter((id) => !added.has(id)) }));
 }

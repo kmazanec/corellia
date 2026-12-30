@@ -55,6 +55,8 @@ These cost a run each, not a feature. Until then each is a claim.
 
 3. **[A question reaches a person and its answer resumes the work](issues/escalations-deny-themselves.md).**
 4. **[Plan with fresh repo knowledge in deployment](issues/knowledge-gate-off-in-deployment.md).**
+   Built (ADR-065): workers read a repo before they plan and share what they learn.
+   A measured comparison with and without it remains.
 5. **[Lessons are produced and found again](issues/lessons-never-produced.md).**
 6. **[A structure that keeps working is offered](issues/structure-flywheel-barely-turns.md).**
 7. **[A failed job improves the factory](issues/improvement-loop-on-the-queue.md).**

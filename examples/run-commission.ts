@@ -28,7 +28,7 @@ import { JsonlEventStore } from '../src/eventlog/jsonl-store.js';
 import { renderTree, traceStats } from '../src/eventlog/projections.js';
 import { buildLiveEngine, assertGitRepo } from '../src/daemon/live-engine.js';
 import type { DeclaredScripts } from '../src/library/script-runner.js';
-import type { CommissionDoc } from '../commissions/types.js';
+import { loadCommissionDoc, REPO_SCRIPTS } from './commission-doc.js';
 
 const DEFAULT_SPEND_CEILING_USD = 15; // mirrors engine.ts:56 (the effective default)
 
@@ -43,24 +43,8 @@ if (!id) {
   process.exit(1);
 }
 
-const artifactPath = resolve('commissions', `${id}.ts`);
-let doc: CommissionDoc;
-try {
-  const mod = (await import(artifactPath)) as { default: CommissionDoc };
-  doc = mod.default;
-} catch (err) {
-  console.error(`Could not load commission artifact: ${artifactPath}`);
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-}
-
+const doc = await loadCommissionDoc(id);
 const { commission, ceilingUsd } = doc;
-if (commission.id !== id) {
-  console.error(
-    `Artifact id "${commission.id}" does not match filename "${id}". Fix one so they agree.`,
-  );
-  process.exit(1);
-}
 
 const OUT_DIR = `out/commission-${id}`;
 
@@ -105,19 +89,10 @@ const repoRoot = resolve(commission.repoRoot ?? doc.repoRoot ?? process.cwd());
 const greenfield = commission.greenfield === true;
 if (!greenfield) assertGitRepo(repoRoot, 'commission repoRoot');
 
-// run_script may only invoke DECLARED entry points. The engine's default set is the
-// standard verification trio so a build can keep typecheck/lint/test green (mirrors
-// examples/live-self.ts); the commission's own declaredScripts ride its root goal
-// and layer over these for its tree, exactly as under the daemon. A greenfield tree
-// gets only its own set: these name scripts nobody has asked an empty repo to have.
-const declaredScripts: DeclaredScripts = greenfield ? {} : {
-  test: 'npm-script:test',
-  typecheck: 'npm-script:typecheck',
-  lint: 'npm-script:lint',
-  // Commission constraints routinely ask for code-shape evidence; leaving it
-  // undeclared makes every such run_script call an instant refusal.
-  'code-shape': 'npm-script:code-shape',
-};
+// A commission's own declaredScripts ride its root goal and layer over the standard
+// set for its tree, exactly as under the daemon. A greenfield tree gets only its own:
+// the standard set names scripts nobody has asked an empty repo to have.
+const declaredScripts: DeclaredScripts = greenfield ? {} : REPO_SCRIPTS;
 
 // One fresh log per run. A shared events.jsonl, appended across runs, would
 // concatenate distinct runs into one file — corrupting renderTree (a tree mixing

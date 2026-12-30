@@ -44,7 +44,7 @@ describe.skipIf(!DB_URL)('GitHub signals', () => {
     const jobId = `learn-${category}-${Math.random().toString(36).slice(2)}`;
     await on.job(jobId, REPO, orgId);
     await on.pool.query(`UPDATE corellia_jobs SET state = 'done', kind = 'maintenance' WHERE id = $1`, [jobId]);
-    const artifact: KnowledgeArtifact = { repoRoot: '/w', category, generatedAtSha: 'a', confidence: 'high', status: 'provisional', pointers: [{ path, note: 'n' }], summary: 's' };
+    const artifact: KnowledgeArtifact = { repo: REPO, repoRoot: '/w', category, generatedAtSha: 'a', confidence: 'high', status: 'provisional', pointers: [{ path, note: 'n' }], summary: 's' };
     const event: FactoryEvent = { type: 'knowledge-written', at: 1, goalId: jobId, artifact };
     await on.pool.query('INSERT INTO corellia_events (at, goal_id, type, payload, job_id) VALUES (1, $1, $2, $3, $1)', [jobId, event.type, event]);
   };

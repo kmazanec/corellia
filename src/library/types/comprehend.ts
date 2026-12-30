@@ -23,9 +23,9 @@ export function comprehendTypes(): GoalTypeDef[] {
      * written directly to the product repo.
      *
      * Harness prompt instructs the brain to:
-     *   - Read the repo at `spec.repoRoot` (category `spec.category`).
+     *   - Read the repo for category `spec.category`.
      *   - DECIDE first (ADR-029): a `map-repo` goal obeys the recursion law like
-     *     every other family. If the region (`spec.repoRoot` / `spec.scope`) is
+     *     every other family. If the region (its scope, or the whole repo) is
      *     too large to comprehend FAITHFULLY in one node's context — too many
      *     files or subsystems to map without dropping evidence or exhausting the
      *     budget — return a SPLIT. The split partitions the region into DISJOINT
@@ -33,8 +33,8 @@ export function comprehendTypes(): GoalTypeDef[] {
      *     child is itself a `map-repo` goal of the SAME `category` scoped to one
      *     sub-region. Otherwise SATISFY and emit the artifact directly.
      *   - Build a `KnowledgeArtifact` with pointers-not-bodies, a summary, a
-     *     confidence rating, `status: "provisional"`, and `generatedAtSha`
-     *     set to the current HEAD SHA.
+     *     confidence rating, and `status: "provisional"`. The engine adds the repo
+     *     and the commit it was read at.
      *   - Emit the artifact as the goal's text output: a JSON-serialised
      *     KnowledgeArtifact. The deterministic gate validates it before the
      *     engine appends a `knowledge-written` event.
@@ -44,8 +44,8 @@ export function comprehendTypes(): GoalTypeDef[] {
      * Integrate contract (ADR-029): when this goal splits, its children are
      * sub-region `map-repo` comprehensions. The engine MERGES their child
      * `KnowledgeArtifact`s into ONE parent `KnowledgeArtifact` (union of
-     * pointers, merged summary, `status: "provisional"`, `generatedAtSha` = the
-     * parent's HEAD SHA, confidence = the conservative min across children) and
+     * pointers, merged summary, `status: "provisional"`, confidence = the
+     * conservative min across children) and
      * gates the merged artifact with the same `mapRepoCheck` a leaf passes — a
      * structured merge, never a `\n`-join of JSON blobs.
      */
@@ -83,7 +83,7 @@ export function comprehendTypes(): GoalTypeDef[] {
      * Per ADR-019: facts are emitted as `knowledge-facts-written` events.
      *
      * Harness prompt instructs the brain to:
-     *   - Read the region at `spec.repoRoot`/`spec.region`.
+     *   - Read the region `spec.region`.
      *   - DECIDE first (ADR-029): a `deep-dive-region` goal obeys the recursion
      *     law. If the region is too large to dive FAITHFULLY in one node — too
      *     much load-bearing behavior to anchor in one context without dropping
@@ -92,8 +92,7 @@ export function comprehendTypes(): GoalTypeDef[] {
      *     gaps); each child is itself a `deep-dive-region` goal scoped to one
      *     sub-region. Otherwise SATISFY and emit the facts directly.
      *   - Produce a `RegionFacts` with one `DiveFact` per claim; each fact
-     *     must carry at least one `{ path, line }` anchor valid at
-     *     `generatedAtSha`.
+     *     must carry at least one `{ path, line }` anchor valid in the files read.
      *   - Emit the result as the goal's text output: a JSON-serialised
      *     RegionFacts. The deterministic gate verifies every anchor.
      *   - Discovery loop: read region → form claim → find anchoring evidence

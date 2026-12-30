@@ -88,10 +88,11 @@ engine splits it into one `map-repo` child per category without asking a model,
 judging a plan, or recording a pattern, and does not merge the children into one
 artifact, because each has recorded its own.
 
-Two gaps had to close for that to leave anything behind. Workers run without the
-coverage gate, and recording learned artifacts was wired only through it. It is
-now separate and always on. And an artifact was filed under a `repoRoot` the model
-wrote; the engine now stamps the repo the tree ran on.
+Two gaps had to close for that to leave anything behind. Recording learned
+artifacts was wired only through the coverage gate, which an operator can turn
+off. It is now separate and always on. And an artifact was filed under a
+`repoRoot` the model wrote; the engine now stamps the repo and the commit
+(ADR-065). Artifacts recorded without a repo's name are not refreshed.
 
 ### Signals
 

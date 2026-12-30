@@ -1076,6 +1076,12 @@ describe('diveAnchorCheck', () => {
 // ---------------------------------------------------------------------------
 
 describe('mapRepoCheck — dispatcher', () => {
+  it('fails an artifact of another category than the one asked for', async () => {
+    const goal = { ...baseGoal, spec: { category: 'stack' } };
+    const r = await mapRepoCheck(noScanFn).run(goal, textArt(JSON.stringify(knowledgeArtifact({ category: 'architecture', pointers: [] }))));
+    expect(r).toMatchObject({ ok: false, detail: expect.stringContaining('Asked to map "stack"') });
+  });
+
   it('dispatches to architectureCheck for category "architecture"', async () => {
     const artifact = knowledgeArtifact({ category: 'architecture', pointers: [] });
     const r = await mapRepoCheck(noScanFn).run(baseGoal, textArt(JSON.stringify(artifact)));
@@ -1448,21 +1454,6 @@ describe('knowledge artifact pointer with null line is tolerated by checks', () 
 // ---------------------------------------------------------------------------
 
 describe('field-level verdict detail — KnowledgeArtifact shape failures', () => {
-  it('names the missing field when generatedAtSha is absent', async () => {
-    const bad = {
-      repoRoot: '/repo',
-      category: 'stack',
-      // generatedAtSha omitted
-      confidence: 'high',
-      status: 'provisional',
-      pointers: [],
-      summary: 'test',
-    };
-    const r = await stackCheck().run(baseGoal, textArt(JSON.stringify(bad)));
-    expect(r.ok).toBe(false);
-    expect(r.detail).toContain('generatedAtSha');
-  });
-
   it('names multiple missing fields when several are absent', async () => {
     const bad = {
       repoRoot: '/repo',
@@ -1493,36 +1484,9 @@ describe('field-level verdict detail — KnowledgeArtifact shape failures', () =
     expect(r.ok).toBe(false);
     expect(r.detail).toContain('pointers');
   });
-
-  it('names the missing field when repoRoot is absent', async () => {
-    const bad = {
-      // repoRoot omitted
-      category: 'stack',
-      generatedAtSha: 'abc',
-      confidence: 'high',
-      status: 'provisional',
-      pointers: [],
-      summary: 'test',
-    };
-    const r = await stackCheck().run(baseGoal, textArt(JSON.stringify(bad)));
-    expect(r.ok).toBe(false);
-    expect(r.detail).toContain('repoRoot');
-  });
 });
 
 describe('field-level verdict detail — RegionFacts shape failures', () => {
-  it('names the missing field when generatedAtSha is absent from RegionFacts', async () => {
-    const bad = {
-      repoRoot: '/repo',
-      region: 'src/auth',
-      // generatedAtSha omitted
-      facts: [],
-    };
-    const r = await diveAnchorCheck().run(baseGoal, textArt(JSON.stringify(bad)));
-    expect(r.ok).toBe(false);
-    expect(r.detail).toContain('generatedAtSha');
-  });
-
   it('names the missing field when region is absent from RegionFacts', async () => {
     const bad = {
       repoRoot: '/repo',
@@ -1538,13 +1502,12 @@ describe('field-level verdict detail — RegionFacts shape failures', () => {
   it('names multiple missing fields from RegionFacts in a single message', async () => {
     const bad = {
       repoRoot: '/repo',
-      // region and generatedAtSha omitted; facts also wrong type
+      // region omitted; facts also wrong type
       facts: 'not-an-array',
     };
     const r = await diveAnchorCheck().run(baseGoal, textArt(JSON.stringify(bad)));
     expect(r.ok).toBe(false);
     expect(r.detail).toContain('region');
-    expect(r.detail).toContain('generatedAtSha');
     expect(r.detail).toContain('facts');
   });
 

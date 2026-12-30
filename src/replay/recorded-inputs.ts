@@ -35,6 +35,9 @@ export type StandIn =
   /** A verdict rendered with golden capture off. */
   | 'verdict';
 
+/** The types a stale map is learned again by, outside the split that a gate added them to. */
+const LEARNS_REPO: ReadonlySet<string> = new Set(['map-repo', 'deep-dive-region']);
+
 /**
  * The unrecorded input behind a mismatch. Undefined means the log holds everything
  * the mismatching event depends on, so the engine's rules differ.
@@ -61,6 +64,9 @@ export function missingInput(
   }
   if (either((e) => e.type === 'child-spawned' && e.childType === 'ground-fact')) {
     return 'the project record that decides which outside facts are looked up';
+  }
+  if (expected.type === 'child-spawned' && LEARNS_REPO.has(expected.childType) && actual.type !== 'child-spawned') {
+    return 'the commit the repo had moved to, which put a map of it out of date before the work was integrated';
   }
   if (standIns.has('artifact') && either((e) => e.type === 'risk-classified' || e.type === 'gate-decision')) {
     return 'the artifact of an attempt that was not delivered, whose paths decide its risk';
