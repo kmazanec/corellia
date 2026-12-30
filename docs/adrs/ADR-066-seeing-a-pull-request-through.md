@@ -32,12 +32,21 @@ requests and human verdicts. Until it does, the factory only grades itself.
 | Revise | a worker | Runs a `revise-pr` job on the pull request's branch, pushes to it, and answers each item. |
 
 The watch reads, and only a job changes code. The one thing the control plane writes
-to GitHub is a comment saying why the factory has stopped.
+to GitHub is a comment saying why the factory has stopped. Everyone who can see the pull
+request can read it, so what a job died of and what is left to spend are said in the console only.
+
+Pull requests wait in one line to be looked at, a few at a time, and one that was looked at
+goes to its end, so that much happening on one holds up no other. What fails is tried again
+after longer and longer, and when GitHub turns an installation down for its rate, nothing is
+asked about any of its pull requests until it says so.
 
 ### What a pull request can need
 
 - **A failing check** on its head, once the others have finished, or 15 minutes after the
   first failure. A check that fails on the base branch too is not this pull request's to fix.
+  GitHub files checks under a commit, which can be on other branches and in forks, so a job of
+  GitHub Actions counts only when it ran for this pull request's branch. Jobs of one name in two
+  workflows, or for two events, are two checks, and neither hides the other.
 - **A reviewer's words**: a comment on a line, or the body of a review, two minutes after the
   last one, so that a reviewer can finish. In the conversation, where people also talk to each
   other, only a comment that starts with `/corellia`. The text of an approving review asks for
@@ -45,14 +54,19 @@ to GitHub is a comment saying why the factory has stopped.
 - **A conflict** with the base branch.
 - **A person, for a check that finished without an answer**: one that was cancelled, or waits to be
   let go on. It starts no revision. Once nothing else is open the pull request is `stuck` on it,
-  unless the check does not pass on the base branch either.
+  unless the check does not pass on the base branch either. The same goes for one that has run
+  for six hours.
 
-One revision takes everything outstanding. A pull request has at most one at a time.
+One revision takes everything outstanding. A pull request has at most one at a time. It is
+`ready` only when nothing is outstanding, the last revision ended well or a person has done
+something since, and it is no draft.
 
 ### Who is heard
 
 People GitHub says can write to the repo, asked when the comment is read. Not bots, not
 the factory's own comments, not anyone else, whose words are neither acted on nor recorded.
+That somebody may not write is remembered for some minutes, since a crowd can comment on a
+public pull request; that somebody may is asked every time.
 
 What a reviewer writes is quoted. It can ask for work inside what the pull request was
 commissioned for, and cannot widen scope, grants, budget, or ceiling. An item that asks for
@@ -64,13 +78,17 @@ The output of a check is quoted too, with credentials withheld.
 The commission did. It paid for a pull request, and this is the same one, so no triage and
 no approval is needed. Its bounds hold:
 
-- **Money.** All of a pull request's jobs share the ceiling of the job that opened it.
+- **Money.** All of a pull request's jobs share the ceiling of the job that opened it. Where
+  that was improvement work, so is each revision: it draws on the same envelope (ADR-056).
 - **Rounds.** Ten revisions in all, and three in a row in which no person has said anything new.
-- **No repeats.** The same items on the same commit are never tried twice.
+- **No repeats.** The same items on the same commit are never tried twice. A revision that was
+  withdrawn before it began, or that somebody pushed ahead of, was no try.
 - **Scope** is the first commission's.
 - **An off switch.** `/corellia stop` on the pull request or a button in the console, for one;
   a setting on the repo, for all. `/corellia resume` goes on, and starts the rounds again. In the
-  console a person may add dollars with it, up to what the repo allows a job.
+  console a person may add dollars with it, up to what the repo allows a job and what their
+  own cap has room for. A revision that is running when the pull request is stopped, merged, or
+  closed stops before it pushes or answers.
 
 At a bound the pull request is `stuck`: the reason goes in the console and in one comment.
 
@@ -98,19 +116,25 @@ every item has been answered: a question needs only an answer.
 Merged, closed unmerged, or reverted within 14 days of merging: each is a `pr-concluded`
 event, and a `golden-label` on the root of the job that opened it and of every revision that
 pushed to it. A label covers its whole tree and the last one counts, so a revert outranks the
-merge. The reason is the last thing a reviewer wrote. It is data for whoever curates.
+merge. Anyone who lands a commit can write that it reverts something, so it counts only when it
+touches a file the pull request changed. The reason is the last thing a reviewer wrote. It is
+data for whoever curates.
+
+One that GitHub no longer shows to the factory, or that is from another branch by now, has not
+ended: it is `stuck`, and the console says why. One that was closed is looked at for 14 more
+days, in case it is opened again.
 
 ### What it asks of the App
 
 | Added | Why |
 |---|---|
-| permission `actions: read` | the log of a failed GitHub Actions job |
+| permission `actions: read` | the log of a failed GitHub Actions job, and which branch it ran for |
 | permission `statuses: read` | CI that reports commit statuses rather than checks |
 | events `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment`, `status` | to look when one of these changes |
 
 As with ADR-055, an App that exists must be given these by hand. Without `actions` a revision
-has a check's summary and annotations but not its log. Without the events the poll finds the
-same things within ten minutes.
+has a check's summary and annotations but not its log, and every job on the commit counts. Without
+the events the poll finds the same things within ten minutes.
 
 ## Options considered
 
