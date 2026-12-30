@@ -4,7 +4,7 @@ title: "Teach the factory to create and work with date-prefixed iteration record
 description: When the factory delivers work, it should open/append the matching docs/iterations/YYYY-MM-DD-HH-slug record and update the catalog, the way a human iteration does.
 tags: [factory, iterations, docs, self-hosting]
 timestamp: 2026-06-25
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: medium
 ---
@@ -57,3 +57,5 @@ that references the iteration and its ADRs.
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): `createIterationRecord` (`src/engine/iteration-tools.ts`) writes the dated iteration record, its catalog row, and a log line on successful delivery. Remaining: the record body is a stub (title + intent id) with no run evidence, the log line cites no ADRs, and it is not live-proven.
+
+**2026-12-30 — fixed-pending-live-proof.** The record carries the run's evidence: goals, spend, tokens, time, rounds, verdict counts, repairs, escalations, blockers, and the pull request, projected from the event log (`src/eventlog/run-evidence.ts`) and rendered without model prose (`src/engine/iteration-record.ts`). The log line cites the ADRs the work changed, and any of them missing from the ADR catalog is added. The pull request's branch is pushed again after the record is committed, because the goal that opens the PR runs before delivery is recorded. The clean-diff gate allows that push only to the factory's own repo (`FACTORY_REPO_SLUG`); in any other repo that keeps `docs/iterations/`, the record stays in the local commit and the run warns. Remaining: a live delivery that writes one. The record is written once, at delivery; a run that delivers nothing leaves its evidence in the event log only.

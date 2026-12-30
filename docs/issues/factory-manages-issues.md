@@ -4,7 +4,7 @@ title: "Teach the factory to create, consume, and delete OKF issues itself"
 description: Corellia should be able to file, pick up, and close issues in docs/issues/ as native factory operations, not only via the human-facing create-issue/commission skills.
 tags: [factory, issues, library, engine, self-hosting]
 timestamp: 2026-06-25
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: medium
 ---
@@ -63,3 +63,5 @@ corresponding `docs/log.md` entry — all without a human hand-editing the backl
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): create, update, and delete are built. `file_issue` (`src/engine/issue-files.ts`) files issues; `update_issue` (`src/engine/issue-updates.ts`) moves them through the lifecycle (partially-fixed / fixed-pending-live-proof / resolved = delete + log); `deleteProvenanceIssue` (`src/engine/iteration-tools.ts`) deletes an issue-sourced commission's issue on delivery; `npm run lint` enforces the lifecycle (`src/library/issue-backlog.ts`). Remaining: consume — `parseIssueToCommissionSeed` (`src/listener/listener.ts`) has no production caller, so the factory cannot yet be commissioned directly from an issue file. Not yet live-proven.
+
+**2026-12-30 — fixed-pending-live-proof.** The factory can be commissioned from an issue by name. `src/listener/issue-commission.ts` turns a slug into a whole commission: the acceptance hint becomes its criteria, the issue is recorded as its source, and its scope comes from the caller or the issue's optional `scope` frontmatter. It is reached from the front door (`POST /intents` with `{"issue": "<slug>"}`), from `corellia commission <slug>`, and from that command's `--queue`, which writes to the Postgres job queue for a worker. An issue that is thin, unscoped, or already fixed is refused with everything it lacks. Delivery then moves the issue (`recordDelivery`, `src/engine/iteration-tools.ts`): deleted when all of the work landed, `partially-fixed` naming the rest when some blocked. A test runs the path from issue file to deleted issue, with the change on the pushed branch. Remaining: a live run commissioned from a real issue. The console has no button for it yet.
