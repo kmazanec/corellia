@@ -32,16 +32,26 @@ export interface GitHubAppKey {
 /** A GitHub API call that answered with an error status. Carries no credential. */
 export class GitHubApiError extends Error {
   readonly status: number;
-  constructor(status: number, operation: string, message: string) {
+  /** When GitHub said it can be asked again; empty when it did not say. */
+  readonly wait: RateWait;
+  constructor(status: number, operation: string, message: string, wait: RateWait = {}) {
     super(`GitHub ${operation} failed (${status}): ${message}`);
     this.name = 'GitHubApiError';
     this.status = status;
+    this.wait = wait;
   }
+}
+
+/** How GitHub says for how long it turns calls down: from now on, or until a moment on the clock. */
+export interface RateWait {
+  forMs?: number;
+  untilMs?: number;
 }
 
 /** Whether GitHub turned the call down for its rate, which passes on its own. */
 export function isRateLimited(err: GitHubApiError): boolean {
-  return err.status === 429 || (err.status === 403 && /rate limit/i.test(err.message));
+  const { status, wait, message } = err;
+  return status === 429 || (status === 403 && (wait.forMs !== undefined || wait.untilMs !== undefined || /rate limit/i.test(message)));
 }
 
 /** The App's own JWT, valid ten minutes; backdated a minute for clock drift. */
@@ -79,9 +89,17 @@ export async function githubRequest<T>(request: GitHubRequest, fetchImpl: typeof
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new GitHubApiError(response.status, request.operation, errorMessage(text));
+    throw new GitHubApiError(response.status, request.operation, errorMessage(text), rateWait(response.headers));
   }
   return (text === '' ? undefined : JSON.parse(text)) as T;
+}
+
+/** The reset is on every answer, and means something only once nothing is left. */
+function rateWait(headers: Headers): RateWait {
+  const seconds = (name: string): number => Number.parseInt(headers.get(name) ?? '', 10);
+  const [after, reset] = [seconds('retry-after'), seconds('x-ratelimit-reset')];
+  if (after >= 0) return { forMs: after * 1000 };
+  return headers.get('x-ratelimit-remaining') === '0' && reset >= 0 ? { untilMs: reset * 1000 } : {};
 }
 
 function errorMessage(body: string): string {

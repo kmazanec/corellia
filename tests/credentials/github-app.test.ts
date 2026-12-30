@@ -1,7 +1,7 @@
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { GitHubApiError, mintRepoToken, signAppJwt } from '../../src/credentials/github-app.js';
+import { GitHubApiError, githubRequest, isRateLimited, mintRepoToken, signAppJwt } from '../../src/credentials/github-app.js';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -44,6 +44,18 @@ describe('GitHub App credentials', () => {
     expect((err as GitHubApiError).status).toBe(403);
     expect(String(err)).toContain('suspended');
     expect(String(err)).not.toContain('Bearer');
+  });
+
+  it.each([
+    ['for how long to wait', 403, { 'retry-after': '90', 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': '1767225600' }, { forMs: 90_000 }, true],
+    ['when its hour is over', 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1767225600' }, { untilMs: NOW }, true],
+    ['too many without a time', 429, {}, {}, true],
+    ['no, with calls to spare', 403, { 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': '1767225600' }, {}, false],
+  ] as const)('tells a refusal for its rate from any other: %s', async (_label, status, headers, wait, isLimit) => {
+    const fetchImpl = (async () => new Response('{}', { status, headers })) as unknown as typeof fetch;
+    const err = (await githubRequest({ path: '/repos', token: 't', operation: 'ask' }, fetchImpl).catch((e: unknown) => e)) as GitHubApiError;
+    expect(err.wait).toEqual(wait);
+    expect(isRateLimited(err)).toBe(isLimit);
   });
 
   it('refuses a slug that names no repo', async () => {
