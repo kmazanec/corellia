@@ -16,13 +16,17 @@ import type { Org } from '../identity/installations.js';
 import type { ApiEnv } from './auth.js';
 import { refuse, requireRepoPermission } from './authorization.js';
 
-export type Commissioner = Pick<EnqueueOptions, 'orgId' | 'commissionedBy'>;
+export type Commissioner = Pick<EnqueueOptions, 'orgId' | 'repoId' | 'commissionedBy' | 'commissionedById'>;
 
 export async function commissionerFor(c: Context<ApiEnv>, repo: string, identity: Identity | undefined): Promise<Commissioner> {
   const grant = await requireRepoPermission(c, repo, 'write');
-  const login = c.get('caller').user?.login;
+  const { user } = c.get('caller');
   const orgId = grant?.orgId ?? (await coveringOrg(repo, identity))?.id;
-  return { ...(orgId === undefined ? {} : { orgId }), ...(login === undefined ? {} : { commissionedBy: login }) };
+  return {
+    ...(orgId === undefined ? {} : { orgId }),
+    ...(grant === null ? {} : { repoId: grant.repoId }),
+    ...(user === null ? {} : { commissionedBy: user.login, commissionedById: user.id }),
+  };
 }
 
 /** The org whose active installation covers `repo`, as GitHub says now, or null when none does. */

@@ -21,10 +21,12 @@ import { buildJobEngine } from '../../src/daemon/job-engine.js';
 import { managedRuns, pinnedRuns, type ManagedRunDeps } from '../../src/daemon/job-runs.js';
 import { WorkerLoop } from '../../src/daemon/worker-loop.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
+import { improvementCommission } from '../../src/listener/improvement-commission.js';
 import { MemoryJobQueue } from '../../src/substrate/memory-job-queue.js';
 import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
 import { enqueueJob } from '../../src/substrate/pg-enqueue.js';
 import { PgEventStore } from '../../src/substrate/pg-event-store.js';
+import { jobFromRow, type JobRow } from '../../src/substrate/pg-job-rows.js';
 import { PgWorkerLink } from '../../src/substrate/pg-worker-link.js';
 import { ManagedWorkspaces } from '../../src/workspace/managed-workspaces.js';
 import { startGitHost, type GitHost } from '../workspace/git-host.js';
@@ -61,7 +63,12 @@ afterEach(async () => {
 type Stores = { store: EventStore; log: ManagedRunDeps['log'] };
 
 /** A managed worker's parts over the given stores; its jobs come with a token of their own and the worker's model key. */
-function managedWorker({ store, log }: Stores, defaultBranches: Record<string, string>, worker = { id: 'w1', root, githubDown: false }) {
+function managedWorker(
+  { store, log }: Stores,
+  defaultBranches: Record<string, string>,
+  worker = { id: 'w1', root, githubDown: false },
+  githubIds: Record<string, string> = {},
+) {
   process.env['OPENROUTER_API_KEY'] = MODEL_KEY;
   const calls: ModelCall[] = [];
   const pulls: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
@@ -84,7 +91,7 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
     store,
     log,
     workspaces: new ManagedWorkspaces({ root: worker.root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
-    defaultBranchOf: async (repo) => defaultBranches[repo] ?? null,
+    registered: async (repo) => (repo in defaultBranches ? { githubId: githubIds[repo] ?? null, defaultBranch: defaultBranches[repo]! } : null),
   };
   const credentials = async (): Promise<JobCredentials> => ({ git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null });
   const loopOn = (link: WorkerLink, stamp?: PgEventStore) =>
@@ -198,6 +205,21 @@ it('blocks a job on a repo that has left the registry, and one with no access to
   expect(await queue.get('acme-closed')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('its token was turned down') as string });
 });
 
+it('does not run a job on another repo that took the name after it was claimed', async () => {
+  const repo = 'acme/widgets';
+  host.commit(repo, { 'README.md': 'another repo\n' });
+  const store = new InMemoryEventStore();
+  const { calls, loopOn } = managedWorker({ store, log: { scopeReads: () => {} } }, { [repo]: 'main' }, undefined, { [repo]: '2' });
+  const queue = new MemoryJobQueue();
+  queue.registerRepo(repo, { orgId: 'org-1', status: 'ready', githubId: '1' });
+  await queue.register({ id: 'w1', repos: ['*'], host: 'test' });
+  await queue.enqueue(commission('job-1', 'Add it.'), repo);
+  await loopOn(queue).tick();
+  expect(await queue.get('job-1')).toMatchObject({ state: 'blocked', detail: expect.stringContaining('is now another repo') as string });
+  expect(calls).toEqual([]);
+  expect(existsSync(root)).toBe(false);
+});
+
 describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behind', () => {
   const MARK = 'the-marmalade-protocol';
   let db: Awaited<ReturnType<typeof isolatedPool>>;
@@ -301,6 +323,23 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
     expect(await store.list()).toHaveLength(2);
   });
 
+  it('is memory an improvement job reads before it adds to it', async () => {
+    const { deps } = managedWorker({ store, log: store }, { 'acme/a': 'main', 'acme/factory': 'main' });
+    host.commit('acme/factory', { 'README.md': 'the factory\n' });
+    const failed = await queued('failed', 'acme/a', 'org-a');
+    store.setContext({ jobId: failed.id, workerId: 'w1' });
+    await store.append({ type: 'memory-written', at: 1, goalId: 'failed', pointer: { id: 'm', content: MARK, layer: 'project', namespace: 'acme/a', provenance: 'provisional' } });
+    await store.append(event('failed'));
+    store.setContext(null);
+
+    await queued('its-own-work', 'acme/factory', 'org-a');
+    await link.setEnvelope('acme/factory', { limitUsd: 5, periodMs: null });
+    const answers = await improvementCommission(store, 'improve-failed', { id: failed.id, repo: failed.repo }, ['it broke']);
+    expect(await link.mintImprovement(failed, answers, 'acme/factory')).toBe('queued');
+    const { rows } = await db.pool.query<JobRow>(`SELECT * FROM corellia_jobs WHERE id = 'improve-failed'`);
+    expect(await during(managedRuns(deps), jobFromRow(rows[0]!), async () => (await store.list()).map((e) => e.type))).toEqual(['memory-written']);
+  });
+
   it('is memory a job reads by what it is about, whoever settled it', async () => {
     const memory = (id: string, layer: 'project' | 'type', namespace: string): FactoryEvent => ({
       type: 'memory-written', at: 1, goalId: 'g', pointer: { id, content: MARK, layer, namespace, provenance: 'provisional' },
@@ -311,7 +350,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
     }
     await store.append(event('a daemon run'));
 
-    store.scopeReads({ repo: 'acme/a', unstamped: false });
+    store.scopeReads({ repo: 'acme/a', repoId: null, orgId: null, unstamped: false });
     expect((await store.list()).map((e) => ('pointer' in e ? e.pointer.id : 'memoryId' in e ? `-${e.memoryId}` : e.type))).toEqual(['a', 't', '-a']);
   });
 

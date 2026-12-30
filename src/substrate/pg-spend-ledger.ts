@@ -16,8 +16,9 @@ import { toMicros, withMarkup } from './micro-dollars.js';
 import type { JobRow } from './pg-job-rows.js';
 
 /**
- * Settle each org's job in `stopped`: whatever its tree has spent beyond what
- * earlier runs settled counts against its org's caps from `now`.
+ * Settle each job in `stopped`: what its tree has spent is kept on its row, for
+ * its next run's ceiling, and whatever of that is beyond what earlier runs
+ * settled counts against its org's caps from `now`.
  *
  * `cutShort` says the factory ended the run rather than the job: its worker was
  * lost or shut down, or an outage put the job off. The org is not billed for it,
@@ -25,18 +26,20 @@ import type { JobRow } from './pg-job-rows.js';
  */
 export async function settleSpend(c: pg.ClientBase, stopped: readonly JobRow[], now: number, { cutShort }: { cutShort: boolean }): Promise<void> {
   for (const job of stopped) {
-    if (job.org_id === null) continue;
     const calls = await modelCalls(c, job.id);
-    const cost = toMicros(debitedUsd(calls.map((call) => call.event))) - (await settledCost(c, job.id));
+    const spent = toMicros(debitedUsd(calls.map((call) => call.event)));
+    await c.query('UPDATE corellia_jobs SET spent_micros = $2 WHERE id = $1', [job.id, spent]);
+    if (job.org_id === null) continue;
+    const cost = spent - (await settledCost(c, job.id));
     if (cost <= 0) continue;
     const billed = cutShort ? 0 : billedCost(job, calls, cost);
     const charged = withMarkup(billed, job.markup_bps);
     // Its own count, because a deferral gives the job's attempt back and the number would come round again.
     const { rows } = await c.query<{ run: number }>(
-      `INSERT INTO corellia_spend (job_id, run, org_id, login, key_source, cost_micros, counted_micros, charged_micros, markup_bps, at)
+      `INSERT INTO corellia_spend (job_id, run, org_id, user_id, key_source, cost_micros, counted_micros, charged_micros, markup_bps, at)
        SELECT $1, COALESCE(max(run), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9 FROM corellia_spend WHERE job_id = $1
        RETURNING run`,
-      [job.id, job.org_id, job.commissioned_by, job.key_source, cost, cost - billed + charged, charged, job.markup_bps, now],
+      [job.id, job.org_id, job.commissioned_by_id, job.key_source, cost, cost - billed + charged, charged, job.markup_bps, now],
     );
     if (charged > 0) await oweUsage(c, job, rows[0]!.run, charged, now);
   }

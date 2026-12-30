@@ -55,6 +55,12 @@ export function originatingRepo(commission: CommissionInput): string | null {
   return typeof repo === 'string' ? repo : null;
 }
 
+/** The run an improvement commission answers, by its commission id, or null when it does not say. */
+export function originatingRun(commission: CommissionInput): string | null {
+  const { originatingGoalId: id } = commission.spec as { originatingGoalId?: unknown };
+  return typeof id === 'string' ? id : null;
+}
+
 /** Record that each of `run`'s blockers was routed to `commissionId`. */
 export async function recordRoutedBlockers(
   store: EventStore,

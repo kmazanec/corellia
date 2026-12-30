@@ -33,11 +33,11 @@ export function describeSpendCapContract(name: string, make: () => Promise<Queue
       await h.close();
     });
 
-    const enqueue = async (over: { repo?: string; ceilingUsd?: number; orgId?: string; by?: string } = {}): Promise<string> => {
+    const enqueue = async (over: { repo?: string; ceilingUsd?: number; orgId?: string; by?: { id: string; login: string } } = {}): Promise<string> => {
       const input = { ...commission([]), ...(over.ceilingUsd === undefined ? {} : { spendCeilingUsd: over.ceilingUsd }) };
       input.scope = [`src/${input.id}`];
       at(t + 1);
-      await h.queue.enqueue(input, over.repo ?? REPOS[0]!, { orgId: over.orgId ?? ORG, commissionedBy: over.by ?? 'Octocat' });
+      await h.queue.enqueue(input, over.repo ?? REPOS[0]!, { orgId: over.orgId ?? ORG, commissionedBy: over.by?.login ?? 'octocat', commissionedById: over.by?.id ?? '7' });
       return input.id;
     };
     const claim = async (id = 'w1', repos = REPOS): Promise<JobRecord | null> => (await h.link.claim(id, repos))?.job ?? null;
@@ -75,7 +75,8 @@ export function describeSpendCapContract(name: string, make: () => Promise<Queue
       await h.spend(job, 4);
       await h.link.park(job, 'w1', { question: 'q?', options: [], deadline: t + HOUR });
       await h.queue.answer(job, 'a');
-      expect(await claim()).toMatchObject({ id: job, input: { spendCeilingUsd: 3 } });
+      await h.setSpendCap(ORG, 'org', 5);
+      expect(await claim()).toMatchObject({ id: job, input: { spendCeilingUsd: 1 } });
       expect((await h.queue.get(job))?.input.spendCeilingUsd).toBe(6);
     });
 
@@ -124,15 +125,20 @@ export function describeSpendCapContract(name: string, make: () => Promise<Queue
       expect(await h.queue.get(lost)).toMatchObject({ state: 'queued' });
     });
 
-    it('caps one user apart from the rest of the org, whatever the case of their login', async () => {
+    it('caps one user apart from the rest of the org, whatever name they go by', async () => {
       await h.setSpendCap(ORG, 'org', 10);
-      await h.setSpendCap(ORG, { login: 'octocat' }, 2);
-      const theirs = await enqueue({ by: 'Octocat', ceilingUsd: 3 });
-      const hers = await enqueue({ by: 'hubot', ceilingUsd: 3 });
-      expect(await claim()).toMatchObject({ id: hers });
-      expect(await holdOn(theirs)).toMatchObject({ reason: 'spend-cap', detail: expect.stringMatching(/Octocat's spend cap in .* of \$2\.00 spent/) as string });
-      await h.setSpendCap(ORG, { login: 'octocat' }, null);
-      expect(await claim('w2')).toMatchObject({ id: theirs });
+      await h.setSpendCap(ORG, { userId: '7' }, 4);
+      const before = await enqueue({ by: { id: '7', login: 'octocat' }, ceilingUsd: 2 });
+      await claim();
+      await h.spend(before, 2);
+      await h.link.finish(before, 'w1', 'done');
+
+      const renamed = await enqueue({ by: { id: '7', login: 'mona' }, ceilingUsd: 3 });
+      const namesake = await enqueue({ by: { id: '8', login: 'octocat' }, ceilingUsd: 3 });
+      expect(await claim()).toMatchObject({ id: namesake });
+      expect(await holdOn(renamed)).toMatchObject({ reason: 'spend-cap', detail: expect.stringMatching(/mona's spend cap in .* \$2\.00 of \$4\.00 spent/) as string });
+      await h.setSpendCap(ORG, { userId: '7' }, null);
+      expect(await claim('w2')).toMatchObject({ id: renamed });
     });
 
     it("bounds what an org spends on the operator's key, and says who can raise it", async () => {

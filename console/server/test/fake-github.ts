@@ -318,7 +318,7 @@ export class FakeGitHub {
       const installation = this.#installations.get(Number(listed[1]));
       if (!installation) return json({ message: 'Not Found' }, 404);
       if (installation.suspended_at) return json({ message: 'This installation has been suspended' }, 403);
-      const repos = reachable(installation).map((r) => ({ full_name: r, permissions: flags(this.#permissions.get(`${user.id}:${r}`)!) }));
+      const repos = reachable(installation).map((r) => ({ id: this.repo(r).id, full_name: r, permissions: flags(this.#permissions.get(`${user.id}:${r}`)!) }));
       return page(url, 'repositories', repos);
     }
     const membership = /^\/user\/memberships\/orgs\/(.+)$/.exec(path);

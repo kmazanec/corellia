@@ -4,7 +4,7 @@ title: "The improvement loop does not run on the job queue"
 description: Queue workers run without a standing envelope, so a failed job's blockers are routed but no improve-factory tree is ever admitted; ADR-027's envelope and product-first admission live in one Listener's memory and need a queue-level home before the fleet can improve itself.
 tags: [listener, improvement-loop, jobs, worker, adr-027, adr-051]
 timestamp: 2026-09-23
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: medium
 ---
@@ -46,7 +46,7 @@ and which stops being admitted once the envelope's dollars are spent.
 
 ## Resolution
 
-**2026-12-30, partially fixed.** Design: [ADR-056](../adrs/ADR-056-improvement-loop-on-the-queue.md).
+**2026-12-30, built.** Design: [ADR-056](../adrs/ADR-056-improvement-loop-on-the-queue.md).
 
 Landed and proven without a model:
 
@@ -65,9 +65,9 @@ Landed and proven without a model:
   ends.
 - A lesson true of one repo is filed with that repo's memory, where its next goal
   reads it, and the job can write about no other repo (ADR-060;
-  `tests/integration/improvement-job.test.ts`).
+  `tests/integration/improvement-job.test.ts`). The job sees what is already
+  remembered there first, so it can add to or contradict it
+  (`tests/substrate/pg-read-scope.test.ts`).
 
-What remains:
-
-- **A live run.** Commission a job that ends blocked, on a fleet with a worker
-  serving the factory's repo, and see a real improvement PR open.
+The proof that remains is a live run: commission a job that ends blocked, on a fleet with a
+worker serving the factory's repo, and see a real improvement PR open.

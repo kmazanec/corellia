@@ -4,7 +4,15 @@
  */
 
 import type { GitCredential } from '../contract/credentials.js';
-import { GitHubApiError, isRateLimited, JOB_TOKEN_PERMISSIONS, mintRepoToken, type GitHubAppKey, type RepoTokenPermissions } from './github-app.js';
+import {
+  GitHubApiError,
+  isRateLimited,
+  JOB_TOKEN_PERMISSIONS,
+  mintRepoToken,
+  type GitHubAppKey,
+  type RepoTokenPermissions,
+  type TokenRepo,
+} from './github-app.js';
 
 /**
  * How long before expiry a token counts as spent. Longer than any single push
@@ -43,8 +51,8 @@ export class RepoTokens {
   }
 
   /** A token for `repo`, or null when GitHub says the installation does not cover it. */
-  async tokenFor(installationId: number, repo: string): Promise<GitCredential | null> {
-    const cacheKey = `${installationId}:${repo}`;
+  async tokenFor(installationId: number, repo: TokenRepo): Promise<GitCredential | null> {
+    const cacheKey = `${installationId}:${repo.repoId ?? repo.repo}`;
     const cached = this.#cache.get(cacheKey);
     if (cached && !isSpent(cached, this.#o.now())) return cached;
     this.#cache.delete(cacheKey);
@@ -61,7 +69,7 @@ export class RepoTokens {
   }
 
   /** Mint, with one more try when GitHub or the network was at fault: short enough to stay inside a job's lease. */
-  async #mint(key: GitHubAppKey, installationId: number, repo: string): Promise<GitCredential> {
+  async #mint(key: GitHubAppKey, installationId: number, repo: TokenRepo): Promise<GitCredential> {
     const { fetchImpl, now, sleep, permissions } = this.#o;
     try {
       return await mintRepoToken(key, installationId, repo, { fetchImpl, now, permissions });

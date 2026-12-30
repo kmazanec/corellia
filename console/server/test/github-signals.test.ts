@@ -202,6 +202,34 @@ describe.skipIf(!DB_URL)('GitHub signals', () => {
       expect(specOf(followed!)['evidence']).toContain('> Takes 12 seconds.');
     });
 
+    it('put a bounded amount on the log however fast somebody edits them, and end on the last edit', async () => {
+      const issue = repos.openIssue(REPO, 7, 'Search is slow', 'First.', 'corellia');
+      for (let edit = 0; edit < 40; edit++) {
+        issue.body = `Edit ${edit}.`;
+        await issueEvent(7, 'edited');
+      }
+      const written = await events();
+      expect(written.filter((e) => e.type === 'proposal-updated' || e.type === 'proposal-filed')).toHaveLength(10);
+      expect(written.filter((e) => e.type === 'signal-received')).toHaveLength(10);
+      console_.advance(61 * MINUTE);
+      await console_.signals.poll();
+      expect(specOf((await open())[0]!)['evidence']).toContain('> Edit 39.');
+    });
+
+    it('that find the queue full say so once, whatever is edited after', async () => {
+      const issues = Array.from({ length: 21 }, (_, n) => repos.openIssue(REPO, n + 1, `Issue ${n + 1}`, 'x', 'corellia'));
+      await console_.signals.poll();
+      expect(await open()).toHaveLength(20);
+      const refused = (await console_.proposals.list({ state: 'rejected' }))[0]!.proposal.dedupeKey!;
+      const number = Number(refused.split(':')[1]);
+      const before = await events();
+      for (let edit = 0; edit < 5; edit++) {
+        issues[number - 1]!.body = `Edit ${edit}.`;
+        await issueEvent(number, 'edited');
+      }
+      expect(await events()).toEqual(before);
+    });
+
     it('are withdrawn when closed, unlabelled, or moved, by webhook or poll', async () => {
       const [closed, unlabelled, moved] = [1, 2, 3].map((n) => repos.openIssue(REPO, n, `Issue ${n}`, null, 'corellia'));
       await console_.signals.poll();
@@ -280,7 +308,7 @@ describe.skipIf(!DB_URL)('GitHub signals', () => {
         await push();
       };
       await all();
-      for (const { proposal } of await open()) await console_.proposals.reject(proposal.id, { by: 'ada', revision: 1 }, 'no');
+      for (const { proposal } of await open()) await console_.proposals.reject(proposal.id, { by: 'ada', seesSpend: true, revision: 1 }, 'no');
       const before = await events();
       await all();
       await all();

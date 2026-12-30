@@ -71,8 +71,15 @@ does not touch the engine.
 
 Appending an event issues `NOTIFY corellia_events` with `(id, job_id)`. Control
 plane replicas `LISTEN` and push new events to browsers over SSE. The event
-table's `bigserial id` is the stream cursor (`Last-Event-ID`), so a dropped
-browser resumes without gaps.
+table's `bigserial id` is an event's place in the stream (`Last-Event-ID`).
+
+Ids are given out when a row is written and rows are seen when they commit, so an
+event can appear after others with higher ids. A reader that only asked for ids
+above the last one would never see it. So the control plane keeps asking for the ids
+it passed over, until it is 1,000 past them, and reads each event once. An append
+is its own statement or comes a few before its transaction commits, so a thousand
+events is far more than others can write meanwhile. A browser that reconnects is replayed
+the 1,000 ids before its last one too; it drops what it has and orders the rest by id.
 
 ### Budget
 
@@ -105,7 +112,7 @@ worker can resume is a later option; nothing in v1 prevents it.
 Where the build settled points the Decision left open, or departed from it:
 
 - **The factory owns all DDL.** `corellia_jobs` and `corellia_workers` are
-  created by `ensureJobSchema` (`src/substrate/pg-worker-link.ts`), like the
+  created by `ensureJobSchema` (`src/substrate/job-schema.ts`), like the
   event table. Workers and the control plane both call it at start; the
   control plane mirrors the tables in Drizzle and never writes DDL.
 - **Two implementations of each side, one contract.** `src/contract/jobs.ts`

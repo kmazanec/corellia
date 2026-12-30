@@ -319,6 +319,7 @@ function hasProposal(event: JsonObject): boolean {
     hasSetValue(p, 'source', PROPOSAL_SOURCES) &&
     hasString(p, 'title') &&
     (p['repo'] === null || hasString(p, 'repo')) &&
+    hasOptionalString(p, 'repoId') &&
     hasObject(p, 'commission') &&
     hasString(p, 'rationale') &&
     hasStringArray(p, 'evidence') &&

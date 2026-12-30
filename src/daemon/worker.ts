@@ -156,7 +156,7 @@ async function openManaged({ root, limits }: ManagedConfig): Promise<Omit<Manage
   await workspaces.start();
   return {
     workspaces,
-    defaultBranchOf: async (repo) => (await readRepoSettings(pool, repo))?.defaultBranch ?? null,
+    registered: (repo) => readRepoSettings(pool, repo),
   };
 }
 

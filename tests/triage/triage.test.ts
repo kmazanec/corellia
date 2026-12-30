@@ -6,11 +6,13 @@ import type { FactoryEvent } from '../../src/contract/events.js';
 import type { JobState } from '../../src/contract/jobs.js';
 import type { Candidate } from '../../src/triage/candidate.js';
 import { approvalEvent, rejectionEvent } from '../../src/triage/decisions.js';
-import { PROPOSAL_EVENTS, projectProposals } from '../../src/triage/proposal-records.js';
+import { projectProposals } from '../../src/triage/proposal-records.js';
 import { refreshProposal } from '../../src/triage/refresh-proposal.js';
 import { CI_KEY, failingCiProposal, issueProposal } from '../../src/triage/signal-proposals.js';
 import {
   HOLD_EVERYTHING,
+  HOUR_MS,
+  MAX_CHANGES_PER_HOUR,
   MAX_OPEN_PER_REPO,
   mayStart,
   REMEMBER_MS,
@@ -23,7 +25,7 @@ import {
   type TriagePolicy,
 } from '../../src/triage/triage.js';
 
-const REPO = { repo: 'acme/widgets', orgId: '7' };
+const REPO = { repo: 'acme/widgets', repoId: '70', orgId: '7' };
 const issue = (number: number, body = 'It breaks.') => issueProposal(REPO, 'corellia', { number, title: 'Broken', body });
 const refresh = (sha: string, ...categories: Parameters<typeof refreshProposal>[1]['categories']) =>
   refreshProposal(REPO, { sha, categories, url: `https://github.com/acme/widgets/commit/${sha}` });
@@ -41,10 +43,13 @@ class Log {
     return this.records.filter((r) => r.state === 'open');
   }
   offer(candidate: Candidate): Triage {
-    const ctx = { records: this.records, jobs: this.jobs, policy: this.policy, now: this.now };
-    const verdict = triage(candidate, ctx);
-    this.events.push(...triageEvents(candidate, verdict, ctx));
+    const verdict = triage(candidate, { records: this.records, jobs: this.jobs, changes: this.#changes(), policy: this.policy, now: this.now });
+    this.events.push(...triageEvents(candidate, verdict, this.now));
     return verdict;
+  }
+  #changes(): Map<string, number> {
+    const recent = this.events.filter((e) => (e.type === 'proposal-filed' || e.type === 'proposal-updated') && e.at > this.now - HOUR_MS);
+    return new Map(this.records.map(({ proposal: { id } }) => [id, recent.filter((e) => e.goalId === id).length]));
   }
   approve(job: JobState): string {
     const [record] = this.open;
@@ -120,7 +125,7 @@ describe('admission triage', () => {
     log.offer(failing());
     log.reject();
     expect(log.offer(failing()).outcome).toBe('reject');
-    const resolved = () => resolutionEvents({ repo: REPO.repo, dedupeKey: CI_KEY }, 'CI passes again', log.records, log.now);
+    const resolved = () => resolutionEvents({ ...REPO, dedupeKey: CI_KEY }, 'CI passes again', log.records, log.now);
     log.events.push(...resolved());
     expect(resolved()).toEqual([]);
     expect(log.offer(failing()).outcome).toBe('hold');
@@ -132,22 +137,59 @@ describe('admission triage', () => {
     expect(log.offer(issue(99))).toMatchObject({ outcome: 'reject', reason: expect.stringContaining('already wait') });
     const before = log.events.length;
     log.offer(issue(99));
+    for (let edit = 1; edit <= 5; edit++) expect(log.offer(issue(99, `Edit ${edit}`)).outcome).toBe('reject');
     expect(log.events).toHaveLength(before);
-    expect(log.offer({ ...issue(99), repo: 'acme/other' }).outcome).toBe('hold');
+    expect(log.offer({ ...issue(99), repoId: '71' }).outcome).toBe('hold');
     log.reject();
     expect(log.offer(issue(99)).outcome).toBe('hold');
+  });
+
+  it('takes so many changes of one subject an hour, and the latest evidence after that', () => {
+    const log = new Log();
+    for (let edit = 0; edit < 5 * MAX_CHANGES_PER_HOUR; edit++) log.offer(issue(1, `Edit ${edit}`));
+    expect(log.open).toMatchObject([{ revision: MAX_CHANGES_PER_HOUR }]);
+    expect(log.offer(issue(2)).outcome).toBe('hold');
+    log.now += HOUR_MS;
+    log.offer(issue(1, 'The last word.'));
+    expect(JSON.stringify(log.open[0]!.proposal.commission.spec)).toContain('The last word.');
+  });
+
+  it('does not file a subject anew each time its label is put back', () => {
+    const log = new Log();
+    for (let turn = 0; turn < 5 * MAX_CHANGES_PER_HOUR; turn++) {
+      log.offer(issue(1));
+      log.events.push(...withdrawalEvents(issue(1), 'no longer labelled', log.records, log.now));
+    }
+    expect(log.records).toHaveLength(MAX_CHANGES_PER_HOUR);
+    log.now += HOUR_MS;
+    expect(log.offer(issue(1)).outcome).toBe('hold');
   });
 
   it('keeps repos and orgs apart', () => {
     const log = new Log();
     log.offer(issue(1));
     log.offer({ ...issue(1), orgId: '8' });
-    log.offer({ ...issue(1), repo: 'acme/other' });
+    log.offer({ ...issue(1), repoId: '71' });
     expect(log.open).toHaveLength(3);
+  });
+
+  it('knows a repo by its id, so a rename keeps its proposals and a new repo of that name has none', () => {
+    const log = new Log();
+    log.offer(issue(1));
+    expect(log.offer({ ...issue(1), repo: 'acme/gadgets' }).outcome).toBe('merge');
+    expect(log.offer({ ...issue(1), repoId: '71' }).outcome).toBe('hold');
   });
 });
 
 describe('merges', () => {
+  it('add their categories to the open refresh however many come in an hour', () => {
+    const log = new Log();
+    for (let n = 0; n < 2 * MAX_CHANGES_PER_HOUR; n++) log.offer(refresh(`s${n}`, 'stack'));
+    expect(log.open).toMatchObject([{ revision: MAX_CHANGES_PER_HOUR }]);
+    log.offer(refresh('last', 'architecture'));
+    expect(log.open[0]!.proposal.commission.spec).toMatchObject({ categories: ['architecture', 'stack'] });
+  });
+
   it('collapse into one refresh that covers every category they touched', () => {
     const log = new Log();
     log.offer(refresh('a', 'stack'));
@@ -184,12 +226,4 @@ describe('merges', () => {
     expect(startable(allowed, log.now + SETTLE_MS - 1)).toEqual([]);
     expect(startable(allowed, log.now + SETTLE_MS)).toEqual(['merge:knowledge']);
   });
-});
-
-it('reads its queue back from the event types it says it needs', () => {
-  const log = new Log();
-  log.offer(issue(1));
-  log.offer(issue(1, 'x'));
-  log.approve('queued');
-  expect(new Set(log.events.map((e) => e.type))).toEqual(new Set(PROPOSAL_EVENTS));
 });

@@ -7,9 +7,10 @@
  * the goal it concerns. Events for goals that never arrived (the worktree
  * reaper's synthetic actor, for one) belong to no job and are not indexed.
  *
- * The index is a rebuildable cache over the log (ADR-003, ADR-051 Phase 1): it
- * is filled by {@link JobIndex.ingest} in `seq` order and holds nothing the log
- * does not.
+ * The index is a rebuildable cache over the log (ADR-003, ADR-051 Phase 1) and
+ * holds nothing the log does not. {@link JobIndex.ingest} may be given an event
+ * late, and puts it where its `seq` belongs. A goal's arrival is never the late
+ * one: whatever happens to a goal is appended after its arrival has committed.
  */
 
 import {
@@ -69,7 +70,9 @@ export class JobIndex {
       job = { jobId, events: [], goalIds: new Set() };
       this.#jobs.set(jobId, job);
     }
-    job.events.push(stored);
+    let at = job.events.length;
+    while (at > 0 && job.events[at - 1]!.seq > stored.seq) at--;
+    job.events.splice(at, 0, stored);
     if (stored.event.type === 'goal-received') job.goalIds.add(stored.event.goalId);
     delete job.summary;
     delete job.tree;

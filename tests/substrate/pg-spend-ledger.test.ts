@@ -199,7 +199,7 @@ describe.skipIf(!DB_URL)('the spend ledger', () => {
     const cap = (scope: string, usd: number) =>
       pool.query(
         `INSERT INTO corellia_spend_caps (org_id, scope, cap_micros, set_by, set_at) VALUES ('1', $1, $2, 'ada', 0)
-         ON CONFLICT (org_id, scope, login) DO UPDATE SET cap_micros = excluded.cap_micros`,
+         ON CONFLICT (org_id, scope, user_id) DO UPDATE SET cap_micros = excluded.cap_micros`,
         [scope, usd * 1_000_000],
       );
 

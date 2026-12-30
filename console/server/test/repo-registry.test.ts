@@ -151,6 +151,7 @@ describe.skipIf(!DB_URL)('the repo registry', () => {
 
   it('carries jobs, envelopes, and settings through renames, even when repos trade names', async () => {
     const { github, job, link, pool, queue } = console_;
+    await job('pinned-job', 'acme/widgets', null);
     for (const name of ['widgets', 'gadgets']) {
       await enable(`acme/${name}`);
       await send('PATCH', `/api/repos/acme/${name}`, { declaredScripts: { [name]: `make:${name}` } });
@@ -166,7 +167,8 @@ describe.skipIf(!DB_URL)('the repo registry', () => {
     const repoOf = async (id: string) => (await queue.get(id))?.repo;
     expect(await repoOf('widgets-job')).toBe('acme/gadgets');
     expect(await repoOf('gadgets-job')).toBe('acme/widgets');
-    expect(await repoOf('operator-job')).toBe('acme/widgets'); // Pinned to a checkout, not to a GitHub repo.
+    expect(await repoOf('operator-job')).toBe('acme/gadgets');
+    expect(await repoOf('pinned-job')).toBe('acme/widgets'); // Queued for a checkout, before anybody registered the repo.
     expect((await pool.query('SELECT repo, limit_usd FROM corellia_envelope')).rows).toEqual([{ repo: 'acme/gadgets', limit_usd: 20 }]);
   });
 

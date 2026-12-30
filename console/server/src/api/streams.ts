@@ -5,14 +5,19 @@
  *   and the fleet, then a `job` message whenever a job's view changes and a
  *   `fleet` message every few seconds. A new `snapshot` follows when the repos
  *   the caller may see change.
- * - `GET /jobs/:jobId/stream` — one job: its events replayed from
- *   `Last-Event-ID` (or `?after=`), a `caught-up` marker, then new events live,
- *   interleaved with `job` messages when its queue state changes. Each event
- *   message's `id` is the event's `seq`, so a reconnecting client resumes
- *   exactly where it stopped.
+ * - `GET /jobs/:jobId/stream` — one job: its events replayed, a `caught-up`
+ *   marker, then new events live, interleaved with `job` messages when its queue
+ *   state changes. Each event message's `id` is the event's `seq`, and a client
+ *   that reconnects with it as `Last-Event-ID` (or `?after=`) is sent what came
+ *   since.
  *
- * A subscription is opened before any replay and drained after it, skipping
- * what the replay already sent, so nothing falls between the two.
+ * An event can appear in the log a moment after others with a higher `seq`. It is
+ * sent when it appears, and a resumed stream starts {@link LATE_WINDOW} early for
+ * the sake of any that did so while the client was away. So a client orders
+ * events by `seq`, and drops one it has.
+ *
+ * A subscription is opened in the same step as the replay is read, so no event
+ * falls between the two or is in both.
  *
  * A stream outlives the check that opened it, so it repeats that check every few
  * seconds. It closes when the session has ended, when access can no longer be
@@ -22,7 +27,8 @@
 import { Hono } from 'hono';
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming';
 
-import type { IndexedEvent, ReadModel } from '../read-model/read-model.js';
+import { LATE_WINDOW, type StoredEvent } from '../events/event-source.js';
+import type { ReadModel } from '../read-model/read-model.js';
 import type { ApiEnv } from './auth.js';
 import { requireVisibleJob, viewFor } from './authorization.js';
 import type { Caller, View } from './caller.js';
@@ -79,7 +85,7 @@ export function streamRoutes(model: ReadModel, { now = Date.now, recheckMs = REC
       const { jobId } = await requireVisibleJob(c, model, c.req.param('jobId'));
       const after = resumeCursor(c.req.header('last-event-id'), c.req.query('after'));
       return streamSSE(c, async (stream) => {
-        const pending: IndexedEvent[] = [];
+        const pending: StoredEvent[] = [];
         let jobChanged = true;
         const offEvents = model.subscribe((e) => {
           if (e.jobId === jobId) pending.push(e);
@@ -92,12 +98,10 @@ export function streamRoutes(model: ReadModel, { now = Date.now, recheckMs = REC
           offJobs();
         };
         stream.onAbort(unsubscribe);
-        let sent = after;
-        for (const s of model.index.events(jobId, after) ?? []) {
-          await stream.writeSSE({ event: 'event', id: String(s.seq), data: JSON.stringify(s) });
-          sent = s.seq;
-        }
-        await stream.writeSSE({ event: 'caught-up', data: JSON.stringify({ seq: sent }) });
+        const send = ({ seq, event }: StoredEvent) => stream.writeSSE({ event: 'event', id: String(seq), data: JSON.stringify({ seq, event }) });
+        const replay = model.index.events(jobId, after - LATE_WINDOW) ?? [];
+        for (const s of replay) await send(s);
+        await stream.writeSSE({ event: 'caught-up', data: JSON.stringify({ seq: Math.max(after, replay.at(-1)?.seq ?? 0) }) });
         await pump(stream, EVENT_COALESCE_MS, [
           every(recheckMs, async () => {
             const view = await recheck(caller);
@@ -105,12 +109,7 @@ export function streamRoutes(model: ReadModel, { now = Date.now, recheckMs = REC
             if (view === null || !job || !view.seesJob(job)) return 'close';
           }),
           async () => {
-            while (pending.length > 0) {
-              const e = pending.shift()!;
-              if (e.seq <= sent) continue;
-              await stream.writeSSE({ event: 'event', id: String(e.seq), data: JSON.stringify({ seq: e.seq, event: e.event }) });
-              sent = e.seq;
-            }
+            while (pending.length > 0) await send(pending.shift()!);
             if (jobChanged) {
               jobChanged = false;
               const job = model.job(jobId);

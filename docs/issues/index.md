@@ -83,7 +83,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | fixed-pending-live-proof | structural, scaffold |
 | [groom-backlog-into-proposals](groom-backlog-into-proposals.md) | future-work | open | listener, admission, triage, issues, prioritization |
 | [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | fixed-pending-live-proof | structural, knowledge, grounding |
-| [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | partially-fixed | listener, improvement-loop, jobs, worker, adr-027, adr-051 |
+| [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | fixed-pending-live-proof | listener, improvement-loop, jobs, worker, adr-027, adr-051 |
 | [listener-missing-channels](listener-missing-channels.md) | future-work | fixed-pending-live-proof | listener, daemon, autonomous-seam, admission, knowledge-refresh |
 | [live-model-ci-smoke](live-model-ci-smoke.md) | future-work | fixed-pending-live-proof | tests, ci, brain, live-proof, smoke |
 | [maintenance-schedule](maintenance-schedule.md) | future-work | open | listener, jobs, scheduler, consolidation, calibration, knowledge-refresh |
@@ -111,6 +111,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [detect-missing-goal-types](detect-missing-goal-types.md) | idea | open | library, goal-types, improvement-loop, refusals |
 | [duplicate-read-return-cached-value](duplicate-read-return-cached-value.md) | bug | fixed-pending-live-proof | in-run-stall, engine, broker |
 | [factory-okf-discipline](factory-okf-discipline.md) | idea | fixed-pending-live-proof | factory, docs, okf, constitution, self-hosting |
+| [git-lfs-files-not-delivered](git-lfs-files-not-delivered.md) | bug | open | workspace, delivery, git, worker, adr-016 |
 | [improvement-envelope-dollar-accounting](improvement-envelope-dollar-accounting.md) | bug | fixed-pending-live-proof | listener, budget, improvement-loop, cost |
 | [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | fixed-pending-live-proof | engine, memory, governance, consolidation |
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | fixed-pending-live-proof | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |

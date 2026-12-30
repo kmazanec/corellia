@@ -29,8 +29,9 @@ import type { JobCredentials, ModelKeySource } from './credentials.js';
  * - `done`        — finished clean.
  * - `failed`      — finished with blockers, or the run threw.
  * - `blocked`     — an operator has to act before this work can go on: a parked
- *                   brief went unanswered past its deadline (bounced), or the job
- *                   had no usable credentials.
+ *                   brief went unanswered past its deadline (bounced), the job
+ *                   had no usable credentials, its runs spent its ceiling, or
+ *                   its repo's name passed to another repo.
  * - `interrupted` — the worker shut down mid-run and preserved its worktree.
  * - `cancelled`   — withdrawn by the operator before a worker took it.
  */
@@ -64,8 +65,12 @@ export interface EnqueueOptions {
   kind?: JobKind;
   /** The org that owns the job, when the control plane has orgs. */
   orgId?: string;
+  /** GitHub's id for the repo. Left out, it is the registry's for a repo of that name that the job's org owns. */
+  repoId?: string;
   /** The GitHub login that commissioned it. */
   commissionedBy?: string;
+  /** GitHub's id for that user, which a new login does not change. */
+  commissionedById?: string;
 }
 
 export interface JobRecord {
@@ -73,6 +78,12 @@ export interface JobRecord {
   id: string;
   /** Which repository the job targets; only workers serving it may claim it. */
   repo: string;
+  /**
+   * GitHub's id for that repository, which decides what the job may run on and who
+   * may see it: {@link repo} is a name, and a name can pass to another repo. Null
+   * for a job on a repo outside the registry.
+   */
+  repoId: string | null;
   title: string;
   input: CommissionInput;
   state: JobState;
@@ -101,7 +112,10 @@ export interface JobRecord {
   detail: string | null;
   kind: JobKind;
   orgId: string | null;
+  /** The login the commissioner had then, for people to read. */
   commissionedBy: string | null;
+  /** GitHub's id for the commissioner, which spend caps go by. Null when no GitHub user asked. */
+  commissionedById: string | null;
   /** Whose model key the last claim ran on; null before a claim, or when the worker used its own environment. */
   keySource: ModelKeySource | null;
 }
@@ -159,7 +173,9 @@ export interface WorkerLink {
    * a queued job claimable is one set of rules for every implementation
    * (`src/substrate/claim-rules.ts`, ADR-056); {@link JobHold} names each reason
    * a job can fail them. A job comes back with its spend ceiling lowered to what
-   * its org's spend caps, and an improvement job's envelope, can still fund.
+   * its earlier runs left of it, and to what its org's spend caps, and an
+   * improvement job's envelope, can still fund. A waiting job whose earlier runs
+   * left nothing of its ceiling ends `blocked` here.
    */
   claim(workerId: string, repos: string[]): Promise<ClaimedJob | null>;
   /** Record that the held job parked on `brief`. The worker is free again. */
@@ -187,8 +203,9 @@ export interface WorkerLink {
 /**
  * Why a queued job cannot be claimed by anyone right now (ADR-056).
  *
- * - `repo-not-ready`     — the repo is registered but not `ready`, or the job
- *                          belongs to an org the repo is not registered to.
+ * - `repo-not-ready`     — the repo is registered but not `ready`, belongs to
+ *                          another org than the job, or is another repo than the
+ *                          one the job was queued for, now under its name.
  * - `no-worker`          — no live worker serves the repo.
  * - `waiting-on-product` — product work is queued or running on the repo.
  * - `envelope-empty`     — the repo's standing envelope cannot fund the job, or

@@ -54,3 +54,4 @@ the slices fan out.
 - [17 — Spend caps and metered billing](17-metered-billing-and-caps.md)
 - [18 — Console settings screens](18-console-settings-screens.md)
 - [19 — Repo knowledge in deployment](19-knowledge-in-deployment.md)
+- [20 — Two security reviews, and what they changed](20-security-reviews.md)

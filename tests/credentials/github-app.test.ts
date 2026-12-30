@@ -31,7 +31,7 @@ describe('GitHub App credentials', () => {
 
   it('asks for a token on exactly one repo', async () => {
     const { fetchImpl, calls } = answering(201, { token: 'ghs_x', expires_at: '2026-01-01T01:00:00Z' });
-    const credential = await mintRepoToken(KEY, 7, 'acme/widgets', { fetchImpl, now: () => NOW });
+    const credential = await mintRepoToken(KEY, 7, { repo: 'acme/widgets', repoId: null }, { fetchImpl, now: () => NOW });
     expect(credential).toEqual({ token: 'ghs_x', expiresAt: Date.parse('2026-01-01T01:00:00Z') });
     expect(calls[0]!.url).toBe('https://api.github.com/app/installations/7/access_tokens');
     expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ repositories: ['widgets'] });
@@ -39,7 +39,7 @@ describe('GitHub App credentials', () => {
 
   it('reports a refusal without echoing the credential', async () => {
     const { fetchImpl } = answering(403, { message: 'This installation has been suspended' });
-    const err = await mintRepoToken(KEY, 7, 'acme/widgets', { fetchImpl }).catch((e: unknown) => e);
+    const err = await mintRepoToken(KEY, 7, { repo: 'acme/widgets', repoId: null }, { fetchImpl }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(GitHubApiError);
     expect((err as GitHubApiError).status).toBe(403);
     expect(String(err)).toContain('suspended');
@@ -47,6 +47,6 @@ describe('GitHub App credentials', () => {
   });
 
   it('refuses a slug that names no repo', async () => {
-    await expect(mintRepoToken(KEY, 7, 'acme', {})).rejects.toThrow(/owner\/name/);
+    await expect(mintRepoToken(KEY, 7, { repo: 'acme', repoId: null }, {})).rejects.toThrow(/owner\/name/);
   });
 });

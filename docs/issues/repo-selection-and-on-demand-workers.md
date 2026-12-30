@@ -189,7 +189,7 @@ The views:
 
 Three choices differ from the direction above. Disabling is its own route
 (`POST /repos/{owner}/{name}/disable`). Clones are at
-`<root>/repos/<owner>/<name>/<n>`, one per job running on the repo at once, which answers
+`<root>/repos/<owner>/<name>@<id>/<n>`, one per job running on the repo at once, which answers
 open question 1 without a mirror. And a worker serving every repo needs the operator to
 say whose repos may share it.
 

@@ -50,7 +50,7 @@ export class PgCredentialProvider implements CredentialProvider {
     }
     assertInstalledFor(org, job.repo);
     const model = chooseModelKey(org, await this.#store.modelKeys(org), this.#houseKeys);
-    const git = await this.#tokens.tokenFor(org.installationId, job.repo);
+    const git = await this.#tokens.tokenFor(org.installationId, job);
     if (git === null) {
       throw new CredentialRefusal(
         `the GitHub App has no access to ${job.repo}: add the repo to ${org.login}'s installation on GitHub, and accept any permissions it asks for`,
@@ -62,7 +62,7 @@ export class PgCredentialProvider implements CredentialProvider {
   async gitFor(job: JobRecord): Promise<GitCredential | null> {
     const org = job.orgId === null ? null : await this.#store.org(job.orgId);
     if (org === null || !isInstalled(org) || !ownsRepo(org, job.repo)) return null;
-    return this.#tokens.tokenFor(org.installationId, job.repo);
+    return this.#tokens.tokenFor(org.installationId, job);
   }
 
   async #appKey(): Promise<GitHubAppKey> {
@@ -88,7 +88,7 @@ function isInstalled(org: OrgRecord): boolean {
 }
 
 /**
- * An installation covers one account's repos, and a token request names a repo
+ * An installation covers one account's repos, and a token request can name a repo
  * without its owner. Unchecked, `other/app` would get a token for `acme/app`.
  */
 function ownsRepo(org: OrgRecord, repo: string): boolean {

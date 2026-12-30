@@ -93,12 +93,13 @@ export function useJobEvents(jobId: string): JobLive {
     setCaughtUpAt(Number.POSITIVE_INFINITY);
     setMissing(false);
     let buffer: StoredEvent[] = [];
-    let lastSeq = 0;
+    // A stream that reconnects repeats a few events, and one may come after others with a higher seq.
+    const seen = new Set<number>();
     const flush = window.setInterval(() => {
       if (buffer.length === 0) return;
       const batch = buffer;
       buffer = [];
-      setEvents((prev) => [...prev, ...batch]);
+      setEvents((prev) => [...prev, ...batch].sort((a, b) => a.seq - b.seq));
     }, 120);
     const close = openStream(`/api/jobs/${encodeURIComponent(jobId)}/stream`, {
       onState: setLink,
@@ -106,8 +107,8 @@ export function useJobEvents(jobId: string): JobLive {
       onMessage: (msg) => {
         if (msg.event === 'event') {
           const stored = JSON.parse(msg.data) as StoredEvent;
-          if (stored.seq <= lastSeq) return;
-          lastSeq = stored.seq;
+          if (seen.has(stored.seq)) return;
+          seen.add(stored.seq);
           buffer.push(stored);
         } else if (msg.event === 'caught-up') {
           const { seq } = JSON.parse(msg.data) as { seq: number };

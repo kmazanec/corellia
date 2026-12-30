@@ -94,26 +94,29 @@ describe('control plane API', () => {
     expect(body.events.length).toBeGreaterThan(3);
   });
 
-  it('streams a job: replays from Last-Event-ID, then follows new events live', async () => {
+  it('streams a job: replays from shortly before Last-Event-ID, then follows new events live, late ones too', async () => {
     const { app, source, model } = await setup('running');
-    const total = model.cursor;
+    const event = (detail: string) => ({ type: 'transport-retry' as const, at: 99_000, goalId: 'job-1.3', detail });
+    for (const seq of [5_000, 5_002]) source.push(event(`provider ${seq}`), seq);
+    await model.sync();
     const ctrl = new AbortController();
     controllers.push(ctrl);
     const res = await app.request('/api/jobs/job-1/stream', {
-      headers: { ...auth, 'last-event-id': String(total - 2) },
+      headers: { ...auth, 'last-event-id': '5001' },
       signal: ctrl.signal,
     });
     expect(res.headers.get('content-type')).toContain('text/event-stream');
 
-    const pending = readSse(res, 4);
-    source.push({ type: 'transport-retry', at: 99_000, goalId: 'job-1.3', detail: 'provider 529' });
+    const pending = readSse(res, 5);
+    source.push(event('newest'), 5_003);
+    source.push(event('late'), 4_999);
     await model.sync();
     const messages = await pending;
 
-    expect(messages.map((m) => m.event)).toEqual(['event', 'event', 'caught-up', 'event']);
-    expect(messages.filter((m) => m.event === 'event').map((m) => Number(m.id))).toEqual([total - 1, total, total + 1]);
-    expect(JSON.parse(messages[2]!.data)).toEqual({ seq: total });
-    expect(JSON.parse(messages[3]!.data)).toMatchObject({ seq: total + 1, event: { type: 'transport-retry' } });
+    expect(messages.map((m) => m.event)).toEqual(['event', 'event', 'caught-up', 'event', 'event']);
+    expect(messages.filter((m) => m.event === 'event').map((m) => Number(m.id))).toEqual([5_000, 5_002, 5_003, 4_999]);
+    expect(JSON.parse(messages[2]!.data)).toEqual({ seq: 5_002 });
+    expect(JSON.parse(messages[4]!.data)).toMatchObject({ seq: 4_999, event: { type: 'transport-retry', detail: 'late' } });
   });
 
   it('streams job summaries for the dashboard', async () => {

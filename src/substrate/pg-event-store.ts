@@ -26,37 +26,33 @@
 import type pg from 'pg';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
 import { parseFactoryEvent } from '../contract/event-parser.js';
+import { applySchema } from './apply-schema.js';
 import { openPool } from './pg-pool.js';
+import { PROPOSAL_LOG_DDL } from './pg-proposal-log.js';
 import { withinScope, type ReadScope } from './pg-read-scope.js';
 import { pgJson, pgText } from './pg-text.js';
 
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS corellia_events (
-    id       bigserial  PRIMARY KEY,
-    at       bigint     NOT NULL,
-    goal_id  text       NOT NULL,
-    type     text       NOT NULL,
-    payload  jsonb      NOT NULL
-  )
-`;
+const EVENTS_DDL = [
+  `CREATE TABLE IF NOT EXISTS corellia_events (
+     id       bigserial  PRIMARY KEY,
+     at       bigint     NOT NULL,
+     goal_id  text       NOT NULL,
+     type     text       NOT NULL,
+     payload  jsonb      NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_goal_id ON corellia_events (goal_id)`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_type ON corellia_events (type)`,
+  `ALTER TABLE corellia_events
+     ADD COLUMN IF NOT EXISTS job_id    text,
+     ADD COLUMN IF NOT EXISTS worker_id text`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_job_id ON corellia_events (job_id)`,
+  ...PROPOSAL_LOG_DDL,
+];
 
-const CREATE_IDX_GOAL_ID = `
-  CREATE INDEX IF NOT EXISTS corellia_events_goal_id ON corellia_events (goal_id)
-`;
-
-const CREATE_IDX_TYPE = `
-  CREATE INDEX IF NOT EXISTS corellia_events_type ON corellia_events (type)
-`;
-
-const ADD_CONTEXT_COLUMNS = `
-  ALTER TABLE corellia_events
-    ADD COLUMN IF NOT EXISTS job_id    text,
-    ADD COLUMN IF NOT EXISTS worker_id text
-`;
-
-const CREATE_IDX_JOB_ID = `
-  CREATE INDEX IF NOT EXISTS corellia_events_job_id ON corellia_events (job_id)
-`;
+/** Create the log's table and its indexes. Idempotent; every process may run it at start, at the same time. */
+export function ensureEventSchema(pool: pg.Pool): Promise<void> {
+  return applySchema(pool, EVENTS_DDL);
+}
 
 /** Which job, on which worker, the events being appended belong to. */
 export interface EventContext {
@@ -96,21 +92,9 @@ export class PgEventStore implements EventStore {
     }
   }
 
-  /**
-   * Create the events table and its indexes idempotently (IF NOT EXISTS).
-   * Call once at startup before the first append.
-   */
-  async ensureSchema(): Promise<void> {
-    const client = await this.#pool.connect();
-    try {
-      await client.query(CREATE_TABLE);
-      await client.query(CREATE_IDX_GOAL_ID);
-      await client.query(CREATE_IDX_TYPE);
-      await client.query(ADD_CONTEXT_COLUMNS);
-      await client.query(CREATE_IDX_JOB_ID);
-    } finally {
-      client.release();
-    }
+  /** Create the events table. Call once at startup before the first append. */
+  ensureSchema(): Promise<void> {
+    return ensureEventSchema(this.#pool);
   }
 
   /** Stamp subsequent appends with `context`, or stop stamping with null. */

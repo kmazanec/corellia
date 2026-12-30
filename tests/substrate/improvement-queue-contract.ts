@@ -108,7 +108,8 @@ export function describeImprovementQueueContract(name: string, make: () => Promi
       await h.spend(job, 2);
       await h.link.park(job, 'w1', { question: 'q?', options: [], deadline: t + HOUR });
       await h.queue.answer(job, 'a');
-      expect(await claim()).toMatchObject({ id: job, input: { spendCeilingUsd: 5 } });
+      await h.link.setEnvelope(R, { limitUsd: 5, periodMs: null });
+      expect(await claim()).toMatchObject({ id: job, input: { spendCeilingUsd: 3 } });
       expect((await h.queue.get(job))?.input.spendCeilingUsd).toBe(6);
     });
 

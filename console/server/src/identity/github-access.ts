@@ -35,7 +35,7 @@ export interface Installation {
 
 export interface GitHubAccess {
   orgs: (Installation & { role: OrgRole })[];
-  repos: { repo: string; orgId: string; permission: RepoPermission }[];
+  repos: { repo: string; repoId: string; orgId: string; permission: RepoPermission }[];
 }
 
 export interface GitHubUser {
@@ -77,6 +77,7 @@ export async function readAccess(user: GitHubUser, token: string, fetchImpl: typ
 }
 
 interface GitHubRepo {
+  id: number;
   full_name: string;
   permissions?: { admin?: boolean; maintain?: boolean; push?: boolean; triage?: boolean; pull?: boolean };
 }
@@ -88,13 +89,17 @@ async function readRepos(installation: Installation, token: string, fetchImpl: t
     const permission = strongest(r.permissions);
     const owner = parseRepoSlug(r.full_name)?.owner;
     if (permission === null || owner === undefined || repoKey(owner) !== repoKey(installation.login)) return [];
-    return [{ repo: r.full_name, orgId: installation.orgId, permission }];
+    return [{ repo: r.full_name, repoId: String(r.id), orgId: installation.orgId, permission }];
   });
 }
 
-/** An owner of the organization, or the personal account itself, is an admin; everyone else is a member. */
+/**
+ * An owner of the organization, or the personal account itself, is an admin.
+ * GitHub also lists an installation to whoever may use one of its repos, so
+ * somebody it does not call an active member is a collaborator from outside.
+ */
 async function readRole(installation: Installation, user: GitHubUser, token: string, fetchImpl: typeof fetch): Promise<OrgRole> {
-  if (installation.accountType === 'User') return installation.orgId === user.id ? 'admin' : 'member';
+  if (installation.accountType === 'User') return installation.orgId === user.id ? 'admin' : 'collaborator';
   const membership = await ifPermitted(
     () =>
       githubRequest<{ role: string; state: string }>(
@@ -103,7 +108,8 @@ async function readRole(installation: Installation, user: GitHubUser, token: str
       ),
     null,
   );
-  return membership?.role === 'admin' && membership.state === 'active' ? 'admin' : 'member';
+  if (membership?.state !== 'active') return 'collaborator';
+  return membership.role === 'admin' ? 'admin' : 'member';
 }
 
 function strongest(permissions: GitHubRepo['permissions']): RepoPermission | null {

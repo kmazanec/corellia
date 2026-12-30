@@ -94,15 +94,23 @@ function errorMessage(body: string): string {
   return 'no message';
 }
 
+/** A repo to mint a token for. */
+export interface TokenRepo {
+  /** `owner/name`. */
+  repo: string;
+  /** GitHub's id for it, which decides when it is known: the name may be another repo's by now. */
+  repoId: string | null;
+}
+
 /**
- * Mint an installation token that works on `repo` (`owner/name`) and nothing
- * else, with a job's permissions unless told otherwise. GitHub refuses to mint
+ * Mint an installation token that works on one repo and nothing else, with a
+ * job's permissions unless told otherwise. GitHub refuses to mint
  * one with a permission the installation has not been granted.
  */
 export async function mintRepoToken(
   key: GitHubAppKey,
   installationId: number,
-  repo: string,
+  { repo, repoId }: TokenRepo,
   opts: { fetchImpl?: typeof fetch; now?: () => number; permissions?: RepoTokenPermissions } = {},
 ): Promise<GitCredential> {
   const name = repo.split('/')[1];
@@ -112,7 +120,7 @@ export async function mintRepoToken(
       method: 'POST',
       path: `/app/installations/${installationId}/access_tokens`,
       token: signAppJwt(key, opts.now?.()),
-      body: { repositories: [name], permissions: opts.permissions ?? JOB_TOKEN_PERMISSIONS },
+      body: { ...(repoId === null ? { repositories: [name] } : { repository_ids: [Number(repoId)] }), permissions: opts.permissions ?? JOB_TOKEN_PERMISSIONS },
       operation: `mint token for ${repo}`,
     },
     opts.fetchImpl,

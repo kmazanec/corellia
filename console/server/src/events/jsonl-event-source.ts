@@ -11,12 +11,14 @@ import type { EventSource, StoredEvent } from './event-source.js';
 
 export class JsonlEventSource implements EventSource {
   readonly #path: string;
+  /** The last line given. Anything unreadable after it may still be being written. */
+  #line = 0;
 
   constructor(path: string) {
     this.#path = path;
   }
 
-  async after(after: number, limit: number): Promise<StoredEvent[]> {
+  async next(limit: number): Promise<StoredEvent[]> {
     let text: string;
     try {
       text = await readFile(this.#path, 'utf8');
@@ -26,7 +28,7 @@ export class JsonlEventSource implements EventSource {
     }
     const lines = text.split('\n');
     const out: StoredEvent[] = [];
-    for (let i = after; i < lines.length && out.length < limit; i++) {
+    for (let i = this.#line; i < lines.length && out.length < limit; i++) {
       const line = lines[i]!.trim();
       if (line === '') continue;
       let json: unknown;
@@ -38,6 +40,7 @@ export class JsonlEventSource implements EventSource {
       const event = parseFactoryEvent(json);
       if (event) out.push({ seq: i + 1, event });
     }
+    this.#line = out.at(-1)?.seq ?? this.#line;
     return out;
   }
 

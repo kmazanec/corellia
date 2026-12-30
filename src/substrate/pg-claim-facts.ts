@@ -25,7 +25,7 @@ export async function readClaimFacts(c: pg.ClientBase | pg.Pool, now: number, re
   );
   const active = jobs.rows.map(jobFromRow);
   if (!active.some((j) => j.state === 'queued')) {
-    return { now, active, registry: new Map(), envelopes: new Map(), budgets: new Map(), workers: [], deferredUntil: new Map() };
+    return { now, active, registry: new Map(), envelopes: new Map(), budgets: new Map(), workers: [], deferredUntil: new Map(), spentMicros: new Map() };
   }
   const slugs = [...new Set(active.map((j) => j.repo))];
   const waitingOrgs = [...new Set(active.flatMap((j) => (j.state === 'queued' ? (j.orgId ?? []) : [])))];
@@ -37,6 +37,7 @@ export async function readClaimFacts(c: pg.ClientBase | pg.Pool, now: number, re
     budgets: await readCappedBudgets(c, waitingOrgs, now),
     workers: await readWorkers(c),
     deferredUntil: new Map(jobs.rows.flatMap((r) => (r.not_before === null ? [] : [[r.id, Number(r.not_before)]]))),
+    spentMicros: new Map(jobs.rows.map((r) => [r.id, Number(r.spent_micros)])),
   };
 }
 
@@ -48,11 +49,11 @@ export async function coveredRepos(c: pg.ClientBase, repos: string[]): Promise<s
 }
 
 export async function readRegistry(c: pg.ClientBase | pg.Pool, slugs: string[]): Promise<Map<string, RepoRegistration>> {
-  const { rows } = await c.query<{ slug: string; org_id: string; status: string }>(
-    'SELECT slug, org_id, status FROM corellia_repos WHERE slug = ANY($1)',
+  const { rows } = await c.query<{ slug: string; org_id: string; status: string; github_id: string | null }>(
+    'SELECT slug, org_id, status, github_id FROM corellia_repos WHERE slug = ANY($1)',
     [slugs],
   );
-  return new Map(rows.map((r) => [r.slug, { orgId: r.org_id, status: r.status }]));
+  return new Map(rows.map((r) => [r.slug, { orgId: r.org_id, status: r.status, githubId: r.github_id }]));
 }
 
 async function readWorkers(c: pg.ClientBase | pg.Pool): Promise<WorkerRecord[]> {

@@ -33,12 +33,12 @@ async function postgresQueue(): Promise<QueueHarness> {
     setNow: (ms) => {
       now = ms;
     },
-    registerRepo: async (repo, { orgId, status }) => {
+    registerRepo: async (repo, { orgId, status, githubId = null }) => {
       await pool.query(
-        `INSERT INTO corellia_repos (slug, org_id, enabled_by, default_branch, status, created_at, updated_at)
-         VALUES ($1, $2, 'someone', 'main', $3, 0, 0)
-         ON CONFLICT (slug) DO UPDATE SET org_id = $2, status = $3`,
-        [repo, orgId, status],
+        `INSERT INTO corellia_repos (slug, org_id, enabled_by, default_branch, status, github_id, created_at, updated_at)
+         VALUES ($1, $2, 'someone', 'main', $3, $4, 0, 0)
+         ON CONFLICT (slug) DO UPDATE SET org_id = $2, status = $3, github_id = $4`,
+        [repo, orgId, status, githubId],
       );
     },
     envelope: async (repo) => {
@@ -54,12 +54,12 @@ async function postgresQueue(): Promise<QueueHarness> {
         : null;
     },
     setSpendCap: async (orgId, holder, capUsd) => {
-      const [scope, login] = typeof holder === 'string' ? [holder, ''] : ['user', holder.login];
-      await pool.query('DELETE FROM corellia_spend_caps WHERE org_id = $1 AND scope = $2 AND login = $3', [orgId, scope, login]);
+      const [scope, userId] = typeof holder === 'string' ? [holder, ''] : ['user', holder.userId];
+      await pool.query('DELETE FROM corellia_spend_caps WHERE org_id = $1 AND scope = $2 AND user_id = $3', [orgId, scope, userId]);
       if (capUsd === null) return;
       await pool.query(
-        `INSERT INTO corellia_spend_caps (org_id, scope, login, cap_micros, set_by, set_at) VALUES ($1, $2, $3, $4, 'someone', 0)`,
-        [orgId, scope, login, capUsd * 1_000_000],
+        `INSERT INTO corellia_spend_caps (org_id, scope, user_id, cap_micros, set_by, set_at) VALUES ($1, $2, $3, $4, 'someone', 0)`,
+        [orgId, scope, userId, capUsd * 1_000_000],
       );
     },
     spend: async (jobId, usd) => {

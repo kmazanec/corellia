@@ -74,10 +74,11 @@ export function commandRoutes(model: ReadModel, queue: JobQueue | undefined, ide
       const commissioner = await commissionerFor(c, req.repo, identity);
       // Ids are shared by every org, so a chosen one that is taken would reveal another org's job.
       if (req.id !== undefined && c.get('caller').kind === 'user') return c.json({ error: 'only the operator token may choose a job id' }, 422);
-      const { repo, settings } = await commissionTerms(req.repo, commissioner.orgId, identity, queue);
+      const { repo, settings } = await commissionTerms(req.repo, commissioner, identity, queue);
       const input = underSettings(toCommission(req), settings);
-      await requireRoomUnderCaps(commissioner, input, identity);
-      const result = await settle(await queue.enqueue(input, repo, commissioner));
+      await requireRoomUnderCaps(c, commissioner, input, identity);
+      const repoId = settings?.githubId;
+      const result = await settle(await queue.enqueue(input, repo, { ...commissioner, ...(repoId == null ? {} : { repoId }) }));
       if (!result.ok) return c.json({ error: result.message }, 409);
       return c.json({ job: result.job }, 201);
     })

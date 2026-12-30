@@ -45,7 +45,7 @@ afterEach(async () => {
 
 const workspaces = (limits = ROOMY, signal?: AbortSignal) =>
   new ManagedWorkspaces({ root, limits, log: (line) => lines.push(line), ...(signal ? { signal } : {}) });
-const source = (over: Partial<CloneSource> = {}): CloneSource => ({ repo: REPO, defaultBranch: 'main', token: TOKEN, ...over });
+const source = (over: Partial<CloneSource> = {}): CloneSource => ({ repo: REPO, repoId: '42', defaultBranch: 'main', token: TOKEN, ...over });
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 
 /** Open a workspace and let it go again. */
@@ -65,8 +65,8 @@ function leaveTree(clone: string, jobId: string): string {
 describe('a managed clone', () => {
   it('is made on first use and fetched after, on the remote\'s current default branch', async () => {
     const clone = await visit('job-1');
-    expect(clone).toBe(join(root, 'repos', 'acme', 'widgets', '1'));
-    expect(statSync(join(root, 'repos', 'acme', 'widgets')).mode & 0o077).toBe(0);
+    expect(clone).toBe(join(root, 'repos', 'acme', 'widgets@42', '1'));
+    expect(statSync(join(root, 'repos', 'acme', 'widgets@42')).mode & 0o077).toBe(0);
 
     const head = host.commit(REPO, { 'README.md': 'two\n' });
     writeFileSync(join(clone, 'README.md'), 'left by the last job\n');
@@ -103,7 +103,7 @@ describe('a managed clone', () => {
     await expect(visit('job-1', { token: 'ghs_WRONG' })).rejects.toThrow(/did not let the factory read acme\/widgets/);
     await expect(visit('job-1', { defaultBranch: 'trunk' })).rejects.toThrow(/has no branch trunk on GitHub/);
     await expect(visit('job-1', { defaultBranch: '--upload-pack=x y' })).rejects.toThrow(WorkspaceRefusal);
-    expect(readdirSync(join(root, 'repos', 'acme', 'widgets')).filter((name) => !name.endsWith('.lock'))).toEqual([]);
+    expect(readdirSync(join(root, 'repos', 'acme', 'widgets@42')).filter((name) => !name.endsWith('.lock'))).toEqual([]);
   });
 
   it('waits out an outage, keeping the clone it has', async () => {
@@ -116,7 +116,7 @@ describe('a managed clone', () => {
   });
 
   it('is not mistaken for one when a crash left it half made', async () => {
-    const at = join(root, 'repos', 'acme', 'widgets');
+    const at = join(root, 'repos', 'acme', 'widgets@42');
     mkdirSync(join(at, '1.incoming-dead', '.git'), { recursive: true });
     mkdirSync(join(at, '1.removing-dead', '.git'), { recursive: true });
     const clone = await visit('job-1');
@@ -135,8 +135,8 @@ describe('a managed clone', () => {
     rmSync(join(clone, '.git', 'HEAD'));
     expect(await visit('job-3')).toBe(clone);
     expect(git(clone, 'status', '--porcelain')).toBe('');
-    const aside = readdirSync(join(root, 'repos', 'acme', 'widgets')).find((name) => name.startsWith('1.damaged-'))!;
-    expect(existsSync(join(root, 'repos', 'acme', 'widgets', aside, tree, 'README.md'))).toBe(true);
+    const aside = readdirSync(join(root, 'repos', 'acme', 'widgets@42')).find((name) => name.startsWith('1.damaged-'))!;
+    expect(existsSync(join(root, 'repos', 'acme', 'widgets@42', aside, tree, 'README.md'))).toBe(true);
     expect(lines.at(-1)).toMatch(/^cloned/);
     expect(lines.at(-2)).toContain('The trees in it are kept at');
   });
@@ -233,6 +233,16 @@ describe('a managed clone', () => {
 });
 
 describe('a repo\'s directory', () => {
+  it('is not shared with another repo that took its name', async () => {
+    const clone = await visit('job-1');
+    leaveTree(clone, 'job-1');
+    const successor = await visit('job-1', { repoId: '43' });
+    expect(successor).toBe(join(root, 'repos', 'acme', 'widgets@43', '1'));
+    expect(existsSync(join(successor, '.corellia'))).toBe(false);
+    expect(await visit('job-2', { repoId: null })).toBe(join(root, 'repos', 'acme', 'widgets', '1'));
+    await expect(visit('job-3', { repoId: '42/../43' })).rejects.toThrow(WorkspaceRefusal);
+  });
+
   it.each(['../../etc', 'acme/..', 'acme/.', './x', 'acme', 'a/b/c', '/etc/passwd', 'acme/', 'acme/wid gets', 'acme/a\\b', '-x/y', 'acme/x\0y'])(
     'is refused for %j, which is no owner/name',
     async (repo) => {
@@ -248,7 +258,7 @@ describe('workers sharing a root', () => {
     expect(a.repoRoot).not.toBe(b.repoRoot);
     await a.release();
     await b.release();
-    expect(await visit('job-c')).toBe(join(root, 'repos', 'acme', 'widgets', '1'));
+    expect(await visit('job-c')).toBe(join(root, 'repos', 'acme', 'widgets@42', '1'));
   });
 
   it('send a job back to the clone that has its worktree', async () => {

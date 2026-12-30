@@ -42,6 +42,8 @@ export interface OrgMembership {
 /** One user's permission on one repo, and the org whose installation covers it. */
 export interface RepoGrant {
   repo: string;
+  /** GitHub's id for the repo, which its name can pass from. */
+  repoId: string;
   orgId: string;
   permission: RepoPermission;
 }
@@ -134,7 +136,7 @@ export class AccessDirectory {
         .where(eq(corelliaMemberships.userId, userId))
         .orderBy(corelliaOrgs.login),
       await tx
-        .select({ repo: corelliaRepoAccess.repo, orgId: corelliaRepoAccess.orgId, permission: corelliaRepoAccess.permission })
+        .select({ repo: corelliaRepoAccess.repo, repoId: corelliaRepoAccess.repoId, orgId: corelliaRepoAccess.orgId, permission: corelliaRepoAccess.permission })
         .from(corelliaRepoAccess)
         .innerJoin(corelliaOrgs, eq(corelliaOrgs.id, corelliaRepoAccess.orgId))
         .where(and(eq(corelliaRepoAccess.userId, userId), eq(corelliaOrgs.status, 'active'))),

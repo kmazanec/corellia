@@ -9,7 +9,7 @@
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { CI_KEY, failingCiProposal, issueKey, issueProposal } from '../factory.js';
+import { CI_KEY, failingCiProposal, issueKey, issueProposal, repoFields } from '../factory.js';
 import type { PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import { readyRepo, readyRepos, type ReadyRepo } from '../proposals/ready-repos.js';
 import type { BranchHead, GitHubReader, OpenIssue } from './github-reader.js';
@@ -80,7 +80,7 @@ export class GitHubSignals {
   async #ci(repo: ReadyRepo, { sha }: BranchHead): Promise<void> {
     const ci = await this.#github.ciState(repo, sha);
     if (ci.state === 'failing') await this.#proposals.offer(failingCiProposal(repo, { sha, checks: ci.checks }));
-    if (ci.state === 'passing') await this.#proposals.resolve({ repo: repo.repo, dedupeKey: CI_KEY }, 'CI passes on the default branch again');
+    if (ci.state === 'passing') await this.#proposals.resolve({ ...repoFields(repo), dedupeKey: CI_KEY }, 'CI passes on the default branch again');
   }
 
   async #issue(repo: ReadyRepo, number: number): Promise<void> {
@@ -107,15 +107,15 @@ export class GitHubSignals {
   }
 
   async #withdrawUnlisted(repo: ReadyRepo, listed: ReadonlySet<string>): Promise<void> {
-    for (const { state, proposal } of await this.#proposals.list()) {
+    for (const { proposal } of await this.#proposals.list({ places: [repoFields(repo)], state: 'open' })) {
       const key = proposal.dedupeKey ?? '';
-      if (state !== 'open' || proposal.repo !== repo.repo || !key.startsWith(issueKey('')) || listed.has(key)) continue;
+      if (!key.startsWith(issueKey('')) || listed.has(key)) continue;
       await this.#withdrawIssue(repo, key.slice(issueKey('').length));
     }
   }
 
   async #withdrawIssue(repo: ReadyRepo, number: number | string): Promise<void> {
-    await this.#proposals.withdraw({ repo: repo.repo, dedupeKey: issueKey(number) }, `issue #${number} is closed or no longer labelled "${this.#label}"`);
+    await this.#proposals.withdraw({ ...repoFields(repo), dedupeKey: issueKey(number) }, `issue #${number} is closed or no longer labelled "${this.#label}"`);
   }
 
   /** GitHub compares label names without regard to case. */

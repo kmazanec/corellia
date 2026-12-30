@@ -8,6 +8,10 @@ import { z } from '@hono/zod-openapi';
 
 import { externalNeedsProblem } from '../factory.js';
 import type { JobWait as JobWaitShape } from '../read-model/job-wait.js';
+import { ID_MAX, LINE_MAX, LIST_MAX, PATH_MAX, TEXT_MAX, URL_MAX } from './limits.js';
+
+/** What looks something up in the database: anything but the one character Postgres has no place for. */
+const NAME = /^[^\0]+$/;
 
 export const GoalState = z
   .enum(['done', 'failed', 'blocked', 'parked', 'running'])
@@ -32,6 +36,7 @@ export const JobWait: z.ZodType<JobWaitShape> = z
 export const JobQueueView = z
   .object({
     repo: z.string(),
+    repoId: z.string().nullable().openapi({ description: "GitHub's id for the repo, which it keeps when it is renamed; null when the factory was not told it" }),
     orgId: z.string().nullable().openapi({ description: "The org the job belongs to; null for the operator's own jobs" }),
     commissionedBy: z.string().nullable().openapi({ description: 'The GitHub login that commissioned it' }),
     workerId: z.string().nullable(),
@@ -104,37 +109,46 @@ export const RepoView = z
 
 export const Budget = z
   .object({
-    attempts: z.number().int().positive(),
-    tokens: z.number().int().positive(),
-    toolCalls: z.number().int().positive(),
-    wallClockMs: z.number().int().positive(),
+    attempts: z.number().int().positive().max(100),
+    tokens: z.number().int().positive().max(1_000_000_000),
+    toolCalls: z.number().int().positive().max(1_000_000),
+    wallClockMs: z.number().int().positive().max(30 * 24 * 60 * 60_000),
   })
   .openapi('Budget');
 
 /** What the product needs from outside the repo. The members give the document its shape; {@link CommissionRequest} holds them to the factory's rule. */
 export const ExternalNeeds = z
   .looseObject({
-    hosts: z.array(z.string()).optional().openapi({ description: 'Exact host names files may be downloaded from; the host of each asset is allowed already' }),
-    assets: z.array(z.looseObject({ url: z.string(), path: z.string(), sha256: z.string().optional() })).optional().openapi({ description: 'Files to download, each to a repo-relative path' }),
+    hosts: z.array(z.string().max(300)).max(LIST_MAX).optional().openapi({ description: 'Exact host names files may be downloaded from; the host of each asset is allowed already' }),
+    assets: z
+      .array(z.looseObject({ url: z.string().max(URL_MAX), path: z.string().max(PATH_MAX), sha256: z.string().max(64).optional() }))
+      .max(LIST_MAX)
+      .optional()
+      .openapi({ description: 'Files to download, each to a repo-relative path' }),
     facts: z
-      .array(z.looseObject({ id: z.string(), question: z.string(), sources: z.array(z.string()).optional() }))
+      .array(z.looseObject({ id: z.string().max(200), question: z.string().max(LINE_MAX), sources: z.array(z.string().max(URL_MAX)).max(LIST_MAX).optional() }))
+      .max(LIST_MAX)
       .optional()
       .openapi({ description: 'Values to look up and cite rather than recall' }),
   })
   .openapi('ExternalNeeds');
 
+const Constraints = z.array(z.string().trim().min(1).max(LINE_MAX)).max(LIST_MAX);
+const Scope = z.array(z.string().trim().min(1).max(PATH_MAX)).max(LIST_MAX);
+
 export const CommissionRequest = z
   .object({
     id: z
       .string()
-      .regex(/^[a-z0-9][a-z0-9-]{2,79}$/, 'lowercase kebab-case, 3-80 characters')
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9-]{2,}$/, 'lowercase kebab-case, 3-80 characters')
       .optional()
       .openapi({ description: 'Defaults to a slug of the title plus a short suffix. Only the operator token may choose one' }),
     title: z.string().trim().min(3).max(200),
-    repo: z.string().min(1).openapi({ description: "An enabled repo, or for the operator's own jobs one a worker is pinned to (see GET /repos)" }),
-    description: z.string().trim().min(1).openapi({ description: 'What should exist when done: behaviour, not implementation' }),
-    constraints: z.array(z.string().trim().min(1)).default([]),
-    scope: z.array(z.string().trim().min(1)).default([]).openapi({ description: 'Path prefixes the job owns; empty means the whole repo' }),
+    repo: z.string().min(1).max(201).regex(NAME).openapi({ description: "An enabled repo, or for the operator's own jobs one a worker is pinned to (see GET /repos)" }),
+    description: z.string().trim().min(1).max(TEXT_MAX).openapi({ description: 'What should exist when done: behaviour, not implementation' }),
+    constraints: Constraints.default([]),
+    scope: Scope.default([]).openapi({ description: 'Path prefixes the job owns; empty means the whole repo' }),
     intent: z.enum(['production', 'spike', 'characterization']).default('production'),
     spendCeilingUsd: z.number().positive().max(1000).optional(),
     budget: Budget.optional(),
@@ -189,7 +203,7 @@ export const ProposalView = z
   })
   .openapi('Proposal');
 
-const Revision = z.number().int().positive().openapi({ description: 'The revision the decision was made on' });
+const Revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).openapi({ description: 'The revision the decision was made on' });
 
 /** Unknown members are refused, so nobody believes they changed something they may not. */
 export const AcceptProposalRequest = z
@@ -199,8 +213,8 @@ export const AcceptProposalRequest = z
       .strictObject({
         title: CommissionRequest.shape.title.optional(),
         description: CommissionRequest.shape.description.optional(),
-        constraints: z.array(z.string().trim().min(1)).optional(),
-        scope: z.array(z.string().trim().min(1)).optional(),
+        constraints: Constraints.optional(),
+        scope: Scope.optional(),
         intent: z.enum(['production', 'spike', 'characterization']).optional(),
         budget: Budget.optional(),
         spendCeilingUsd: CommissionRequest.shape.spendCeilingUsd,
@@ -281,11 +295,16 @@ export const Org = z
   })
   .openapi('Org');
 
-export const OrgMembership = Org.extend({ role: z.enum(['member', 'admin']) }).openapi('OrgMembership');
+export const OrgMembership = Org.extend({
+  role: z.enum(['collaborator', 'member', 'admin']).openapi({
+    description: "`collaborator`: outside the org, with access to some of its repos. May use those, and is refused the org's spend, billing, caps, and keys",
+  }),
+}).openapi('OrgMembership');
 
-export const JobId = z.string().min(1).openapi({ param: { name: 'jobId', in: 'path' } });
-export const ProposalId = z.string().min(1).openapi({ param: { name: 'proposalId', in: 'path' } });
-export const GoalId = z.string().min(1).openapi({ param: { name: 'goalId', in: 'path' } });
+export const JobId = z.string().max(ID_MAX).regex(NAME).openapi({ param: { name: 'jobId', in: 'path' } });
+export const ProposalId = z.string().max(ID_MAX).regex(NAME).openapi({ param: { name: 'proposalId', in: 'path' } });
+export const GoalId = z.string().max(ID_MAX).regex(NAME).openapi({ param: { name: 'goalId', in: 'path' } });
+export const OrgId = z.string().regex(/^\d{1,20}$/, 'not a GitHub account id').openapi({ param: { name: 'orgId', in: 'path' }, description: 'The GitHub account id' });
 
 export const ErrorBody = z.object({ error: z.string() }).openapi('Error');
 

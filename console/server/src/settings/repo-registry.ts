@@ -6,8 +6,8 @@
  * installation no longer covers it. Losing access is final until an admin
  * enables the repo again; nothing GitHub sends can enable one.
  *
- * A repo is known by GitHub's id, so a rename moves its registration and a new
- * repo that takes over an old name does not inherit one. Each change of standing
+ * A repo is known by GitHub's id, so a rename moves its registration and jobs, and
+ * a new repo that takes over an old name inherits neither. Each change of standing
  * is committed together with its `repo-status-changed` event.
  */
 
@@ -20,7 +20,7 @@ import { appendEvent, readRepoSettings, validateDeclaredCaptures, type DeclaredC
 import type { Db } from '../identity/org-records.js';
 import { parseRepoSlug, repoKey } from '../identity/repo-slug.js';
 import type { GitHubRepos, RepoFacts } from './github-repos.js';
-import { renameRepos, vacateName } from './repo-names.js';
+import { renameRepos, takeName } from './repo-names.js';
 
 export type RegisteredRepo = typeof corelliaRepos.$inferSelect;
 
@@ -96,10 +96,10 @@ export class RepoRegistry {
       if (known === undefined || known.orgId !== org.id) {
         // A repo that moved to another org starts over: its settings were another admin's.
         if (known !== undefined) await tx.delete(corelliaRepos).where(eq(corelliaRepos.githubId, facts.githubId));
-        await vacateName(tx, facts.slug, facts.githubId);
+        await takeName(tx, facts, now);
         await tx.insert(corelliaRepos).values({ ...standing, ...described(facts), slug: facts.slug, githubId: facts.githubId, orgId: org.id, createdAt: now });
       } else {
-        await adopt(tx, known, facts);
+        await adoptAll(tx, [{ row: known, found: facts }], now);
         await tx.update(corelliaRepos).set(standing).where(eq(corelliaRepos.githubId, facts.githubId));
       }
       if (known?.status !== 'ready' || known.orgId !== org.id) await announce(facts.slug, 'enabled', actor);
@@ -192,7 +192,7 @@ export class RepoRegistry {
         const found = facts.get(row.githubId);
         return found ? [{ row, found }] : [];
       });
-      await adoptAll(tx, orgId, covered);
+      await adoptAll(tx, covered, this.#now());
       for (const { row } of covered) await tx.update(corelliaRepos).set({ lastSyncedAt: readAt }).where(eq(corelliaRepos.githubId, row.githubId));
       for (const { githubId, slug, status } of rows) {
         if (facts.get(githubId) || status === 'disabled') continue;
@@ -227,12 +227,10 @@ async function keptCurrent(db: Db, orgId: string): Promise<(RegisteredRepo & { g
 
 const described = (facts: RepoFacts) => ({ defaultBranch: facts.defaultBranch, stack: { language: facts.language } });
 
-const adopt = (tx: Db, row: RegisteredRepo, found: RepoFacts): Promise<void> => adoptAll(tx, row.orgId, [{ row, found }]);
-
 /** Take GitHub's current names and descriptions for repos already registered. */
-async function adoptAll(tx: Db, orgId: string, repos: readonly { row: RegisteredRepo; found: RepoFacts }[]): Promise<void> {
+async function adoptAll(tx: Db, repos: readonly { row: RegisteredRepo; found: RepoFacts }[], now: number): Promise<void> {
   const renames = repos.filter(({ row, found }) => row.slug !== found.slug);
-  await renameRepos(tx, orgId, renames.map(({ row, found }) => ({ githubId: found.githubId, from: row.slug, to: found.slug })));
+  await renameRepos(tx, renames.map(({ row, found: { githubId, slug } }) => ({ githubId, from: row.slug, slug })), now);
   for (const { row, found } of repos) {
     const { defaultBranch, stack } = described(found);
     await tx

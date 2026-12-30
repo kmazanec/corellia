@@ -20,6 +20,7 @@ import {
   type WorkerRecord,
 } from '../contract/jobs.js';
 import { scopesOverlap } from '../listener/scope-overlap.js';
+import { ceilingSpent, onWhatIsLeft } from './job-ceiling.js';
 import { capProblem, cappedCeilingUsd, type OrgBudget } from './spend-caps.js';
 import { allowanceUsd, type Envelope } from './standing-envelope.js';
 
@@ -27,6 +28,8 @@ import { allowanceUsd, type Envelope } from './standing-envelope.js';
 export interface RepoRegistration {
   orgId: string;
   status: string;
+  /** Which repo it is, whatever its name. Absent when the registry does not say. */
+  githubId?: string | null;
 }
 
 export interface ClaimFacts {
@@ -41,13 +44,26 @@ export interface ClaimFacts {
   workers: readonly WorkerRecord[];
   /** When each job put off by an outage may be tried again, by job id. */
   deferredUntil: ReadonlyMap<string, number>;
+  /** What each job's earlier runs spent, by job id, in micro-dollars. One without an entry spent nothing. */
+  spentMicros: ReadonlyMap<string, number>;
 }
 
 type Claimer = Pick<WorkerRecord, 'id' | 'repos'>;
 
 /** The job `worker` should take next, or null. */
 export function nextJobFor(worker: Claimer, facts: ClaimFacts): JobRecord | null {
-  return queued(facts).find((job) => mayTake(worker, job, facts) && !holdOn(job, facts)) ?? null;
+  const spent = outOfMoney(facts);
+  return queued(facts).find((job) => !spent.has(job.id) && mayTake(worker, job, facts) && !holdOn(job, facts)) ?? null;
+}
+
+/** The queued jobs whose earlier runs left nothing of their ceiling, by id, each with what to tell a person. A claim ends them. */
+export function outOfMoney({ active, spentMicros }: ClaimFacts): Map<string, string> {
+  return new Map(
+    active.flatMap((job) => {
+      const problem = job.state === 'queued' ? ceilingSpent(job, spentMicros.get(job.id) ?? 0) : null;
+      return problem === null ? [] : [[job.id, problem]];
+    }),
+  );
 }
 
 /** Every queued job no live worker may take, and why. */
@@ -140,7 +156,11 @@ function holdOn(job: JobRecord, facts: ClaimFacts): Hold | null {
   );
 }
 
-/** A registered repo must be ready. An unregistered one runs only jobs no org owns: a fleet pinned to its own checkout. */
+/**
+ * A registered repo must be ready, and be the repo the job was queued for: names
+ * pass from one repo to another. An unregistered one runs only jobs no org owns:
+ * a fleet pinned to its own checkout.
+ */
 function registryHold(job: JobRecord, facts: ClaimFacts): Hold | null {
   const repo = facts.registry.get(job.repo);
   if (!repo) return job.orgId === null ? null : hold('repo-not-ready', `${job.repo} is not registered.`);
@@ -148,7 +168,10 @@ function registryHold(job: JobRecord, facts: ClaimFacts): Hold | null {
   if (job.orgId !== null && job.orgId !== repo.orgId) {
     return hold('repo-not-ready', `${job.repo} is not registered to the org that owns this job.`);
   }
-  return null;
+  // An operator's job from before the repo was registered names no repo but this one.
+  const isAnyones = job.repoId === null && job.orgId === null;
+  if (isAnyones || job.repoId === (repo.githubId ?? null)) return null;
+  return hold('repo-not-ready', `${job.repo} is now the name of another repo than the one this job was queued for.`);
 }
 
 function deferralHold(job: JobRecord, facts: ClaimFacts): Hold | null {
@@ -208,10 +231,14 @@ function isRunning(job: JobRecord, now: number): boolean {
   return job.state === 'running' && job.leaseUntil !== null && job.leaseUntil >= now;
 }
 
-/** Queued jobs in claim order: product before anything else, then oldest first. */
+/**
+ * Queued jobs in claim order, each asking only for what its earlier runs left of
+ * its ceiling: product before anything else, then oldest first.
+ */
 function queued(facts: ClaimFacts): JobRecord[] {
   const rank = (j: JobRecord) => (j.kind === 'product' ? 0 : 1);
   return facts.active
     .filter((j) => j.state === 'queued')
+    .map((j) => onWhatIsLeft(j, facts.spentMicros.get(j.id) ?? 0))
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }

@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Two security reviews** of the wave found 22 problems, all fixed. Ids decide who a person
+  and a repo are, a job another worker took stops, a tool's path is judged by where it leads,
+  the commit that was scanned is the one pushed, and a job's ceiling covers all its runs.
+  `improvement-loop-on-the-queue` → fixed-pending-live-proof: an improvement job reads the
+  product repo's memory before it adds to it. Filed: `git-lfs-files-not-delivered`.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/20-security-reviews.md).
 - **Repo knowledge in deployment** landed (ADR-065). The daemon and workers map a repo
   before they plan, and later jobs reuse the map from any clone or worker. Learning is held
   to a third of a job's budget. `knowledge-gate-off-in-deployment` → partially-fixed: the

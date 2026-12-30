@@ -60,7 +60,9 @@ export const corelliaJobs = pgTable('corellia_jobs', {
   detail: text('detail'),
   kind: text('kind').$type<JobKind>().notNull().default('product'),
   orgId: text('org_id'),
+  repoId: text('repo_id'),
   commissionedBy: text('commissioned_by'),
+  commissionedById: text('commissioned_by_id'),
   keySource: text('key_source').$type<ModelKeySource>(),
 });
 
@@ -76,7 +78,8 @@ export const corelliaWorkers = pgTable('corellia_workers', {
 /** An installation's standing on GitHub. */
 export type OrgStatus = 'active' | 'suspended' | 'uninstalled';
 export type AccountType = 'Organization' | 'User';
-export type OrgRole = 'member' | 'admin';
+/** `collaborator`: outside the org, with access to some of its repos and to nothing of the org's own. */
+export type OrgRole = 'collaborator' | 'member' | 'admin';
 /** A user's GitHub permission on one repo; `write` and above may spend model budget. */
 export type RepoPermission = 'read' | 'write' | 'admin';
 /** Only a `ready` repo takes jobs. `revoked`: the installation no longer covers it. */
@@ -139,6 +142,7 @@ export const corelliaRepoAccess = pgTable(
   {
     userId: text('user_id').notNull(),
     repo: text('repo').notNull(),
+    repoId: text('repo_id').notNull(),
     orgId: text('org_id').notNull(),
     permission: text('permission').$type<RepoPermission>().notNull(),
     verifiedAt: bigint('verified_at', { mode: 'number' }).notNull(),
@@ -210,12 +214,12 @@ export const corelliaSpendCaps = pgTable(
   {
     orgId: text('org_id').notNull(),
     scope: text('scope').$type<CapScope>().notNull(),
-    login: text('login').notNull().default(''),
+    userId: text('user_id').notNull().default(''),
     capMicros: bigint('cap_micros', { mode: 'number' }).notNull(),
     setBy: text('set_by').notNull(),
     setAt: bigint('set_at', { mode: 'number' }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.scope, t.login] })],
+  (t) => [primaryKey({ columns: [t.orgId, t.scope, t.userId] })],
 );
 
 export const corelliaSpend = pgTable(
@@ -224,7 +228,7 @@ export const corelliaSpend = pgTable(
     jobId: text('job_id').notNull(),
     run: integer('run').notNull(),
     orgId: text('org_id').notNull(),
-    login: text('login'),
+    userId: text('user_id'),
     keySource: text('key_source').$type<ModelKeySource>(),
     costMicros: bigint('cost_micros', { mode: 'number' }).notNull(),
     countedMicros: bigint('counted_micros', { mode: 'number' }).notNull(),

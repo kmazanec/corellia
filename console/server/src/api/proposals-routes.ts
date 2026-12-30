@@ -7,11 +7,11 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 
-import type { ProposalRecord } from '../factory.js';
+import type { Proposal, ProposalRecord } from '../factory.js';
 import type { Decider, DecisionResult, PgProposalQueue } from '../proposals/pg-proposal-queue.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import type { ApiEnv } from './auth.js';
-import { requireDecidableProposal, requireVisibleProposal, seesProposal, viewFor } from './authorization.js';
+import { requireDecidableProposal, requireVisibleProposal, seesSpend, viewFor } from './authorization.js';
 import { AcceptProposalRequest, ErrorBody, JobView, ProposalId, ProposalState, ProposalView, refusals, RejectProposalRequest } from './schemas.js';
 import { apiRouter, wire } from './wire.js';
 
@@ -73,8 +73,9 @@ export function proposalsRoutes(model: ReadModel, proposals: PgProposalQueue | u
       const view = await viewFor(c);
       if (!proposals) return c.json(noQueue, 503);
       const { state } = c.req.valid('query');
-      const shown = (await proposals.list()).filter((r) => seesProposal(view, r) && (state === undefined || r.state === state));
-      return c.json({ proposals: shown.reverse().slice(0, PAGE).map(proposalView) }, 200);
+      const visible = view.factoryAdmin ? {} : { places: view.grants };
+      const shown = await proposals.list({ ...visible, ...(state === undefined ? {} : { state }), newest: PAGE });
+      return c.json({ proposals: shown.reverse().map(proposalView) }, 200);
     })
     .openapi(read, async (c) => {
       if (!proposals) return c.json(noQueue, 503);
@@ -85,7 +86,7 @@ export function proposalsRoutes(model: ReadModel, proposals: PgProposalQueue | u
       if (!proposals) return c.json(noQueue, 503);
       const { proposal } = await requireDecidableProposal(c, proposals, c.req.valid('param').proposalId);
       const { revision, edits } = c.req.valid('json');
-      const result = await proposals.accept(proposal.id, decider(c, revision), edits);
+      const result = await proposals.accept(proposal.id, await decider(c, proposal, revision), edits);
       if (!result.ok) return c.json({ error: result.message }, statusOf(result));
       await model.sync();
       return c.json({ proposal: proposalView(result.record), job: wire(JobView, model.job(proposal.commission.id)) }, 200);
@@ -94,15 +95,15 @@ export function proposalsRoutes(model: ReadModel, proposals: PgProposalQueue | u
       if (!proposals) return c.json(noQueue, 503);
       const { proposal } = await requireDecidableProposal(c, proposals, c.req.valid('param').proposalId);
       const { revision, reason } = c.req.valid('json');
-      const result = await proposals.reject(proposal.id, decider(c, revision), reason);
+      const result = await proposals.reject(proposal.id, await decider(c, proposal, revision), reason);
       if (!result.ok) return c.json({ error: result.message }, result.error === 'not-found' ? 404 : 409);
       return c.json({ proposal: proposalView(result.record) }, 200);
     });
 }
 
-function decider(c: Context<ApiEnv>, revision: number): Decider {
-  const login = c.get('caller').user?.login;
-  return { by: login ?? OPERATOR_ACTOR, login, revision };
+async function decider(c: Context<ApiEnv>, { orgId }: Proposal, revision: number): Promise<Decider> {
+  const user = c.get('caller').user ?? undefined;
+  return { by: user?.login ?? OPERATOR_ACTOR, user, seesSpend: orgId === undefined || (await seesSpend(c, orgId)), revision };
 }
 
 const statusOf = ({ error }: Extract<DecisionResult, { ok: false }>) => ({ 'not-found': 404, conflict: 409, invalid: 422 } as const)[error];

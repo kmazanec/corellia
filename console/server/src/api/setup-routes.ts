@@ -42,6 +42,7 @@ const beginApp = createRoute({
             .object({
               organization: z
                 .string()
+                .max(39)
                 .refine(isAccountLogin, 'not a GitHub organization name')
                 .optional()
                 .openapi({ description: 'The organization to own the App; the personal account of whoever creates it when absent' }),

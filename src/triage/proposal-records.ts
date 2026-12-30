@@ -24,15 +24,23 @@ export interface ProposalRecord {
   resolved: boolean;
 }
 
-/** The event types {@link projectProposals} reads. */
-export const PROPOSAL_EVENTS = ['proposal-filed', 'proposal-updated', 'proposal-decided', 'signal-received'] as const satisfies FactoryEvent['type'][];
+/** Whose a proposal is: an org's repo. */
+export type Place = Pick<Proposal, 'repo' | 'repoId' | 'orgId'>;
 
-/** What a proposal is about, across every repo: its repo and its dedupe key. */
-export type Subject = Pick<Proposal, 'repo' | 'dedupeKey'>;
+/** What a proposal is about: whose it is, and its dedupe key. */
+export type Subject = Place & Pick<Proposal, 'dedupeKey'>;
+
+/**
+ * One string per {@link Place}. The repo is GitHub's id where that is known, so
+ * a renamed repo keeps its proposals and a new one of the old name has none.
+ */
+export function placeKey({ repo, repoId, orgId }: Place): string {
+  return `${orgId ?? ''}/${repoId ?? repo ?? ''}`;
+}
 
 /** The `signalId` of a sighting of `subject` with this evidence. */
-export function signalId({ repo, dedupeKey }: Subject, evidence: string): string {
-  return `${repo ?? ''}:${dedupeKey ?? ''}@${evidence}`;
+export function signalId(subject: Subject, evidence: string): string {
+  return `${placeKey(subject)}:${subject.dedupeKey ?? ''}@${evidence}`;
 }
 
 /** The evidence part of the {@link signalId} that says a problem ended. No digest is spelled this way. */

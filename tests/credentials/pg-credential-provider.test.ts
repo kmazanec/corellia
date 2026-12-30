@@ -145,6 +145,14 @@ describe.skipIf(!DB_URL)('PgCredentialProvider', () => {
       expect((await p.gitFor(jobFor('1')))?.token).toBe('ghs_minted2');
     });
 
+    it('is for the very repo the job was queued for, whichever repo has the name now', async () => {
+      const p = provider();
+      const tokenFor = async (repoId: string) => (await p.gitFor({ ...jobFor('1'), repoId }))?.token;
+      expect([await tokenFor('42'), await tokenFor('43'), await tokenFor('42')]).toEqual(['ghs_minted1', 'ghs_minted2', 'ghs_minted1']);
+      expect(github.calls.map((c) => c.body)).toMatchObject([{ repository_ids: [42] }, { repository_ids: [43] }]);
+      expect(github.calls[0]!.body).not.toHaveProperty('repositories');
+    });
+
     it('is never minted for a repo of another account', async () => {
       expect(await refusalOf(provider().forJob(jobFor('1', 'other/widgets')))).toMatch(/does not belong to Acme/);
       expect(await provider().gitFor(jobFor('1', 'other/widgets'))).toBeNull();
