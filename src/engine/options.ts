@@ -121,7 +121,20 @@ export interface EngineOptions {
    * implementations while tests inject synthetic stubs.
    */
   knowledge?: EngineKnowledge;
+  /**
+   * Records what a passing learn goal learned when {@link knowledge} does not.
+   * The coverage gate is a run-mode choice; keeping what a run was asked to learn
+   * is not, so a refresh leaves its artifacts behind either way.
+   */
+  recordLearned?: RecordLearned;
 }
+
+/**
+ * Put a learn goal's artifact on record. `repoRoot` is the repo the tree works
+ * on, when it has a worktree: the key an artifact is filed under, which is a
+ * fact about the run and not the model's to say.
+ */
+export type RecordLearned = (goal: Goal, artifact: Artifact, repoRoot?: string) => Promise<void>;
 
 /**
  * What one job brings to an engine that outlives it (ADR-053): a brain built on
@@ -182,7 +195,7 @@ export interface EngineKnowledge {
    * Optional: tests that do not exercise persistence omit it. When absent, a
    * passing learn leaf emits exactly as before (no knowledge event appended).
    */
-  persist?: (goal: Goal, artifact: Artifact) => Promise<void>;
+  persist?: RecordLearned;
   /**
    * The dive->build knowledge handoff (ADR-040). Return the FULL RegionFacts a
    * deep-dive-region produced for any region overlapping `scope` -- the actual

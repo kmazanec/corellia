@@ -149,6 +149,8 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `memory-evicted: ${e.memoryId} (${e.reason})`;
     case 'proposal-filed':
       return `proposal-filed (${e.proposal.source}): ${e.proposal.title}`;
+    case 'proposal-updated':
+      return `proposal-updated: ${e.proposal.id} — ${e.reason}`;
     case 'proposal-decided':
       return `proposal-decided: ${e.proposalId} ${e.decision} by ${e.by}${e.jobId ? ` → ${e.jobId}` : ''}`;
     case 'signal-received':

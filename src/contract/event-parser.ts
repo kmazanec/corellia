@@ -1,5 +1,5 @@
 import type { FactoryEvent } from './events.js';
-import type { KnowledgeCategory } from './knowledge.js';
+import { KNOWLEDGE_CATEGORIES } from './knowledge.js';
 
 type JsonObject = Record<string, unknown>;
 type EventEnvelope = JsonObject & { type: FactoryEvent['type']; at: number; goalId: string };
@@ -60,6 +60,7 @@ const EVENT_TYPES = new Set([
   'memory-conflict',
   'memory-evicted',
   'proposal-filed',
+  'proposal-updated',
   'proposal-decided',
   'signal-received',
   'merge-observed',
@@ -77,15 +78,7 @@ const OUTCOMES = new Set(['success', 'failure']);
 const TOOL_OUTCOMES = new Set(['ran', 'refused']);
 const STEP_OUTPUT_KINDS = new Set(['tool-calls', 'artifact']);
 const BUDGET_DIMENSIONS = new Set(['attempts', 'tokens', 'toolCalls', 'wallClockMs']);
-const KNOWLEDGE_CATEGORIES = new Set<KnowledgeCategory>([
-  'architecture',
-  'stack',
-  'conventions',
-  'design-system',
-  'deps',
-  'test-scaffold',
-  'credentials',
-]);
+const KNOWLEDGE_CATEGORY_SET: ReadonlySet<string> = new Set(KNOWLEDGE_CATEGORIES);
 const KNOWLEDGE_CHECK_OUTCOMES = new Set(['fresh', 'stale-validated', 'invalid']);
 const CHECKPOINTS = new Set(['decide', 'split', 'integrate']);
 const ROUND_OUTCOMES = new Set(['done', 'continue', 'halt-no-progress', 'halt-max-rounds', 'halt-ceiling', 'halt-deadline']);
@@ -94,6 +87,7 @@ const CONFLICT_RESOLUTIONS = new Set(['superseded', 'kept-existing', 'escalated'
 const EVICTION_REASONS = new Set(['contradicted', 'consolidated', 'decayed']);
 const PROPOSAL_DECISIONS = new Set(['approved', 'rejected']);
 const PROPOSAL_SOURCES = new Set(['finding', 'signal', 'backlog']);
+const JOB_KINDS = new Set(['product', 'improvement', 'maintenance']);
 const REPO_STATUSES = new Set(['enabled', 'disabled', 'revoked']);
 
 export function parseFactoryEvent(value: unknown): FactoryEvent | null {
@@ -180,7 +174,7 @@ const EVENT_VALIDATORS = {
   'knowledge-facts-written': (event) => hasObject(event, 'facts'),
   'knowledge-checked': (event) =>
     hasString(event, 'repoRoot') &&
-    hasSetValue(event, 'category', KNOWLEDGE_CATEGORIES) &&
+    hasSetValue(event, 'category', KNOWLEDGE_CATEGORY_SET) &&
     hasString(event, 'sha') &&
     hasSetValue(event, 'outcome', KNOWLEDGE_CHECK_OUTCOMES) &&
     hasOptionalSetValue(event, 'checkpoint', CHECKPOINTS),
@@ -225,7 +219,8 @@ const EVENT_VALIDATORS = {
     hasString(event, 'memoryId') &&
     hasSetValue(event, 'reason', EVICTION_REASONS) &&
     hasOptionalString(event, 'supersededBy'),
-  'proposal-filed': (event) => hasProposal(event),
+  'proposal-filed': (event) => hasProposal(event) && hasOptionalString(event, 'reason'),
+  'proposal-updated': (event) => hasProposal(event) && hasString(event, 'reason'),
   'proposal-decided': (event) =>
     hasString(event, 'proposalId') &&
     hasSetValue(event, 'decision', PROPOSAL_DECISIONS) &&
@@ -238,7 +233,7 @@ const EVENT_VALIDATORS = {
     hasString(event, 'sha') &&
     hasStringArray(event, 'paths') &&
     hasStringArray(event, 'categories') &&
-    (event['categories'] as string[]).every((c) => KNOWLEDGE_CATEGORIES.has(c as KnowledgeCategory)),
+    (event['categories'] as string[]).every((c) => KNOWLEDGE_CATEGORY_SET.has(c)),
   'repo-status-changed': (event) =>
     hasString(event, 'repo') && hasSetValue(event, 'status', REPO_STATUSES) && hasString(event, 'actor'),
 } satisfies Record<FactoryEvent['type'], EventValidator>;
@@ -318,7 +313,11 @@ function hasProposal(event: JsonObject): boolean {
     (p['repo'] === null || hasString(p, 'repo')) &&
     hasObject(p, 'commission') &&
     hasString(p, 'rationale') &&
-    hasStringArray(p, 'evidence')
+    hasStringArray(p, 'evidence') &&
+    hasOptionalString(p, 'orgId') &&
+    hasOptionalSetValue(p, 'jobKind', JOB_KINDS) &&
+    hasOptionalString(p, 'dedupeKey') &&
+    hasOptionalString(p, 'evidenceDigest')
   );
 }
 

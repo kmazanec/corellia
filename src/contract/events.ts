@@ -206,9 +206,17 @@ export type FactoryEvent =
   | { type: 'memory-conflict'; at: number; goalId: string; candidate: MemoryPointer; existingId: string; resolution: 'superseded' | 'kept-existing' | 'escalated'; reason: string }
   /** A memory left the retrievable set. The projection forgets; the log remembers. */
   | { type: 'memory-evicted'; at: number; goalId: string; memoryId: string; reason: 'contradicted' | 'consolidated' | 'decayed'; supersededBy?: string }
-  /** A non-commissioned root goal was filed for human triage (DESIGN.md "Admission"). */
-  | { type: 'proposal-filed'; at: number; goalId: string; proposal: Proposal }
-  /** A human decided a proposal. `jobId` is the root it became, when approved. */
+  /** A non-commissioned root goal was filed for triage (DESIGN.md "Admission"). `reason` is why triage held it. */
+  | { type: 'proposal-filed'; at: number; goalId: string; proposal: Proposal; reason?: string }
+  /**
+   * New evidence about work that is already proposed. `proposal` replaces the open
+   * one and keeps its id; whoever read the earlier version has to read it again.
+   */
+  | { type: 'proposal-updated'; at: number; goalId: string; proposal: Proposal; reason: string }
+  /**
+   * A proposal was decided. `by` is a GitHub login, or the factory itself under
+   * {@link TRIAGE_ACTOR}. `jobId` is the root it became, when approved.
+   */
   | { type: 'proposal-decided'; at: number; goalId: string; proposalId: string; decision: ProposalDecision; by: string; reason?: string; jobId?: string }
   /** An external system delivered a signal to the front door. */
   | { type: 'signal-received'; at: number; goalId: string; channel: string; signalId: string; summary: string }

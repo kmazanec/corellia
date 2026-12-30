@@ -37,10 +37,11 @@ export interface CommissionInput {
   budget: Budget;
   /**
    * The root goal's type when it is not `deliver-intent`. Set only by the
-   * factory, on the improvement work it commissions from itself (ADR-027);
-   * the front doors refuse it from a caller.
+   * factory: `improve-factory` on the improvement work it commissions from
+   * itself (ADR-027), `map-repo` on a refresh of knowledge a merge outdated
+   * (ADR-055). The front doors refuse it from a caller.
    */
-  rootType?: 'improve-factory';
+  rootType?: 'improve-factory' | 'map-repo';
   /** Judge-strictness dial; defaults to 'production'. */
   intent?: Intent;
   /**

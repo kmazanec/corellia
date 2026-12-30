@@ -83,6 +83,8 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
     { type: 'memory-conflict', candidate, existingId: 'm1', resolution: 'escalated', reason: 'opposite claims' },
     { type: 'memory-evicted', memoryId: 'm1', reason: 'contradicted', supersededBy: 'm2' },
     { type: 'proposal-filed', proposal },
+    { type: 'proposal-filed', proposal: { ...proposal, orgId: '7', jobKind: 'maintenance', dedupeKey: 'k', evidenceDigest: 'd' }, reason: 'waits' },
+    { type: 'proposal-updated', proposal, reason: 'newer evidence' },
     { type: 'proposal-decided', proposalId: 'p1', decision: 'approved', by: 'keith', jobId: 'p1' },
     { type: 'signal-received', channel: 'alerts', signalId: 's1', summary: 'error rate up' },
     { type: 'merge-observed', repo: 'o/r', sha: 'abc', paths: ['src/a.ts'], categories: ['stack'] },
@@ -95,6 +97,8 @@ describe('parseFactoryEvent — front-door and external-world events', () => {
 
   const rejected: Array<[string, Record<string, unknown>]> = [
     ['an unknown proposal source', { type: 'proposal-filed', proposal: { ...proposal, source: 'factory' } }],
+    ['an unknown job kind', { type: 'proposal-filed', proposal: { ...proposal, jobKind: 'urgent' } }],
+    ['an update that does not say why', { type: 'proposal-updated', proposal }],
     ['a proposal with no commission', { type: 'proposal-filed', proposal: { ...proposal, commission: undefined } }],
     ['an unknown decision', { type: 'proposal-decided', proposalId: 'p1', decision: 'maybe', by: 'keith' }],
     ['an unattributed decision', { type: 'proposal-decided', proposalId: 'p1', decision: 'approved' }],

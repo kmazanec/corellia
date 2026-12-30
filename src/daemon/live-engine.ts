@@ -32,6 +32,7 @@ import { createRegistry } from '../library/registry.js';
 import { starterTypes } from '../library/starter-types.js';
 import {
   assembleKnowledgeWiring,
+  learnedRecorder,
   rebindKnowledgeScan,
   type SandboxConfig,
 } from '../engine/assembly.js';
@@ -92,9 +93,9 @@ export interface LiveEngineOptions {
   /** The brain to think with; defaults to {@link buildLiveBrain} on the process environment. */
   brain?: Brain;
   /**
-   * When true, enable the knowledge COVERAGE GATE (comprehension minting, artifact
-   * persist). Enable for comprehension / eyes runs; disable for deliver / implement
-   * runs where coverage is not the goal.
+   * When true, enable the knowledge COVERAGE GATE (comprehension minting). Enable
+   * for comprehension / eyes runs; disable for deliver / implement runs where
+   * coverage is not the goal. What a learn goal learns is recorded either way.
    *
    * Note this is the gate only. The five read-only retrieval TOOLS (find_symbol,
    * find_exemplar, conventions_for, stack_versions, impact) are a per-leaf
@@ -178,6 +179,7 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
       external: { ...buildExternalAccess(), ...opts.sandbox.external },
     },
     goldenCapture: opts.goldenCapture ?? true,
+    recordLearned: learnedRecorder(opts.store, registry),
     ...(opts.patterns !== undefined ? { patterns: opts.patterns } : {}),
   };
 

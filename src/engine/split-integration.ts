@@ -5,6 +5,7 @@ import type { CheckContext, GoalTypeDef, Registry } from '../contract/goal-type.
 import type { Artifact, Report } from '../contract/report.js';
 import type { Verdict } from '../contract/verdict.js';
 import { childShaFallback, mergeComprehensionArtifacts } from '../library/comprehend-merge.js';
+import { isKnowledgeRefresh } from '../library/knowledge-refresh.js';
 import { appendGoldenCandidate, enrichRubric } from './judge-support.js';
 
 export interface ComprehendMergeHandled {
@@ -77,6 +78,8 @@ export async function mergeComprehendChildArtifacts(params: {
 }): Promise<ComprehendMergeResult> {
   const comprehendType = comprehendMergeType(params.goal, params.typeDef);
   if (comprehendType === null) return { kind: 'skipped' };
+  // Each child of a refresh holds a category of its own and has recorded it; there is no one artifact to make.
+  if (isKnowledgeRefresh(params.goal)) return { kind: 'handled', mergedArtifact: null, blockers: [], findings: [] };
 
   const childArtifacts = params.childReports.map((report) => report.artifact);
   const headSha = await resolveMergeHeadSha({

@@ -32,6 +32,17 @@ export type KnowledgeCategory =
   | 'test-scaffold'
   | 'credentials';
 
+/** Every {@link KnowledgeCategory}, in the order lists of them are shown. */
+export const KNOWLEDGE_CATEGORIES = [
+  'architecture',
+  'stack',
+  'conventions',
+  'design-system',
+  'deps',
+  'test-scaffold',
+  'credentials',
+] as const satisfies readonly KnowledgeCategory[];
+
 /**
  * A single pointer into the repo: where to look, not what is there. The `note`
  * orients the reader to why this location matters; the body is fetched by
