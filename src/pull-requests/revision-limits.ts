@@ -6,6 +6,7 @@
 import type { JobState } from '../contract/jobs.js';
 import { remark } from './outside-text.js';
 import { inWords, isWords, type Outstanding, type Round } from './outstanding.js';
+import { wasOvertaken } from './overtaken.js';
 import type { Direction, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from './types.js';
 
 /** The most revisions of one pull request, until a person says to go on. */
@@ -54,8 +55,9 @@ export function whyNotRevise(open: readonly Outstanding[], rounds: readonly Roun
   return null;
 }
 
-/** How the last revision fell short, or null when it finished and answered every comment it was given. */
+/** How the last revision fell short, or null when it finished and answered every comment it was given, or somebody pushed ahead of it. */
 function whatWentWrong(last: Round, open: readonly Outstanding[], job: RevisionTerms['lastRevision']): string | null {
+  if (wasOvertaken(job)) return null;
   if (job !== null && job.state !== 'done') {
     const detail = remark(job.detail ?? '', MAX_DETAIL_CHARS);
     return `${SHORTFALL[job.state] ?? 'The last revision did not finish'}${detail === '' ? '.' : `: ${detail}`}`;

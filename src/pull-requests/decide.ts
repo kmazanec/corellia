@@ -7,6 +7,7 @@ import type { PrStanding } from '../contract/pull-request.js';
 import type { JobState } from '../contract/jobs.js';
 import { oneLine } from '../triage/quoted-evidence.js';
 import { brokenBefore, inWords, named, outstanding, type Outstanding } from './outstanding.js';
+import { wasOvertaken } from './overtaken.js';
 import { itemsForRevision } from './review-items.js';
 import { countedRounds, lastDirection, whyNotRevise } from './revision-limits.js';
 import type { PrDecision, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from './types.js';
@@ -31,7 +32,8 @@ export function decide(record: PullRequestRecord, snapshot: PullRequestSnapshot,
   if (underWay !== undefined) return stands('revising', underWay);
 
   const rounds = countedRounds(record, snapshot);
-  const open = outstanding(record, snapshot, rounds);
+  // One that somebody pushed ahead of had no chance to deal with what it was given.
+  const open = outstanding(record, snapshot, wasOvertaken(terms.lastRevision) ? rounds.slice(0, -1) : rounds);
   if (open.length === 0) return whenNothingIsOpen(record, snapshot, terms.now);
 
   const early = whyTooEarly(open, snapshot, terms.now);
