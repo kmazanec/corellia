@@ -28,8 +28,8 @@ const repoBody = json(z.object({ repo: RegisteredRepo }), 'The repo as it now st
 const impossible = json(ErrorBody, 'The request cannot be applied to this repo');
 
 const params = z.object({
-  owner: z.string().min(1).openapi({ param: { name: 'owner', in: 'path' } }),
-  name: z.string().min(1).openapi({ param: { name: 'name', in: 'path' } }),
+  owner: z.string().min(1).max(100).openapi({ param: { name: 'owner', in: 'path' } }),
+  name: z.string().min(1).max(100).openapi({ param: { name: 'name', in: 'path' } }),
 });
 
 const available = createRoute({

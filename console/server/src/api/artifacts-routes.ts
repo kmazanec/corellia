@@ -8,6 +8,7 @@ import { jobArtifacts } from '../read-model/artifacts/job-artifacts.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import { ArtifactBody, JobArtifacts } from './artifact-schemas.js';
 import { requireVisibleJob } from './authorization.js';
+import { ID_MAX, PATH_MAX } from './limits.js';
 import { JobId, refusals } from './schemas.js';
 import { apiRouter, wire } from './wire.js';
 
@@ -30,8 +31,8 @@ const getBody = createRoute({
   request: {
     params: z.object({ jobId: JobId }),
     query: z.object({
-      goalId: z.string().min(1),
-      path: z.string().optional().openapi({ description: 'Which file, for an artifact made of files' }),
+      goalId: z.string().min(1).max(ID_MAX),
+      path: z.string().max(PATH_MAX).optional().openapi({ description: 'Which file, for an artifact made of files' }),
     }),
   },
   responses: { 200: { content: { 'application/json': { schema: ArtifactBody } }, description: 'Body' }, 401: unauthorized, 404: notFound, 503: unverified },

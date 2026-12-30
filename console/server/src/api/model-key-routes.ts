@@ -9,13 +9,12 @@ import { MODEL_PROVIDERS } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import { actorOf } from './actor.js';
 import { refuse, requireFactoryAdmin, requireOrgAdmin, requireOrgMember } from './authorization.js';
-import { ErrorBody, refusals } from './schemas.js';
+import { ErrorBody, OrgId, refusals } from './schemas.js';
 import { HouseKeyRequest, ModelKey, ModelKeys, ModelProvider, SetModelKeyRequest } from './settings-schemas.js';
 import { apiRouter, wire } from './wire.js';
 
 const json = <S extends z.ZodType>(schema: S, description: string) => ({ content: { 'application/json': { schema } }, description });
 
-const orgId = z.string().min(1).openapi({ param: { name: 'orgId', in: 'path' }, description: 'The GitHub account id' });
 const provider = ModelProvider.openapi({ param: { name: 'provider', in: 'path' } });
 
 const listKeys = createRoute({
@@ -23,7 +22,7 @@ const listKeys = createRoute({
   path: '/orgs/{orgId}/model-keys',
   tags: ['settings'],
   summary: "An org's model keys, without their values",
-  request: { params: z.object({ orgId }) },
+  request: { params: z.object({ orgId: OrgId }) },
   responses: { 200: json(ModelKeys, 'Keys'), ...refusals },
 });
 
@@ -33,7 +32,7 @@ const setKey = createRoute({
   tags: ['settings'],
   summary: 'Save a model key, replacing any the org has for that provider, once the provider accepts it',
   request: {
-    params: z.object({ orgId, provider }),
+    params: z.object({ orgId: OrgId, provider }),
     body: { content: { 'application/json': { schema: SetModelKeyRequest } }, required: true },
   },
   responses: { 200: json(z.object({ key: ModelKey }), 'Saved'), ...refusals, 422: json(ErrorBody, 'The provider refused the key') },
@@ -44,7 +43,7 @@ const removeKey = createRoute({
   path: '/orgs/{orgId}/model-keys/{provider}',
   tags: ['settings'],
   summary: 'Remove a model key. Jobs already running keep it until they stop',
-  request: { params: z.object({ orgId, provider }) },
+  request: { params: z.object({ orgId: OrgId, provider }) },
   responses: { 204: { description: 'Removed' }, ...refusals },
 });
 
@@ -54,7 +53,7 @@ const allowHouseKey = createRoute({
   tags: ['settings'],
   summary: "Let an org's jobs run on the operator's model key, or stop letting them",
   request: {
-    params: z.object({ orgId }),
+    params: z.object({ orgId: OrgId }),
     body: { content: { 'application/json': { schema: HouseKeyRequest } }, required: true },
   },
   responses: { 200: json(HouseKeyRequest, 'Decided'), ...refusals },

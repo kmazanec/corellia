@@ -15,13 +15,12 @@ import type { Identity } from '../identity/identity.js';
 import { actorOf } from './actor.js';
 import { refuse, requireFactoryAdmin, requireOrgAdmin, requireOrgMember } from './authorization.js';
 import { BillingPage, FactoryBilling, MarkupRequest, OrgBilling } from './billing-schemas.js';
-import { ErrorBody, refusals } from './schemas.js';
+import { ErrorBody, OrgId, refusals } from './schemas.js';
 import { apiRouter } from './wire.js';
 
 const json = <S extends z.ZodType>(schema: S, description: string) => ({ content: { 'application/json': { schema } }, description });
 
-const orgId = z.string().min(1).openapi({ param: { name: 'orgId', in: 'path' }, description: 'The GitHub account id' });
-const org = z.object({ orgId });
+const org = z.object({ orgId: OrgId });
 const markup = { content: { 'application/json': { schema: MarkupRequest } }, required: true };
 const conflict = json(ErrorBody, 'The offered markup is another one, or something has to come first');
 

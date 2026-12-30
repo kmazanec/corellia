@@ -16,6 +16,8 @@ import { RepoPermission, RepoStatus } from './schemas.js';
 // ── Model keys ──────────────────────────────────────────────────────────────
 
 const LABEL_MAX = 60;
+/** Nothing a database or a terminal takes amiss. */
+const PRINTABLE = /^[^\x00-\x1f\x7f]*$/;
 
 export const ModelProvider = z.enum(['openrouter', 'anthropic']).openapi('ModelProvider');
 
@@ -45,8 +47,9 @@ export const SetModelKeyRequest = z
     key: z
       .string('an API key is required')
       .trim()
-      .regex(/^[\x21-\x7e]{20,512}$/, 'this does not look like an API key'),
-    label: z.string().trim().min(1).max(LABEL_MAX, `at most ${LABEL_MAX} characters`).optional().openapi({ description: 'What to call it, for people' }),
+      .max(512, 'this is longer than any API key')
+      .regex(/^[\x21-\x7e]{20,}$/, 'this does not look like an API key'),
+    label: z.string().trim().min(1).max(LABEL_MAX, `at most ${LABEL_MAX} characters`).regex(PRINTABLE, 'must be one line of text').optional().openapi({ description: 'What to call it, for people' }),
   })
   .refine(({ key, label }) => label?.includes(key) !== true, { path: ['label'], message: 'the label must not contain the key' })
   .openapi('SetModelKeyRequest');
@@ -60,7 +63,7 @@ const TIMEOUT_MAX_MS = 30 * 60_000;
 
 /** One sent map of names, no larger than a person would write. */
 const smallMap = <V extends z.ZodType>(value: V) =>
-  z.record(z.string().max(100), value).refine((map) => Object.keys(map).length <= DECLARATIONS_MAX, `at most ${DECLARATIONS_MAX} entries`);
+  z.record(z.string().max(100).regex(PRINTABLE), value).refine((map) => Object.keys(map).length <= DECLARATIONS_MAX, `at most ${DECLARATIONS_MAX} entries`);
 
 export const DeclaredScripts = smallMap(z.string().max(300))
   .superRefine((scripts, ctx) => {
@@ -72,9 +75,9 @@ export const DeclaredScripts = smallMap(z.string().max(300))
     example: { test: 'npm-script:test' },
   });
 
-const scriptName = z.string().min(1).max(100).openapi({ description: 'The name of a declared script' });
-const repoPath = z.string().regex(/^[^\x00-\x1f\x7f]{1,300}$/, 'must be a repo-relative path');
-const urlPath = z.string().regex(/^\/[\x21-\x7e]{0,500}$/, 'must be a path starting with /');
+const scriptName = z.string().min(1).max(100).regex(PRINTABLE).openapi({ description: 'The name of a declared script' });
+const repoPath = z.string().max(300).regex(/^[^\x00-\x1f\x7f]+$/, 'must be a repo-relative path');
+const urlPath = z.string().max(500).regex(/^\/[\x21-\x7e]*$/, 'must be a path starting with /');
 const port = z.number().int().min(1).max(65_535);
 const timeoutMs = z.number().int().positive().max(TIMEOUT_MAX_MS).optional();
 

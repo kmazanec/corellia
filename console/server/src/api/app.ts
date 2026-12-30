@@ -4,8 +4,8 @@
  * Routes come in two groups. The open ones run before authentication: health, the
  * OpenAPI document, `/me`, and the steps a browser or GitHub takes without a
  * session, each of which proves itself another way. Everything registered after
- * `authenticate` has a caller, so a route added there is closed to strangers
- * without having to ask.
+ * `authenticate` has a caller and a body no larger than any request needs, so a
+ * route added there is closed to strangers without having to ask.
  */
 
 import { OpenAPIHono } from '@hono/zod-openapi';
@@ -24,6 +24,7 @@ import { commandRoutes } from './commands-routes.js';
 import { fleetRoutes } from './fleet-routes.js';
 import { githubRoutes } from './github-routes.js';
 import { jobsRoutes } from './jobs-routes.js';
+import { limitBody } from './limits.js';
 import { meRoutes } from './me-routes.js';
 import { modelKeyRoutes } from './model-key-routes.js';
 import { orgsRoutes } from './orgs-routes.js';
@@ -34,6 +35,7 @@ import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
 import { spendRoutes } from './spend-routes.js';
 import { statsRoutes } from './stats-routes.js';
 import { streamRoutes, type StreamOptions } from './streams.js';
+import { onUnexpected } from './unexpected.js';
 
 export interface AppDeps extends StreamOptions {
   model: ReadModel;
@@ -51,6 +53,7 @@ export interface AppDeps extends StreamOptions {
 export function createApp({ model, token, queue, identity, proposals, signals, now = Date.now, ...stream }: AppDeps) {
   const identify = identifier({ token, identity });
   const api = new OpenAPIHono<ApiEnv>();
+  api.onError(onUnexpected);
   api.openAPIRegistry.registerComponent('securitySchemes', 'operatorToken', { type: 'http', scheme: 'bearer' });
   api.openAPIRegistry.registerComponent('securitySchemes', 'session', { type: 'apiKey', in: 'cookie', name: '__Host-corellia-session' });
   api.doc31('/openapi.json', {
@@ -71,6 +74,7 @@ export function createApp({ model, token, queue, identity, proposals, signals, n
     .route('/', githubRoutes(identify, identity, signals))
     .route('/', billingWebhookRoutes(identity))
     .use('*', authenticate(identify, identity))
+    .use('*', limitBody)
     .route('/', signOutRoutes(identity))
     .route('/', setupRoutes(identity))
     .route('/', orgsRoutes(identity))
