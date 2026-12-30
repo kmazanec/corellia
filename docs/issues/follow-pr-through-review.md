@@ -4,7 +4,7 @@ title: See the factory's own pull request through review
 description: Review comments and failing checks on a factory PR need a new commission; they should become bounded follow-up goals on the same branch.
 tags: [listener, github, pull-request, review, autonomous-seam]
 timestamp: 2026-12-30
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -37,3 +37,16 @@ a person to write a second commission describing it.
 
 A review comment on a factory PR produces a commit that addresses it on the same
 branch, and an outside commenter's comment produces nothing.
+
+## Resolution
+
+**2026-12-30: fixed-pending-live-proof**
+([ADR-066](../adrs/ADR-066-seeing-a-pull-request-through.md),
+[iteration 28, slice 23](../iterations/2026-12-30-02-roadmap-wave/23-seeing-a-pull-request-through.md)).
+The control plane follows each open pull request and queues a `revise-pr` job for what is
+outstanding: failing checks, reviewers' words, and conflicts with the base branch. The job starts
+from the pull request's own branch, is held to the first delivery's criteria, pushes to that
+branch, and answers each item. It works within the first commission's scope and ceiling, ten
+revisions at most and three without a new word from a person.
+
+Remaining proof: one pull request on the real GitHub, with a comment and a failing check.

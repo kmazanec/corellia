@@ -49,7 +49,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [decision-brief-notification-sink](decision-brief-notification-sink.md) | future-work | fixed-pending-live-proof | eventlog, daemon, observability, human-gate, notification |
 | [dive-anchor-hallucination-blocks-region](dive-anchor-hallucination-blocks-region.md) | bug | fixed-pending-live-proof | engine, comprehend, knowledge, dive-anchor, verify-on-read, region-facts, deliver-intent, model-quality |
 | [escalations-deny-themselves](escalations-deny-themselves.md) | bug | fixed-pending-live-proof | engine, listener, human-gate, decision-brief, daemon |
-| [follow-pr-through-review](follow-pr-through-review.md) | future-work | open | listener, github, pull-request, review, autonomous-seam |
+| [follow-pr-through-review](follow-pr-through-review.md) | future-work | fixed-pending-live-proof | listener, github, pull-request, review, autonomous-seam |
 | [github-app-identity-and-grants](github-app-identity-and-grants.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051 |
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
 | [isolate-jobs-on-a-worker](isolate-jobs-on-a-worker.md) | future-work | open | worker, security, tenancy, isolation, deploy, adr-064 |
@@ -57,7 +57,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | partially-fixed | daemon, worker, knowledge, comprehend, coverage-gate |
 | [lessons-never-produced](lessons-never-produced.md) | bug | fixed-pending-live-proof | engine, memory, lessons, retrieval |
 | [milestone-loop-step-7-prove-live](milestone-loop-step-7-prove-live.md) | future-work | partially-fixed | milestone-loop, engine, live-proof |
-| [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |
+| [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | fixed-pending-live-proof | listener, github, golden, calibration, autonomous-seam, outcomes |
 | [operator-console-ui](operator-console-ui.md) | future-work | fixed-pending-live-proof | ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door |
 | [org-model-api-keys](org-model-api-keys.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
 | [repo-selection-and-on-demand-workers](repo-selection-and-on-demand-workers.md) | future-work | fixed-pending-live-proof | operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051 |

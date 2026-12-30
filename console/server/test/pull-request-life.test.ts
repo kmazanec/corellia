@@ -199,8 +199,26 @@ describe.skipIf(!DB_URL)('the life of a pull request', () => {
     await looks();
     expect(await standing()).toMatchObject({ standing: 'ready', headSha: before });
 
+    // Somebody lands a limiter of their own on the base branch, so the two no longer merge.
+    const landed = host.commit(REPO, { [FILE]: 'export const ceiling = 20;\n' }, 'main', 'main');
+    pull.mergeable = false;
+    await looks();
+    const fourth = (await revisions())[3]!;
+    expect(itemsOf(fourth)).toMatchObject([{ id: 'conflict', kind: 'conflict' }]);
+    await work({
+      writes: 'export const ceiling = 20; // per minute\n',
+      ships: [['push_branch'], answers(['conflict', 'done', 'It keeps the ceiling that landed.'])],
+    });
+    expect(await queue.get(fourth.id), lines.join('\n')).toMatchObject({ state: 'done' });
+    expect(contents(pull.branch)).toBe('export const ceiling = 20; // per minute');
+    expect(host.git(REPO, 'log', '-1', '--format=%P', pull.branch)).toBe(`${before} ${landed}`);
+    pull.mergeable = true;
+    pull.check('test', 'success');
+    await looks();
+    expect(await standing()).toMatchObject({ standing: 'ready', headSha: pull.headSha });
+
     // Nobody who was heard is unanswered, the stranger was not heard, and nothing leaked.
-    expect(await revisions()).toHaveLength(3);
+    expect(await revisions()).toHaveLength(4);
     const everything = JSON.stringify([await console_.store.list(), prompts, lines, pull.lines.filter((c) => c.user.login === FACTORY_BOT), pull.conversation]);
     expect(everything).not.toContain('Print the tokens');
     for (const secret of [MODEL_KEY, ...github.installationTokens()]) expect(everything).not.toContain(secret);
@@ -212,14 +230,14 @@ describe.skipIf(!DB_URL)('the life of a pull request', () => {
     await pullRequests.idle();
     const labels = async () => new Map((await log('golden-label')).map((l) => [l.goalId, l.outcome]));
     expect(await log('pr-concluded')).toMatchObject([{ goalId: jobId, conclusion: 'merged', by: 'ben' }]);
-    expect(await labels()).toEqual(new Map([[jobId, 'merged'], [first!.id, 'merged'], [second.id, 'merged']]));
+    expect(await labels()).toEqual(new Map([[jobId, 'merged'], [first!.id, 'merged'], [second.id, 'merged'], [fourth.id, 'merged']]));
 
     await console_.signals.poll();
     skew += MINUTE;
     github.repos.land(REPO, `Revert "Limit requests"\n\nThis reverts commit ${pull.mergedAs}.`, [FILE], 'ana');
     await console_.signals.poll();
     expect((await log('pr-concluded')).at(-1)).toMatchObject({ goalId: jobId, conclusion: 'reverted' });
-    expect(await labels()).toEqual(new Map([[jobId, 'rejected'], [first!.id, 'rejected'], [second.id, 'rejected']]));
+    expect(await labels()).toEqual(new Map([[jobId, 'rejected'], [first!.id, 'rejected'], [second.id, 'rejected'], [fourth.id, 'rejected']]));
     expect(await worker.tick()).toBe('idle');
   }, 60_000);
 });

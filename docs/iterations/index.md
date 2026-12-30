@@ -45,6 +45,6 @@ Newest last (chronological).
 | [2026-09-23-03](2026-09-23-03-operator-console-read-side/index.md) | 25 — Operator console, read side: control plane API (Hono + Drizzle, resumable SSE) and a live SPA over the event log; ADR-050/051 | landed; live proof pending |
 | [2026-09-23-04](2026-09-23-04-job-queue-and-workers/index.md) | 26 — Job queue and single-job workers (ADR-051 Phase 2): commission and answer from the console, fleet view | landed; live proof pending |
 | [2026-09-24-03](2026-09-24-03-fleet-compose/index.md) | 27 — The fleet in containers: control plane image, `fleet` compose profile, `deploy.sh --fleet` | landed; live proof pending |
-| [2026-12-30-02](2026-12-30-02-roadmap-wave/index.md) | 28 — The roadmap wave: the open backlog built in parallel slices, contracts frozen first; ADR-052 to ADR-063 | in progress |
+| [2026-12-30-02](2026-12-30-02-roadmap-wave/index.md) | 28 — The roadmap wave: the open backlog built in parallel slices, contracts frozen first; ADR-052 to ADR-066 | in progress |
 
 Open follow-on work from these iterations lives in [../issues/](../issues/index.md).

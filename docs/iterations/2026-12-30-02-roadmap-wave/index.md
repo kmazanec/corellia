@@ -57,3 +57,4 @@ the slices fan out.
 - [20 — Two security reviews, and what they changed](20-security-reviews.md)
 - [21 — Bounded events and per-file diffs](21-bounded-events-and-diffs.md)
 - [22 — The key a job ran on, and removing a repo](22-the-jobs-key-and-removing-a-repo.md)
+- [23 — Seeing a pull request through](23-seeing-a-pull-request-through.md)

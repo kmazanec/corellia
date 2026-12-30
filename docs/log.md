@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **The factory follows its pull requests** (ADR-066). A failing check, a reviewer's comment, or
+  a conflict becomes a revision on the same branch until a person can merge it, and how it ended
+  labels every run that built it. Two reviews found 27 problems, 26 of them fixed.
+  `observe-pr-outcomes` and `follow-pr-through-review` → fixed-pending-live-proof. Filed:
+  `tree-dependencies-follow-the-branch`, `replay-stops-at-structural-floor`.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/23-seeing-a-pull-request-through.md).
 - **Bounded events and per-file diffs** landed in the console. Large events go out
   shortened, with the whole one on demand, and each changed file opens to its changed
   lines, credentials withheld. `operator-console-ui` → fixed-pending-live-proof.
