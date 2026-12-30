@@ -56,7 +56,7 @@ export interface PullRequestRecord {
   /** Null until it has been looked at. */
   standing: { is: PrStanding; reason: string; headSha: string; since: number } | null;
   /** Oldest first. */
-  revisions: { jobId: string; round: number; items: string[]; headSha: string; at: number }[];
+  revisions: { jobId: string; round: number; items: string[]; headSha: string; at: number; /** Whether it put a commit on the branch. */ pushed: boolean }[];
   /** By item id; the last answer to each. */
   answers: ReadonlyMap<string, { outcome: ItemOutcome; at: number; replyId: number | null }>;
   /** The last thing a person told the factory to do about it. */
