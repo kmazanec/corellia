@@ -1,28 +1,35 @@
 /**
- * A repo that has a checkout's commits and none of its settings (ADR-064).
+ * An empty repo that borrows a checkout's objects and has none of its settings
+ * (ADR-064, ADR-066).
  *
  * What a repo's own scripts wrote to its git config can send a push to another
- * host, or through a proxy that reads it. So git runs from here, a bare repo made
- * for the occasion, when a job's token goes with the command.
+ * host, or through a proxy that reads it, and its attributes can name programs for a
+ * merge to run. A command that must not go by either runs from here.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { runGit } from '../library/repo-git.js';
 
-/** Run `use` with the directory of such a repo, which is gone when it ends. */
-export async function withObjectsOf<T>(checkout: string, use: (gitDir: string) => Promise<T>): Promise<T> {
-  const objects = resolve(checkout, runGit(checkout, ['rev-parse', '--git-path', 'objects']).trim());
-  const gitDir = mkdtempSync(join(tmpdir(), 'corellia-push-'));
+export interface ObjectsOnlyRepo {
+  gitDir: string;
+  /** The checkout's object store. Git is to find its objects there, and put new ones there. */
+  objectDir: string;
+  remove(): void;
+}
+
+/** Make one. Whoever does takes it away again. */
+export function objectsOnlyRepo(checkout: string): ObjectsOnlyRepo {
+  const objectDir = resolve(checkout, runGit(checkout, ['rev-parse', '--git-path', 'objects']).trim());
+  const gitDir = mkdtempSync(join(tmpdir(), 'corellia-git-'));
+  const remove = (): void => rmSync(gitDir, { recursive: true, force: true });
   try {
-    runGit(tmpdir(), ['init', '--quiet', '--bare', '--template=', gitDir]);
-    mkdirSync(join(gitDir, 'objects', 'info'), { recursive: true });
-    writeFileSync(join(gitDir, 'objects', 'info', 'alternates'), `${objects}\n`);
-    return await use(gitDir);
-  } finally {
-    await rm(gitDir, { recursive: true, force: true });
+    runGit(gitDir, ['init', '--quiet', '--bare', '--template=', '.']);
+  } catch (err) {
+    remove();
+    throw err;
   }
+  return { gitDir, objectDir, remove };
 }

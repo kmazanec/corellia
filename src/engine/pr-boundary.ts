@@ -14,6 +14,7 @@ import { openPrTool, pushBranchTool, realFetchTransport } from './pr-tools.js';
 import { reviewablePr } from './reviewable-pr.js';
 import { answerReviewTool } from './revision/answer-review.js';
 import { whyNotOurs } from './revision/pull-request-revision.js';
+import { whyNotNow } from './revision/still-open.js';
 import type { TreeWorktree } from './worktree.js';
 
 export const DEFAULT_REMOTE = 'origin';
@@ -49,8 +50,15 @@ function deliveringTools({ config, worktree, store }: BoundTree, boundary: Bound
 function revisingTools(tree: BoundTree, boundary: Boundary, revision: NonNullable<SandboxConfig['revision']>): ToolImpl[] {
   const { worktree, store, now, ended } = tree;
   const { merge, spec: { pullRequest } } = revision;
-  const refusal = (): Promise<string | null> =>
-    whyNotOurs(pullRequest, { store, repoRoot: worktree.repoRoot, repo: boundary.repoSlug, defaultBranch: boundary.defaultBranch });
+  const gitToken = boundary.gitToken ?? operatorGitToken();
+  const fetchTransport = boundary.fetchTransport ?? realFetchTransport;
+  const refusal = async (): Promise<string | null> => {
+    const notOurs = await whyNotOurs(pullRequest, { store, repoRoot: worktree.repoRoot, defaultBranch: boundary.defaultBranch });
+    if (notOurs !== null) return notOurs;
+    const notNow = await whyNotNow(pullRequest, { store, repo: boundary.repoSlug, gitToken, fetchTransport });
+    if (notNow?.over) ended(new Error(`Nothing more goes onto the pull request: ${notNow.because}.`));
+    return notNow?.because ?? null;
+  };
   return [
     pushBranchTool({
       ...boundary,
@@ -66,8 +74,8 @@ function revisingTools(tree: BoundTree, boundary: Boundary, revision: NonNullabl
       repoSlug: boundary.repoSlug,
       factoryRepoSlug: boundary.factoryRepoSlug,
       store,
-      gitToken: boundary.gitToken ?? operatorGitToken(),
-      fetchTransport: boundary.fetchTransport ?? realFetchTransport,
+      gitToken,
+      fetchTransport,
       now,
     }),
   ];

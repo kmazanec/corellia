@@ -90,7 +90,7 @@ export function revision(headSha: string, items: ReviewItem[], over: Partial<Rev
 }
 
 /** One worker, and all that it sent to the model and to GitHub. */
-export function worker(store: InMemoryEventStore, dir: string, script: Script, options: { onPost?: (post: Post, n: number) => Promise<number | void>; name?: string } = {}) {
+export function worker(store: InMemoryEventStore, dir: string, script: Script, options: { onPost?: (post: Post, n: number) => Promise<number | void>; name?: string; /** What GitHub says of the pull request. */ pull?: () => unknown } = {}) {
   process.env['OPENROUTER_API_KEY'] = MODEL_KEY;
   const { onPost, name = 'w1' } = options;
   const prompts: string[] = [];
@@ -107,6 +107,7 @@ export function worker(store: InMemoryEventStore, dir: string, script: Script, o
       return new Response(JSON.stringify({ choices: [{ message: reply(String(init.body), script), finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     }) as typeof fetch,
     githubFetch: async (url, init) => {
+      if (init.method === undefined) return { ok: true, status: 200, json: async () => options.pull?.() ?? { state: 'open', head: { ref: BRANCH } } };
       const post = { url, auth: (init.headers as Record<string, string>)['Authorization']!, body: (JSON.parse(String(init.body)) as { body: string }).body };
       const status = (await onPost?.(post, posts.length + 1)) ?? 201;
       if (status === 201) posts.push(post);

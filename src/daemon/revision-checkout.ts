@@ -12,6 +12,7 @@ import { DEFAULT_REMOTE } from '../engine/pr-boundary.js';
 import { unansweredItems } from '../engine/revision/answers.js';
 import { mergeBase, mergedBefore, type BaseMerge } from '../engine/revision/base-merge.js';
 import { tellingOfMerge } from '../engine/revision/merge-words.js';
+import { pushedBy } from '../engine/revision/revised-branch.js';
 import { isBranchName, whyNotOurs, type PullRequestRevision } from '../engine/revision/pull-request-revision.js';
 import { isAncestor } from '../library/repo-git.js';
 import { revisePrInput } from '../library/revise-pr-spec.js';
@@ -35,12 +36,12 @@ export async function revisionStart(
 
   const { repoRoot, defaultBranch } = workspace;
   const { branch, url } = spec.pullRequest;
-  const notOurs = await whyNotOurs(spec.pullRequest, { store, repoRoot, repo: job.repo, defaultBranch });
+  const notOurs = await whyNotOurs(spec.pullRequest, { store, repoRoot, defaultBranch });
   if (notOurs !== null) throw new WorkspaceRefusal(`${url} cannot be revised: ${notOurs}`);
 
   const headSha = await fetchTip(claimed, workspace, branch, jobs);
   if (headSha === null) throw new WorkspaceRefusal(`${url} cannot be revised: ${job.repo} no longer has its branch, ${branch}`);
-  const pushed = await pushedBefore(job.id, branch, store);
+  const pushed = await pushedBy(job.id, branch, store);
   const beforeSha = pushed.length > 0 && isAncestor(repoRoot, spec.headSha, headSha) ? spec.headSha : headSha;
   if (!unanswered.some(({ kind }) => kind === 'conflict')) return { spec, startSha: headSha, beforeSha };
 
@@ -97,11 +98,4 @@ async function fetchTip(claimed: ClaimedJob, workspace: JobWorkspace, branch: st
       return head;
     }
   }
-}
-
-/** The commits an earlier run of this job put on the branch. */
-async function pushedBefore(jobId: string, branch: string, store: EventStore): Promise<string[]> {
-  return (await store.list({ type: 'branch-pushed' })).flatMap((e) =>
-    e.type === 'branch-pushed' && e.branch === branch && e.goalId.startsWith(`${jobId}/`) ? [e.sha ?? ''] : [],
-  );
 }

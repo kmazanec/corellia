@@ -78,12 +78,19 @@ At a bound the pull request is `stuck`: the reason goes in the console and in on
 
 `revise-pr` is a root type that iterates like `deliver-intent` (ADR-031). It is held to the
 first delivery's acceptance criteria as well as its own. An acceptance criterion a reviewer's
-item overrules is dropped, naming the item; a failing check never drops one.
+item overrules is dropped, naming the item; a failing check never drops one. One that somebody
+broke on the branch after it was met is reported and does not hold the revision. One that the
+last job on the pull request did not meet still does (`unmet` in the spec).
 
 Its worktree starts at the head of the pull request's branch, whoever pushed it, on a local
 branch of its own. `push_branch` sends that to the pull request's branch as a fast-forward or
 not at all. If a person pushed meanwhile, the push fails and the next look starts from their
 commit. The branch must be one the log says the factory opened a pull request from.
+
+A pull request can be merged, closed, or taken out of the factory's hands while a revision is
+at work. So before each push and each answer the run asks GitHub whether it is still open and
+from that branch, and the log whether somebody said stop. If it is not, the run ends there.
+GitHub is asked by the repo's present name, so a repo that was renamed changes nothing.
 
 **A conflict** is resolved by merging the base branch in. The worker does that before the tree
 opens, with both sides of each conflict between markers, in a commit called the draft. The
@@ -99,11 +106,19 @@ draft is not resolved, nothing else of that revision can be pushed either.
 The last child is `update-pr`, a leaf that holds `repo.branch` and `repo.review`. Its
 `answer_review` tool (ADR-025: brokered, credentials engine-side) takes one answer for each
 item: done, answered, declined, or out of scope, with a sentence. It refuses while an item
-has no answer, or says done of a change that is not pushed. A conflict is done only when the
+has no answer, or says done with nothing pushed by this job. A conflict is done only when the
 pull request has the merge, and answered when there is none any more. A line comment is answered in
 its thread; everything else shares one comment. Each answer is an event, so a job that runs
 again answers only what is left. A revision that changes nothing is still a delivery when
 every item has been answered: a question needs only an answer.
+
+An answer is a model's words under the factory's name, and the model has read what others wrote.
+So an answer can notify nobody, load no picture, and link to nothing outside the repo
+(`src/engine/posted-words.ts`), and it is held to the gates a pushed diff is.
+
+Answers are posted inside the round, before the round is judged. So a reviewer can read "done"
+of a change that the criteria then find wanting. The pull request does not become ready on it:
+it is `stuck` until somebody says something new, and the criterion is still owed.
 
 ### How it ends
 
@@ -145,5 +160,6 @@ same things within ten minutes.
 - Judges, patterns, and memories can be checked against what people accepted.
 - Following costs money by default, within a ceiling somebody already agreed to.
 - A reviewer with write access who quotes a stranger brings the stranger's words in. What that
-  reaches is a commit on a branch, inside scope, that a person reviews.
+  reaches is a commit on a branch, inside scope, that a person reviews, and an answer in words.
+  A job's token goes to GitHub alone, whatever the repo's own git settings say (ADR-064).
 - The single-process daemon has no control plane, so its pull requests are not followed.

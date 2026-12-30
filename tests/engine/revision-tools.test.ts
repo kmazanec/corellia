@@ -78,11 +78,17 @@ interface Post {
 }
 
 /** The tools of a revision's tree, bound to the repos above. */
-async function revising(options: { items?: ReviewItem[]; merge?: BaseMerge; branch?: string; opened?: boolean; tokens?: GitTokenResult[]; github?: (post: Post) => number } = {}) {
+async function revising(options: { items?: ReviewItem[]; merge?: BaseMerge; branch?: string; opened?: boolean; tokens?: GitTokenResult[]; github?: (post: Post) => number; pull?: () => object } = {}) {
   const { items = ITEMS, branch = BRANCH, tokens = [], github = () => 201 } = options;
   if (options.opened !== false) await store.append(opened);
   const posts: Post[] = [];
+  const asked: string[] = [];
   const fetchTransport: FetchTransport = async (url, init) => {
+    if (init.method === undefined) {
+      asked.push(url);
+      const { status = 200, ...body } = { state: 'open', head: { ref: branch }, ...options.pull?.() } as { status?: number };
+      return { ok: status === 200, status, json: async () => body };
+    }
     const post = { url, body: (JSON.parse(String(init.body)) as { body: string }).body };
     const status = github(post);
     if (status === 201) posts.push(post);
@@ -112,7 +118,7 @@ async function revising(options: { items?: ReviewItem[]; merge?: BaseMerge; bran
     ended: (reason) => ends.push(reason.message),
   });
   const run = (name: string, args: Record<string, unknown> = {}) => tools.find((tool) => tool.def.name === name)!.execute({ id: 'again/update' } as Goal, args);
-  return { tools, posts, ends, push: () => run('push_branch'), answer: (...answers: Record<string, unknown>[]) => run('answer_review', { answers }) };
+  return { tools, posts, ends, asked, push: () => run('push_branch'), answer: (...answers: Record<string, unknown>[]) => run('answer_review', { answers }) };
 }
 
 const saying = (item: string, outcome: string, text = 'So it is.') => ({ item, outcome, text });
@@ -235,7 +241,7 @@ describe('answer_review', () => {
     ['given twice', ITEMS, [...everything(), saying('comment-7', 'declined')], /comment-7 is answered twice/],
     ['with no such outcome', ITEMS, everything('fixed'), /the outcome for comment-7 must be one of/],
     ['with no words', ITEMS, [...everything().slice(1), saying('comment-7', 'answered', ' ')], /the answer to comment-7 has no text/],
-    ['of done with nothing pushed', ITEMS, everything('done'), /nothing has been pushed since the item was raised/],
+    ['of done with nothing pushed', ITEMS, everything('done'), /this revision has pushed nothing/],
     ['with a secret value in it', ITEMS, [...everything().slice(1), saying('comment-7', 'answered', `Use ${SECRET}.`)], /the answer to comment-7 contains a secret value/],
     ['in the factory\'s own terms', ITEMS, [...everything().slice(1), saying('comment-7', 'answered', 'See docs/iterations.')], /speaks of how the work was run/],
     ['of anything but declined to a conflict', [conflict], [saying('conflict', 'answered')], /conflict can only be declined/],
@@ -303,8 +309,51 @@ describe('answer_review', () => {
   });
 
   it('stops when the job is taken away between two posts', async () => {
-    const { answer, posts } = await revising({ tokens: [{ ok: true, token: TOKEN }, { ok: false, reason: 'this worker lost the job' }] });
+    const had: GitTokenResult = { ok: true, token: TOKEN };
+    const { answer, posts } = await revising({ tokens: [had, had, { ok: false, reason: 'this worker lost the job' }] });
     expect(await answer(...everything())).toMatchObject({ ok: false, output: expect.stringContaining('this worker lost the job') as string });
     expect(posts).toHaveLength(1);
+  });
+});
+
+describe('while a revision is at work', () => {
+  const stop = (action: 'stop' | 'resume', at: number): FactoryEvent => ({ type: 'pr-directed', at, goalId: 'first', url: URL, action, by: 'ada' });
+
+  const over: [string, { pull?: () => object }, FactoryEvent[], string][] = [
+    ['has been merged', { pull: () => ({ state: 'closed', merged: true }) }, [], `${URL} has been merged`],
+    ['has been closed', { pull: () => ({ state: 'closed', merged: false }) }, [], `${URL} has been closed`],
+    ['cannot be seen any more', { pull: () => ({ status: 404 }) }, [], 'no pull request #12'],
+    ['is from another branch', { pull: () => ({ head: { ref: 'ada/spike' } }) }, [], `is not from ${BRANCH}`],
+    ['is to be left alone', {}, [stop('resume', 2), stop('stop', 3)], 'told the factory to leave'],
+  ];
+  it.each(over)('nothing goes onto a pull request that %s, and the run ends', async (_what, options, directed, reason) => {
+    const { push, answer, posts, ends } = await revising(options);
+    for (const event of directed) await store.append(event);
+    write('b.ts', 'export const b = 2;\n');
+    expect(await push()).toMatchObject({ ok: false, output: expect.stringContaining(reason) as string });
+    expect(await answer(...everything())).toMatchObject({ ok: false, output: expect.stringContaining(reason) as string });
+    expect(remoteHead()).toBe(start);
+    expect(posts).toEqual([]);
+    expect(ends[0]).toContain(reason);
+  });
+
+  it('it goes on where a person said to resume, and asks GitHub each time', async () => {
+    const { push, answer, asked, ends } = await revising();
+    for (const event of [stop('stop', 2), stop('resume', 3)]) await store.append(event);
+    write('b.ts', 'export const b = 2;\n');
+    expect(await push()).toMatchObject({ ok: true });
+    expect(await answer(...everything('done'))).toMatchObject({ ok: true });
+    expect(asked).toEqual([`${API}/pulls/12`, `${API}/pulls/12`]);
+    expect(ends).toEqual([]);
+  });
+
+  it('it waits for GitHub to answer, and is not over when it does not', async () => {
+    let down = true;
+    const { push, ends } = await revising({ pull: () => (down ? { status: 502 } : {}) });
+    write('b.ts', 'export const b = 2;\n');
+    expect(await push()).toMatchObject({ ok: false, output: expect.stringContaining('GitHub answered 502') as string });
+    expect(ends).toEqual([]);
+    down = false;
+    expect(await push()).toMatchObject({ ok: true });
   });
 });

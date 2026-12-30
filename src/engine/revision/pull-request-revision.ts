@@ -28,13 +28,16 @@ export interface PullRequestRevision {
   merge?: BaseMerge;
 }
 
-/** Why the factory may not push to this pull request's branch, or null when it may. */
+/**
+ * Why the factory may not push to this pull request's branch, or null when it may.
+ * The repo's name can have changed since the url was logged, so a name that differs says
+ * nothing: `still-open.ts` asks GitHub whether the repo has this pull request.
+ */
 export async function whyNotOurs(
   { url, number, branch, base }: PullRequestRef,
-  known: { store: EventStore; repoRoot: string; /** `owner/name`. */ repo: string; defaultBranch?: string | undefined },
+  known: { store: EventStore; repoRoot: string; defaultBranch?: string | undefined },
 ): Promise<string | null> {
-  const place = parsePullRequestUrl(url);
-  if (place?.repo.toLowerCase() !== known.repo.toLowerCase() || place.number !== number) return `${url} is not pull request #${number} of ${known.repo}`;
+  if (parsePullRequestUrl(url)?.number !== number) return `${url} is not the address of pull request #${number}`;
   if (!isBranchName(known.repoRoot, branch)) return `${JSON.stringify(branch)} is not a branch name`;
   if (branch === (known.defaultBranch ?? originHead(known.repoRoot))) return `${branch} is the repo's default branch, which changes only by review`;
   if (branch === base) return `${branch} is the branch ${url} is to be merged into`;

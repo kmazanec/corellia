@@ -4,8 +4,8 @@
  *
  * An answer is recorded as soon as it is posted, so a run that dies half-way says
  * nothing twice. What an answer claims is checked before anybody reads it: `done`
- * needs a commit on the pull request to show for it, and of a conflict that commit has
- * to have the base branch in it.
+ * needs a commit that this revision put on the pull request, and of a conflict that commit
+ * has to have the base branch in it.
  */
 
 import type { EventStore } from '../../contract/events.js';
@@ -22,7 +22,7 @@ import { answerPoster, clipped, MAX_ANSWER_CHARS, type Answer, type Posted } fro
 import { recordedAnswers } from './answers.js';
 import type { BaseMerge } from './base-merge.js';
 import type { PullRequestRevision } from './pull-request-revision.js';
-import { whatIsUnpushed } from './revised-branch.js';
+import { pushedBy, whatIsUnpushed } from './revised-branch.js';
 
 const OUTCOMES: readonly ItemOutcome[] = ['done', 'answered', 'declined', 'out-of-scope'];
 
@@ -93,7 +93,10 @@ export function answerReviewTool(deps: AnswerReviewDeps): ToolImpl {
       const head = knownRemoteHead(worktree.root, pullRequest.branch, deps.remote) ?? revision.spec.headSha;
       const wrong =
         whyNotOfConflict(answers, revision.merge, (sha) => isAncestor(worktree.root, sha, head)) ??
-        whyNotDone(answers, revision, head, whatIsUnpushed(worktree, pullRequest.branch, deps.remote)) ??
+        whyNotDone(answers, {
+          unpushed: whatIsUnpushed(worktree, pullRequest.branch, deps.remote),
+          pushed: await pushedBy(worktree.goalId, pullRequest.branch, store),
+        }) ??
         unfitToPost(answers, deps);
       if (wrong !== null) return refused(wrong);
 
@@ -141,12 +144,12 @@ function readAnswers(value: unknown, items: readonly ReviewItem[]): Answer[] | s
 }
 
 /** Why `done` would not be true, or null. */
-function whyNotDone(answers: readonly Answer[], { spec }: PullRequestRevision, head: string, unpushed: string | null): string | null {
+function whyNotDone(answers: readonly Answer[], { unpushed, pushed }: { unpushed: string | null; pushed: string[] }): string | null {
   const done = answers.filter(({ outcome }) => outcome === 'done').map(({ item }) => item.id);
   if (done.length === 0) return null;
   if (unpushed !== null) return `${done.join(', ')} cannot be done yet: ${unpushed}. Call push_branch first.`;
-  if (head !== spec.headSha) return null;
-  return `${done.join(', ')} cannot be done: nothing has been pushed since the item was raised. If the item needed no change, its outcome is "answered" or "declined".`;
+  if (pushed.length > 0) return null;
+  return `${done.join(', ')} cannot be done: this revision has pushed nothing. If the item needed no change, or somebody else has made it, its outcome is "answered" or "declined".`;
 }
 
 /** Why the outcome given for the conflict is not what became of it, or null. */

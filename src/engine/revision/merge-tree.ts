@@ -1,19 +1,16 @@
 /**
  * Merging two commits without a worktree (ADR-066).
  *
- * The merge runs in an empty repo of its own that borrows the checkout's objects. So
- * neither the checkout's git config nor any `.gitattributes` is read, and no merge
- * driver or filter that a repo names can run. The two sides are branches there, under
+ * The merge runs in an empty repo of its own that borrows the checkout's objects
+ * (`objects-only-repo.ts`). So neither the checkout's git config nor any `.gitattributes`
+ * is read, and no merge driver or filter that a repo names can run. The two sides are branches there, under
  * names of ours: git writes the names into the markers, where a model has to tell the
  * sides apart and nobody else's words belong.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-
 import { runGit } from '../../library/repo-git.js';
 import { oneLine } from '../../triage/quoted-evidence.js';
+import { objectsOnlyRepo } from '../objects-only-repo.js';
 
 /** What the markers call the pull request's side, and the base branch's. */
 export const OURS = 'this-pull-request';
@@ -43,11 +40,9 @@ export type MergedTree =
 const MAX_REASON_CHARS = 200;
 
 export function mergeTrees(repoRoot: string, ours: string, theirs: string): MergedTree {
-  const objectDir = resolve(repoRoot, runGit(repoRoot, ['rev-parse', '--git-path', 'objects']).trim());
-  const scratch = mkdtempSync(join(tmpdir(), 'corellia-merge-'));
-  const git = (...args: string[]): string => runGit(scratch, ['--git-dir=.', ...args], { objectDir });
+  const { gitDir, objectDir, remove } = objectsOnlyRepo(repoRoot);
+  const git = (...args: string[]): string => runGit(gitDir, ['--git-dir=.', ...args], { objectDir });
   try {
-    runGit(scratch, ['init', '--quiet', '--bare', '--template=', '.']);
     git('update-ref', `refs/heads/${OURS}`, ours);
     git('update-ref', `refs/heads/${THEIRS}`, theirs);
     git('-c', 'merge.conflictStyle=diff3', 'merge-tree', '--write-tree', '-z', '--messages', OURS, THEIRS);
@@ -59,7 +54,7 @@ export function mergeTrees(repoRoot: string, ours: string, theirs: string): Merg
     const said = (stderr ?? '').trim() || (err instanceof Error ? err.message : String(err));
     return { is: 'failed', reason: oneLine(said.split('\n')[0]!, MAX_REASON_CHARS) };
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 

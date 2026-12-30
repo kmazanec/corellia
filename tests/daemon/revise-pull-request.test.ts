@@ -252,29 +252,66 @@ describe('what it is held to', () => {
   });
 });
 
+const toTen = [onLine(7, 'Please make the limit = 10.')];
+
 describe('a pull request it may not revise', () => {
   const refused: [string, () => Partial<Parameters<typeof revision>[2]>, string][] = [
     ['whose branch the factory never opened one from', () => ({ pullRequest: { ...ref(), branch: 'ada/spike' } }), 'the log does not say that the factory opened'],
     ['whose branch is the default one', () => ({ pullRequest: { ...ref(), branch: 'main', base: 'trunk' } }), 'main is the repo\'s default branch'],
     ['whose branch is no branch name', () => ({ pullRequest: { ...ref(), branch: 'a:main' } }), 'is not a branch name'],
-    ['of another repo', () => ({ pullRequest: { ...ref(), url: 'https://github.com/acme/gears/pull/12' } }), 'is not pull request #12 of acme/widgets'],
+    ['of another repo', () => ({ pullRequest: { ...ref(), url: 'https://github.com/acme/gears/pull/12' } }), 'the log does not say that the factory opened'],
+    ['with another number than its address', () => ({ pullRequest: { ...ref(), number: 13, url: `${PR}` } }), 'does not say what to revise'],
   ];
   const ref = () => ({ openedBy: 'limiter', url: PR, number: 12, branch: BRANCH, base: 'main' });
 
   it.each(refused)('one %s', async (_what, over, reason) => {
     const w = worker(store, dir, raisesTheLimit);
-    const job = await runJob(store, w, revision(head, [onLine(7, 'Please make the limit = 10.')], over()));
+    const job = await runJob(store, w, revision(head, toTen, over()));
     expect(job).toMatchObject({ state: 'blocked', detail: expect.stringContaining(reason) as string });
     expect(w.prompts).toEqual([]);
   });
 
+  it('one that GitHub says is over, before any model is asked', async () => {
+    const w = worker(store, dir, raisesTheLimit, { pull: () => ({ state: 'closed', merged: true, head: { ref: BRANCH } }) });
+    const job = await runJob(store, w, revision(head, toTen));
+    expect(job).toMatchObject({ state: 'failed', detail: expect.stringContaining(`${PR} has been merged`) as string });
+    expect(w.prompts).toEqual([]);
+  });
+
+  it('one that is merged while the revision is at work, onto which nothing more goes', async () => {
+    let merged = false;
+    const w = worker(store, dir, { ...raisesTheLimit, beforeShip: () => void (merged = true) }, { pull: () => ({ state: merged ? 'closed' : 'open', merged, head: { ref: BRANCH } }) });
+    const job = await runJob(store, w, revision(head, toTen));
+    expect(job).toMatchObject({ state: 'failed', detail: expect.stringContaining(`${PR} has been merged`) as string });
+    expect(host.git(REPO, 'rev-parse', BRANCH)).toBe(head);
+    expect(w.posts).toEqual([]);
+  });
+
   it('one whose branch is gone, even from under a run', async () => {
     const w = worker(store, dir, { ...raisesTheLimit, beforeShip: () => host.git(REPO, 'update-ref', '-d', `refs/heads/${BRANCH}`) });
-    const underIt = await runJob(store, w, revision(head, [onLine(7, 'Please make the limit = 10.')]));
+    const underIt = await runJob(store, w, revision(head, toTen));
     expect(underIt).toMatchObject({ state: 'failed', detail: expect.stringContaining('is gone from the remote') as string });
     expect(branches()).toEqual(['main']);
 
-    const after = await runJob(store, worker(store, dir, raisesTheLimit), revision(head, [onLine(7, 'Please make the limit = 10.')]));
+    const after = await runJob(store, worker(store, dir, raisesTheLimit), revision(head, toTen));
     expect(after).toMatchObject({ state: 'blocked', detail: expect.stringContaining('no longer has its branch') as string });
+  });
+});
+
+describe('what a revision goes by', () => {
+  it('is the number in the repo of today, where the repo was renamed since the pull request was opened', async () => {
+    const url = 'https://github.com/acme/gadgets/pull/12';
+    await store.append({ type: 'pr-opened', at: 1, goalId: 'limiter/ship', treeId: 'limiter-0a1b2c3d', branch: BRANCH, url });
+    const w = worker(store, dir, raisesTheLimit);
+    const job = await runJob(store, w, revision(head, toTen, { pullRequest: { openedBy: 'limiter', url, number: 12, branch: BRANCH, base: 'main' } }));
+    expect(job, w.lines.join('\n')).toMatchObject({ state: 'done' });
+    expect(w.posts.map((post) => post.url)).toEqual([`https://api.github.com/repos/${REPO}/pulls/12/comments/7/replies`]);
+  });
+
+  it('is its own work: what a person pushed first is not something it has done', async () => {
+    host.commit(REPO, { 'src/theirs.ts': 'export const theirs = true;\n' }, BRANCH);
+    const w = worker(store, dir, { plan: 'answer only', ship: [answers(['comment-7', 'done', 'It is ten now.'])] });
+    expect((await runJob(store, w, revision(head, toTen, {}, []))).state).toBe('failed');
+    expect(w.posts).toEqual([]);
   });
 });

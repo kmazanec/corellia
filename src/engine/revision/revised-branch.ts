@@ -5,6 +5,7 @@
  * bring back.
  */
 
+import type { EventStore } from '../../contract/events.js';
 import { runGit } from '../../library/repo-git.js';
 import { PLAIN_DIFF } from '../../library/git-snapshot.js';
 import { uncommittedPaths } from '../../library/changed-paths.js';
@@ -39,6 +40,13 @@ export async function whyNotOnTop(push: {
   const head = await remoteHead(worktreeRoot, branch, target, token);
   if (head === null) return new Error(`${branch} is gone from the remote, so there is no pull request left to revise.`);
   return head === sha || head === knownRemoteHead(worktreeRoot, branch, remote) ? null : new Overtaken(branch);
+}
+
+/** The commits that the runs of one job have put on the branch, oldest first. */
+export async function pushedBy(rootGoalId: string, branch: string, store: EventStore): Promise<string[]> {
+  return (await store.list({ type: 'branch-pushed' })).flatMap((e) =>
+    e.type === 'branch-pushed' && e.branch === branch && e.goalId.startsWith(`${rootGoalId}/`) ? [e.sha ?? ''] : [],
+  );
 }
 
 /** What the pull request does not have of the tree's work, or null when it has all of it. */

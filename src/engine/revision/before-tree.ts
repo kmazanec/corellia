@@ -1,7 +1,7 @@
 /**
  * What can end a revision before it opens a tree (ADR-066): it has answered
- * everything already, or nobody has fetched the pull request it is to revise. A tree
- * for the second would start at the default branch, which is not that work.
+ * everything already, the pull request is over, or nobody has fetched it. A tree
+ * for the last would start at the default branch, which is not that work.
  */
 
 import type { EventStore } from '../../contract/events.js';
@@ -10,7 +10,10 @@ import type { Report } from '../../contract/report.js';
 import { revisePrInput, revisionOf } from '../../library/revise-pr-spec.js';
 import type { SandboxConfig } from '../assembly.js';
 import { blockedReport, buildReport } from '../reports.js';
+import { operatorGitToken } from '../git-token.js';
+import { realFetchTransport } from '../pr-tools.js';
 import { unansweredItems } from './answers.js';
+import { whyNotNow } from './still-open.js';
 
 /** The report of a revision that needs no tree, evented; null when it needs one, and for any other goal. */
 export async function endedBeforeTree(params: {
@@ -32,6 +35,12 @@ async function reportOf({ goal, sandbox, store }: Parameters<typeof endedBeforeT
   if ((await unansweredItems(goal.id, spec, store)).length === 0) {
     return buildReport({ kind: 'text', text: `Every item on ${spec.pullRequest.url} has been answered already.` });
   }
-  if (sandbox.revision !== undefined && sandbox.prBoundary !== undefined) return null;
+  const { revision, prBoundary } = sandbox;
+  if (revision !== undefined && prBoundary !== undefined) {
+    const { repoSlug: repo, gitToken = operatorGitToken(), fetchTransport = realFetchTransport } = prBoundary;
+    const notNow = await whyNotNow(spec.pullRequest, { store, repo, gitToken, fetchTransport });
+    // An answer that did not come is asked for again before anything is pushed.
+    return notNow?.over ? blockedReport(`${spec.pullRequest.url} cannot be revised: ${notNow.because}.`) : null;
+  }
   return blockedReport(`${spec.pullRequest.url} cannot be revised here: its branch was not fetched, or there is nowhere to push it back to.`);
 }
