@@ -17,7 +17,16 @@
 
 import { bigint, bigserial, boolean, doublePrecision, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 
-import type { CommissionInput, JobBrief, JobKind, JobState, ModelKeySource } from '../factory.js';
+import type {
+  CommissionInput,
+  DeclaredCaptures,
+  DeclaredScripts,
+  JobBrief,
+  JobKind,
+  JobState,
+  KeyFault,
+  ModelKeySource,
+} from '../factory.js';
 
 export const corelliaEvents = pgTable('corellia_events', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
@@ -68,6 +77,12 @@ export type RepoPermission = 'read' | 'write' | 'admin';
 /** Only a `ready` repo takes jobs. `revoked`: the installation no longer covers it. */
 export type RepoStatus = 'pending' | 'ready' | 'error' | 'disabled' | 'revoked';
 export type ModelProvider = 'openrouter' | 'anthropic';
+/** What a key's provider last said of it. */
+export type KeyStatus = 'valid' | KeyFault;
+/** What GitHub says a repo is made of. */
+export interface RepoStack {
+  language: string | null;
+}
 
 export const corelliaGithubApp = pgTable('corellia_github_app', {
   id: integer('id').primaryKey().default(1),
@@ -80,6 +95,7 @@ export const corelliaGithubApp = pgTable('corellia_github_app', {
   webhookSecretSealed: text('webhook_secret_sealed'),
   privateKeySealed: text('private_key_sealed').notNull(),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  ownerId: text('owner_id'),
 });
 
 export const corelliaOrgs = pgTable('corellia_orgs', {
@@ -146,6 +162,8 @@ export const corelliaOrgKeys = pgTable(
     label: text('label'),
     setBy: text('set_by').notNull(),
     setAt: bigint('set_at', { mode: 'number' }).notNull(),
+    status: text('status').$type<KeyStatus>().notNull().default('valid'),
+    checkedAt: bigint('checked_at', { mode: 'number' }).notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.provider] })],
 );
@@ -157,11 +175,17 @@ export const corelliaRepos = pgTable('corellia_repos', {
   defaultBranch: text('default_branch').notNull(),
   status: text('status').$type<RepoStatus>().notNull(),
   ceilingUsd: doublePrecision('ceiling_usd'),
-  stack: jsonb('stack'),
+  stack: jsonb('stack').$type<RepoStack>(),
   lastSyncedAt: bigint('last_synced_at', { mode: 'number' }),
   lastError: text('last_error'),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
   updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+  githubId: text('github_id'),
+  defaultBranchPinned: boolean('default_branch_pinned').notNull().default(false),
+  declaredScripts: jsonb('declared_scripts').$type<DeclaredScripts>().notNull().default({}),
+  declaredCaptures: jsonb('declared_captures').$type<DeclaredCaptures>().notNull().default({}),
+  configuredBy: text('configured_by'),
+  configuredAt: bigint('configured_at', { mode: 'number' }),
 });
 
 export const corelliaEnvelope = pgTable('corellia_envelope', {

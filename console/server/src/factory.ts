@@ -35,10 +35,20 @@ export type {
 export type { CredentialProvider, GitCredential, JobCredentials, ModelCredential, ModelKeySource } from '../../../src/contract/credentials.js';
 export type { Proposal, ProposalDecision, ProposalSource } from '../../../src/contract/proposal.js';
 export type { CommissionInput } from '../../../src/contract/brief.js';
+export type { CaptureDef, DeclaredCaptures } from '../../../src/contract/capture.js';
+export type { DeclaredScripts } from '../../../src/library/script-runner.js';
+export { declaredScriptsProblem } from '../../../src/library/declared-scripts.js';
+export { validateDeclaredCaptures } from '../../../src/library/capture-runner.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema, PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';
+export { readRepoSettings, type RepoSettings } from '../../../src/substrate/pg-repo-settings.js';
+export { MODEL_PROVIDERS } from '../../../src/brains/model-env.js';
+export { keyFault, type KeyFault } from '../../../src/brains/keyed-fetch.js';
+export { modelKeyProblem } from '../../../src/credentials/model-key.js';
+export { orgKeyContext } from '../../../src/credentials/sealed-store.js';
+export { PgCredentialProvider } from '../../../src/credentials/pg-credential-provider.js';
 export { createSecretBox, secretBoxFromEnv, type SecretBox } from '../../../src/credentials/secret-box.js';
 export {
   GITHUB_API,
@@ -49,4 +59,4 @@ export {
   type GitHubAppKey,
 } from '../../../src/credentials/github-app.js';
 export { sampleRun, type SampleOutcome } from '../../../src/dev/sample-run.js';
-export { PgEventStore } from '../../../src/substrate/pg-event-store.js';
+export { appendEvent, PgEventStore } from '../../../src/substrate/pg-event-store.js';

@@ -25,6 +25,8 @@ export const CONTROL_PLANE_DDL = [
      private_key_sealed    text    NOT NULL,
      created_at            bigint  NOT NULL
    )`,
+  // The GitHub account id of whoever owns the App: the operator's own org.
+  `ALTER TABLE corellia_github_app ADD COLUMN IF NOT EXISTS owner_id text`,
   // One org per App installation; `id` is the GitHub account id as text.
   `CREATE TABLE IF NOT EXISTS corellia_orgs (
      id                text    PRIMARY KEY,
@@ -85,6 +87,11 @@ export const CONTROL_PLANE_DDL = [
      set_at     bigint NOT NULL,
      PRIMARY KEY (org_id, provider)
    )`,
+  // What the provider last said of the key: `valid`, or the fault it found
+  // (`invalid`, `out-of-credit`, `forbidden`), and when it was asked.
+  `ALTER TABLE corellia_org_keys
+     ADD COLUMN IF NOT EXISTS status     text   NOT NULL DEFAULT 'valid',
+     ADD COLUMN IF NOT EXISTS checked_at bigint NOT NULL DEFAULT 0`,
   // The repos the factory works on. `slug` is `owner/name`, the key jobs use.
   `CREATE TABLE IF NOT EXISTS corellia_repos (
      slug           text   PRIMARY KEY,
@@ -99,7 +106,18 @@ export const CONTROL_PLANE_DDL = [
      created_at     bigint NOT NULL,
      updated_at     bigint NOT NULL
    )`,
+  // `github_id` is what a repo keeps when it is renamed. Declared scripts and
+  // captures are what the repo's jobs may run (ADR-016, ADR-042), and
+  // `configured_by` is who last chose any of a repo's settings.
+  `ALTER TABLE corellia_repos
+     ADD COLUMN IF NOT EXISTS github_id             text,
+     ADD COLUMN IF NOT EXISTS default_branch_pinned boolean NOT NULL DEFAULT false,
+     ADD COLUMN IF NOT EXISTS declared_scripts      jsonb   NOT NULL DEFAULT '{}',
+     ADD COLUMN IF NOT EXISTS declared_captures     jsonb   NOT NULL DEFAULT '{}',
+     ADD COLUMN IF NOT EXISTS configured_by         text,
+     ADD COLUMN IF NOT EXISTS configured_at         bigint`,
   `CREATE INDEX IF NOT EXISTS corellia_repos_org ON corellia_repos (org_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS corellia_repos_github_id ON corellia_repos (github_id)`,
   // The standing improvement envelope per repo (ADR-027): a dollar limit per period.
   `CREATE TABLE IF NOT EXISTS corellia_envelope (
      repo         text   PRIMARY KEY,

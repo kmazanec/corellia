@@ -31,6 +31,9 @@ export interface OrgModelKey {
   key: string;
 }
 
+/** What an org's model key is sealed for: this org, this provider, nowhere else. */
+export const orgKeyContext = (orgId: string, provider: string): string => `org-key:${orgId}:${provider}`;
+
 export class SealedStore {
   readonly #pool: pg.Pool;
   readonly #box: SecretBox | null;
@@ -68,7 +71,7 @@ export class SealedStore {
     return rows.map((row) => ({
       provider: row.provider,
       keyId: row.key_id,
-      key: this.#open(row.key_sealed, `org-key:${org.id}:${row.provider}`, `${org.login}'s ${row.provider} API key`),
+      key: this.#open(row.key_sealed, orgKeyContext(org.id, row.provider), `${org.login}'s ${row.provider} API key`),
     }));
   }
 

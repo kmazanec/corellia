@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import pg from 'pg';
-import { PgEventStore } from '../../src/substrate/pg-event-store.js';
+import { appendEvent, PgEventStore } from '../../src/substrate/pg-event-store.js';
 import { PgPatternStore } from '../../src/substrate/pg-pattern-store.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
 import type { Decision } from '../../src/contract/decision.js';
@@ -79,6 +79,21 @@ describe.skipIf(skip)('PgEventStore (integration)', () => {
   it('schema creation is idempotent — ensureSchema can be called twice', async () => {
     await store.ensureSchema();
     // No error means the IF NOT EXISTS guards held.
+  });
+
+  it('records an event with the transaction it was appended in, or not at all', async () => {
+    const client = await pool.connect();
+    try {
+      for (const end of ['ROLLBACK', 'COMMIT']) {
+        await client.query('BEGIN');
+        await appendEvent(client, SAMPLE_EVENT);
+        expect(await store.list()).toEqual([]);
+        await client.query(end);
+      }
+    } finally {
+      client.release();
+    }
+    expect(await store.list()).toEqual([SAMPLE_EVENT]);
   });
 
   it('stamps the job and worker context on appends, and clears it', async () => {
