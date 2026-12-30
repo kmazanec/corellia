@@ -54,24 +54,13 @@ function decodeBody(bytes: Uint8Array, contentType: string | null): string {
 }
 
 /**
- * Strip HTML to readable text: drop script/style/head-noise, convert block-level
- * tags to newlines, remove all remaining tags, decode the common entities, and
+ * Strip HTML to readable text: drop comments, scripts and styles, turn block-level
+ * tags into newlines, remove all other tags, decode the common entities, and
  * collapse runs of blank lines.
  */
 export function extractText(html: string): string {
-  let s = html;
-  // Remove whole non-content elements including their content.
-  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ');
-  s = s.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
-  s = s.replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ');
-  s = s.replace(/<!--[\s\S]*?-->/g, ' ');
-  // Block-level boundaries become newlines so text does not run together.
-  s = s.replace(/<\/(p|div|section|article|header|footer|li|ul|ol|tr|table|h[1-6]|blockquote)\s*>/gi, '\n');
-  s = s.replace(/<(br|hr)\s*\/?>/gi, '\n');
-  // Drop every remaining tag.
-  s = s.replace(/<[^>]+>/g, ' ');
   // Decode the handful of entities that matter for readable prose.
-  s = decodeEntities(s);
+  const s = decodeEntities(withoutTags(html));
   // Collapse whitespace: trim each line, drop runs of blank lines.
   const lines = s.split('\n').map((line) => line.replace(/[ \t\f\v]+/g, ' ').trim());
   const out: string[] = [];
@@ -86,6 +75,47 @@ export function extractText(html: string): string {
     }
   }
   return out.join('\n').trim();
+}
+
+/** Elements whose content is not for reading. */
+const UNREAD = new Set(['script', 'style', 'noscript']);
+/** Tags at which a line ends, so that text does not run together. */
+const LINE_END = /^<(?:\/(?:p|div|section|article|header|footer|li|ul|ol|tr|table|h[1-6]|blockquote)|br|hr)\b/i;
+
+/**
+ * The text between the tags, in one pass over the page. Each search for an end
+ * starts where the last one stopped, and an end that is nowhere ahead is not
+ * searched for twice, so a page cannot make this take longer than its size does.
+ */
+function withoutTags(html: string): string {
+  const text: string[] = [];
+  const absent = new Set<string>();
+  /** The place just after the next `end`, in any letter case, or -1. */
+  const after = (end: string, from: number): number => {
+    if (absent.has(end)) return -1;
+    const search = new RegExp(end, 'gi');
+    search.lastIndex = from;
+    if (search.test(html)) return search.lastIndex;
+    absent.add(end);
+    return -1;
+  };
+
+  let at = 0;
+  for (let open = html.indexOf('<'); open !== -1; open = html.indexOf('<', at)) {
+    text.push(html.slice(at, open));
+    const tagEnd = after('>', open);
+    if (tagEnd === -1) {
+      at = open;
+      break;
+    }
+    const tag = html.slice(open, Math.min(tagEnd, open + 20));
+    const name = /^<([a-z]+)\b/i.exec(tag)?.[1]?.toLowerCase() ?? '';
+    const contentEnd = tag.startsWith('<!--') ? after('-->', open + 4) : UNREAD.has(name) ? after(`</${name}\\s*>`, tagEnd) : -1;
+    text.push(LINE_END.test(tag) ? '\n' : ' ');
+    at = Math.max(tagEnd, contentEnd);
+  }
+  text.push(html.slice(at));
+  return text.join('');
 }
 
 function decodeEntities(s: string): string {

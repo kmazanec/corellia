@@ -210,8 +210,8 @@ function splitKey(text: string): { key: string; rest: string } | null {
   const match =
     /^"((?:[^"\\]|\\.)*)"\s*:(?:\s+(.*))?$/.exec(text) ??
     /^'((?:[^']|'')*)'\s*:(?:\s+(.*))?$/.exec(text) ??
-    /^((?![-?]\s)[^\s"'[\]{}#&*!|>%@`](?:[^:]|:(?=\S))*?)\s*:(?:\s+(.*))?$/.exec(text);
-  return match === null ? null : { key: match[1]!, rest: match[2] ?? '' };
+    /^((?![-?]\s)[^\s"'[\]{}#&*!|>%@`](?:[^:]|:(?=\S))*):(?:\s+(.*))?$/.exec(text);
+  return match === null ? null : { key: match[1]!.trimEnd(), rest: match[2] ?? '' };
 }
 
 /** Drop a trailing ` # comment` that is outside quotes. */

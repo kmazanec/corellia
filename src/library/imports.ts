@@ -85,8 +85,8 @@ const IMPORT_PATTERNS: Record<string, RegExp[]> = {
   ],
   // Python: import x.y, from x.y import z (relative: from . import, from ..x import)
   python: [
-    /^\s*import\s+([\w.]+)/gm,
-    /^\s*from\s+(\.{0,3}[\w./]*)\s+import\b/gm,
+    /^[^\S\n]*import\s+([\w.]+)/gm,
+    /^[^\S\n]*from\s+([\w./]+)\s+import\b/gm,
   ],
   // Go: import "path/to/pkg" or import ( "path/to/pkg" )
   go: [

@@ -12,7 +12,8 @@ import { isJsSource } from './file-kinds.js';
  */
 export function testCases(path: string, source: string): string[] | null {
   if (isJsSource(path)) return jsCases(source);
-  if (/\.py$/i.test(path)) return declaredCases(source, /^(?<head>[ \t]*(?:@[^\n]*\n[ \t]*)*)(?:async\s+)?def\s+(?<name>test\w*)\s*\(/gm);
+  // A stack of decorators is read from its first line only, not again from each line in it.
+  if (/\.py$/i.test(path)) return declaredCases(source, /^(?<!^[ \t]*@[^\n]*\n)(?<head>[ \t]*(?:@[^\n]*\n[ \t]*)*)(?:async\s+)?def\s+(?<name>test\w*)\s*\(/gm);
   if (/\.go$/i.test(path)) return declaredCases(source, /^(?<head>)func\s+(?<name>Test[A-Z_]\w*)\s*\(/gm);
   return null;
 }

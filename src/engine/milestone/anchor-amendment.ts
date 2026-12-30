@@ -165,7 +165,7 @@ function exercisedExports(manifest: ReviewManifest, root: string): ExercisedExpo
 /** The first line outside comments and strings that uses `name`, not counting imports. */
 function lineUsing(skeleton: string, name: string): number | null {
   const word = new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
-  const body = skeleton.replace(/^import\b[^;]*?\bfrom\b/gm, (statement) => statement.replace(/[^\n]/g, ' '));
+  const body = skeleton.replace(/^import\b(?:(?!\nimport\b)[^;])*?\bfrom\b/gm, (statement) => statement.replace(/[^\n]/g, ' '));
   const index = body.split('\n').findIndex((line) => word.test(line));
   return index === -1 ? null : index + 1;
 }

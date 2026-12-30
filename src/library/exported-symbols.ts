@@ -269,7 +269,7 @@ function listedNames(text: string): { name: string; exportedAs: string }[] {
     .map((entry) => entry.replace(/=.*$/s, '').trim().replace(/^type\s+(?=[\w$])/, ''))
     .filter((entry) => entry !== '')
     .map((entry) => {
-      const [name, alias] = entry.replace(/^\.\.\./, '').split(/\s+as\s+/);
+      const [name, alias] = entry.replace(/^\.\.\./, '').split(/\sas\s/);
       return { name: name!.trim(), exportedAs: (alias ?? name!).trim() };
     });
 }

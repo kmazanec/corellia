@@ -16,6 +16,7 @@ import type { ToolImpl } from '../contract/tool.js';
 // Imported here for local use and re-exported so callers that import from
 // tools.ts keep working.
 import { isInScope } from '../library/checks.js';
+import { withPattern, type Matches } from '../library/pattern-matcher.js';
 import { binaryNotice } from './file-body.js';
 export { isInScope };
 
@@ -438,9 +439,12 @@ function createSearchTool(root: string): ToolImpl {
         return { ok: false, output: `search: path "${rawPath}" is outside the sandbox root` };
       }
 
-      const regex = compileSearchPattern(pattern);
-      const matches = await searchPath(searchRoot, rawPath, regex);
-      return { ok: true, output: matches.join('\n') };
+      try {
+        const found = await withPattern(pattern, '', (matches) => searchPath(searchRoot, rawPath, matches));
+        return { ok: true, output: found.join('\n') };
+      } catch (err) {
+        return { ok: false, output: `search: ${errorMessage(err)}` };
+      }
     },
   };
 }
@@ -486,55 +490,35 @@ export function resolveScopedMutation(
   return { ok: true, fullPath };
 }
 
-function compileSearchPattern(pattern: string): RegExp {
-  try {
-    return new RegExp(pattern);
-  } catch {
-    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  }
-}
-
-async function searchPath(searchRoot: string, rawPath: string, regex: RegExp): Promise<string[]> {
-  const matches: string[] = [];
-  try {
-    const stats = await stat(searchRoot);
-    if (stats.isDirectory()) {
-      const relPrefix = rawPath === '.' ? '' : normalize(rawPath);
-      await scanDir(searchRoot, relPrefix, regex, matches);
-    } else {
-      await scanFile(searchRoot, rawPath === '.' ? '' : normalize(rawPath), regex, matches);
-    }
-  } catch {
-    return [];
-  }
-  return matches;
+async function searchPath(searchRoot: string, rawPath: string, matches: Matches): Promise<string[]> {
+  const found: string[] = [];
+  const stats = await stat(searchRoot).catch(() => null);
+  if (stats === null) return found;
+  const relPath = rawPath === '.' ? '' : normalize(rawPath);
+  if (stats.isDirectory()) await scanDir(searchRoot, relPath, matches, found);
+  else await scanFile(searchRoot, relPath, matches, found);
+  return found;
 }
 
 async function scanFile(
   filePath: string,
   relPath: string,
-  regex: RegExp,
-  matches: string[],
+  matches: Matches,
+  found: string[],
 ): Promise<void> {
-  try {
-    const content = await readFile(filePath, 'utf-8');
-    const lines = content.split('\n');
-    for (let index = 0; index < lines.length; index++) {
-      const line = lines[index];
-      if (line !== undefined && regex.test(line)) {
-        matches.push(`${relPath}:${index + 1}: ${line}`);
-      }
-    }
-  } catch {
-    // Skip unreadable or binary files silently.
-  }
+  const content = await readFile(filePath, 'utf-8').catch(() => null);
+  if (content === null) return; // unreadable: nothing to report
+  const lines = content.split('\n');
+  (await matches(lines)).forEach((isMatch, index) => {
+    if (isMatch) found.push(`${relPath}:${index + 1}: ${lines[index]}`);
+  });
 }
 
 async function scanDir(
   dirPath: string,
   relPrefix: string,
-  regex: RegExp,
-  matches: string[],
+  matches: Matches,
+  found: string[],
 ): Promise<void> {
   let entries;
   try {
@@ -546,9 +530,9 @@ async function scanDir(
     const entryRel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
     const entryFull = join(dirPath, entry.name);
     if (entry.isDirectory()) {
-      await scanDir(entryFull, entryRel, regex, matches);
+      await scanDir(entryFull, entryRel, matches, found);
     } else if (entry.isFile()) {
-      await scanFile(entryFull, entryRel, regex, matches);
+      await scanFile(entryFull, entryRel, matches, found);
     }
   }
 }

@@ -14,7 +14,8 @@ const CREDENTIAL_FILES =
 
 /**
  * Values that are credentials by shape, wherever they sit. Looser than the scan
- * a diff is held to (`secret-values.ts`), which must not refuse ordinary code.
+ * a diff is held to (`secret-values.ts`), which must not refuse ordinary code,
+ * and like it with one place to start in any run of characters a pattern repeats.
  */
 const CREDENTIAL_VALUES: readonly RegExp[] = [
   // To its end marker, or to the end of the text: every line between is the key.
@@ -25,10 +26,10 @@ const CREDENTIAL_VALUES: readonly RegExp[] = [
   /\b(?:gh[posru]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,})/,
   /\bxox[abeprs]-[A-Za-z0-9-]{10,}/,
   /\bAIza[A-Za-z0-9_-]{30,}/,
-  /\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  /\.(?<=\bey[A-Za-z0-9_-]{10,}\.)[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   // A literal bound to a secret's name, and a password inside a URL.
   /(?:pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["'`]?\s*[:=]\s*["'`][^\s"'`]{8,}["'`]/i,
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"'`]+:[^\s/@"'`$]{4,}@/i,
+  /(?<=[a-z0-9+.-]):\/\/[^\s/:@"'`]+:[^\s/@"'`$]{4,}@/i,
   // The same binding unquoted, as config files write it. A digit tells a value from a type or a variable's name.
   /^[^\S\n]*[\w.-]*(?:pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[^\S\n]*[:=][^\S\n]*(?=\S*\d)[^\s"'`$<({[]{8,}[^\S\n]*$/im,
 ];

@@ -23,7 +23,7 @@ export function exportedSymbols(text: string, limit: number): string[] {
       const captured = match[1];
       if (captured === undefined) continue;
       for (const raw of captured.split(',')) {
-        const name = raw.trim().split(/\s+as\s+/)[0]?.trim();
+        const name = raw.trim().split(/\sas\s/)[0]?.trim();
         if (name && /^[A-Za-z_$][\w$]*$/.test(name)) {
           names.add(name);
           if (names.size >= limit) return [...names];

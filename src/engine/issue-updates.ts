@@ -141,7 +141,7 @@ function setFrontmatterField(content: string, field: string, value: string): str
 
 /** Append an entry to the end of the `## Resolution` section, creating it at the end of the file if absent. */
 function appendResolution(content: string, entry: string): string {
-  const lines = content.replace(/\s+$/, '').split('\n');
+  const lines = content.trimEnd().split('\n');
   const start = lines.findIndex((l) => l.startsWith(RESOLUTION_HEADING));
   if (start === -1) {
     return [...lines, '', RESOLUTION_HEADING, '', entry, ''].join('\n');
