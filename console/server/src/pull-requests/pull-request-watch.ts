@@ -157,7 +157,9 @@ function newDirections({ pullRequest: { url, openedBy }, directed }: PullRequest
   return news.map(({ at, action, by }) => ({ type: 'pr-directed', at, goalId: openedBy, url, action, by }));
 }
 
-function standingChanged({ pullRequest: { url, openedBy }, standing: was, conclusion }: PullRequestRecord, headSha: string, { standing, reason }: Pick<PrDecision, 'standing' | 'reason'>, now: number): FactoryEvent[] {
+/** Where the pull request stands, unless the log says so already. */
+function standingChanged(record: PullRequestRecord, headSha: string, { standing, reason }: Pick<PrDecision, 'standing' | 'reason'>, now: number): FactoryEvent[] {
+  const { pullRequest: { url, openedBy }, standing: was, conclusion } = record;
   // One that was closed stands nowhere until it is seen open again.
   if (conclusion === null && was?.is === standing && was.reason === reason && was.headSha === headSha) return [];
   return [{ type: 'pr-standing-changed', at: now, goalId: openedBy, url, standing, reason, headSha }];

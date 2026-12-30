@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FACTORY_COMMENT_MARKER, type JobRecord, type RevisePrSpec } from '../src/factory.js';
+import { appendEvent, FACTORY_COMMENT_MARKER, type FactoryEvent, type JobRecord, type RevisePrSpec } from '../src/factory.js';
 import { DB_URL, MINUTE } from './console-harness.js';
 import { FACTORY_BOT, type FakePull } from './fake-pull-requests.js';
 import { openPullRequests, REPO, type PullRequestHarness } from './opened-pull-request.js';
@@ -71,17 +71,19 @@ describe.skipIf(!DB_URL)('watching a pull request', () => {
     expect(await standing()).toMatchObject({ standing: 'revising' });
   });
 
-  it('gives each revision what all before it left, and no more than the repo allows a job', async () => {
+  it('gives each revision what all before it left and what people added, and no more than the repo allows a job', async () => {
     const ceilings = async () => (await h.revisions()).map((j) => j.input.spendCeilingUsd);
     for (const spentUsd of [3, 1]) {
       const words = asked('Rename this');
       await poll();
       await h.finish((await h.revisions()).at(-1)!.id, { answers: [words], spentUsd });
+      const allowed: FactoryEvent = { type: 'pr-directed', at: h.console.now(), goalId: 'job-1', url: pull.url, action: 'resume', by: 'ada', allowUsd: 4 };
+      await appendEvent(h.console.pool, allowed, { jobId: 'job-1', workerId: null });
     }
     await h.console.identity.repos.configure(REPO, { ceilingUsd: 2.5 }, 'ada');
     asked('And the other');
     await poll();
-    expect(await ceilings()).toEqual([8, 5, 2.5]);
+    expect(await ceilings()).toEqual([8, 9, 2.5]);
   });
 
   describe('leaves one revision and loses nothing', () => {
