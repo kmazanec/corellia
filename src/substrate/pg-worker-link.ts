@@ -13,7 +13,9 @@
  * on the same reading. Claims are rare enough that one lock is cheap.
  *
  * It also serves the improvement loop's side of the queue: an improvement job
- * is charged to its repo's envelope in the transaction that stops it.
+ * is charged to its repo's envelope in the transaction that stops it. So is
+ * every org's job to its org's spend caps and, when the org is billed for it, to
+ * the usage the billing provider is owed (ADR-063).
  */
 
 import pg from 'pg';
@@ -33,18 +35,24 @@ import {
   type JobRecord,
   type WorkerLink,
 } from '../contract/jobs.js';
-import type { ModelKeySource } from '../contract/credentials.js';
-import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor } from './claim-rules.js';
+import type { BilledTerms, ModelKeySource } from '../contract/credentials.js';
+import { boundByBudgets, explainHolds, markupOn, mintRefusal, nextJobFor } from './claim-rules.js';
 import { ensureControlPlaneSchema } from './control-plane-schema.js';
 import { coveredRepos, readClaimFacts, readRegistry } from './pg-claim-facts.js';
 import { openEnvelopes, setEnvelopeTerms, settleEnvelopes } from './pg-envelope.js';
 import { jobFromRow, notifyJob, type JobRow } from './pg-job-rows.js';
+import { lastEventId, settleSpend } from './pg-spend-ledger.js';
+import { grantedMicros } from './spend-caps.js';
 
 const { Pool } = pg;
 
 /**
  * The queue's own tables. Idempotent. `envelope_usd` is what a job has been
- * charged to its repo's standing envelope so far.
+ * charged to its repo's standing envelope so far. The rest of the money columns
+ * are about the last claim (ADR-063): `granted_micros` is the ceiling it was
+ * given, `markup_bps` the markup its org pays on what it spends, and `billed_to`
+ * the billing provider's customer who pays for the calls logged after event
+ * `billed_from`, or null when nobody does.
  */
 export const JOBS_DDL = [
   `CREATE TABLE IF NOT EXISTS corellia_jobs (
@@ -68,7 +76,11 @@ export const JOBS_DDL = [
      ADD COLUMN IF NOT EXISTS org_id          text,
      ADD COLUMN IF NOT EXISTS commissioned_by text,
      ADD COLUMN IF NOT EXISTS key_source      text,
-     ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0`,
+     ADD COLUMN IF NOT EXISTS envelope_usd    double precision NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS granted_micros  bigint,
+     ADD COLUMN IF NOT EXISTS markup_bps      integer NOT NULL DEFAULT 0,
+     ADD COLUMN IF NOT EXISTS billed_to       text,
+     ADD COLUMN IF NOT EXISTS billed_from     bigint`,
   `CREATE INDEX IF NOT EXISTS corellia_jobs_claim ON corellia_jobs (repo, state, created_at)`,
   `CREATE TABLE IF NOT EXISTS corellia_workers (
      id             text    PRIMARY KEY,
@@ -149,16 +161,18 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       if (!pick) return null;
 
       const resume = pick.brief && pick.answer !== null ? { question: pick.brief.question, answer: pick.answer } : null;
+      const { input } = boundByBudgets(pick, facts);
       const { rows } = await c.query<JobRow>(
         `UPDATE corellia_jobs
          SET state = 'running', worker_id = $2, affinity_worker_id = NULL, lease_until = $3,
-             attempts = attempts + 1, brief = NULL, answer = NULL, updated_at = $4
+             attempts = attempts + 1, brief = NULL, answer = NULL, updated_at = $4,
+             key_source = NULL, granted_micros = $5, markup_bps = $6, billed_to = NULL, billed_from = NULL
          WHERE id = $1 RETURNING *`,
-        [pick.id, workerId, now + JOB_LEASE_MS, now],
+        [pick.id, workerId, now + JOB_LEASE_MS, now, grantedMicros(input), markupOn(pick, facts)],
       );
       await c.query('UPDATE corellia_workers SET current_job_id = $2, last_seen_at = $3 WHERE id = $1', [workerId, pick.id, now]);
       await notifyJob(c, pick.id);
-      return { job: boundByEnvelope(jobFromRow(rows[0]!), facts), resume };
+      return { job: { ...jobFromRow(rows[0]!), input }, resume };
     });
   }
 
@@ -186,12 +200,17 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
     );
   }
 
-  /** Record whose model key the held job runs on (ADR-053). */
-  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource): Promise<void> {
+  /**
+   * Record whose model key the held job runs on (ADR-053) and, when its org is
+   * billed for that, the terms (ADR-063). The org pays for the calls the job
+   * makes from here on, never for ones already in the log.
+   */
+  async recordKeySource(jobId: string, workerId: string, source: ModelKeySource, billed?: BilledTerms): Promise<void> {
     await this.#tx(async (c) => {
       const res = await c.query(
-        `UPDATE corellia_jobs SET key_source = $3 WHERE id = $1 AND worker_id = $2 AND state = 'running'`,
-        [jobId, workerId, source],
+        `UPDATE corellia_jobs SET key_source = $3, markup_bps = $4, billed_to = $5, billed_from = $6
+         WHERE id = $1 AND worker_id = $2 AND state = 'running'`,
+        [jobId, workerId, source, billed?.markupBps ?? 0, billed?.customerId ?? null, billed ? await lastEventId(c) : null],
       );
       if (res.rowCount) await notifyJob(c, jobId);
     });
@@ -245,18 +264,25 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
 
   // ── internals ─────────────────────────────────────────────────────────────
 
-  /** Put jobs whose worker went silent back in the queue, or fail them once they are out of claims. */
+  /**
+   * Put jobs whose worker went silent back in the queue, or fail them once they
+   * are out of claims. That includes jobs on other repos of an org with work
+   * waiting here, because what they hold of its caps may be what it waits for.
+   */
   async #releaseLapsed(c: pg.PoolClient, repos: string[], now: number): Promise<void> {
     const { rows } = await c.query<JobRow>(
       `UPDATE corellia_jobs
        SET state = CASE WHEN attempts >= $2 THEN 'failed' ELSE 'queued' END,
            detail = CASE WHEN attempts >= $2 THEN 'lease lost after ' || attempts || ' claims' END,
            lease_until = NULL, updated_at = $1
-       WHERE state = 'running' AND lease_until < $1 AND (attempts >= $2 OR repo = ANY($3))
+       WHERE state = 'running' AND lease_until < $1
+         AND (attempts >= $2 OR repo = ANY($3)
+              OR org_id IN (SELECT org_id FROM corellia_jobs WHERE state = 'queued' AND repo = ANY($3)))
        RETURNING *`,
       [now, MAX_JOB_ATTEMPTS, repos],
     );
     await settleEnvelopes(c, rows, now);
+    await settleSpend(c, rows, now, { cutShort: true });
     for (const r of rows) await notifyJob(c, r.id);
   }
 
@@ -271,6 +297,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       const { rows } = await stop(c);
       if (rows.length === 0) return;
       await settleEnvelopes(c, rows, now);
+      await settleSpend(c, rows, now, { cutShort: rows[0]!.state === 'interrupted' });
       await c.query('UPDATE corellia_workers SET current_job_id = NULL WHERE id = $1', [workerId]);
       await notifyJob(c, jobId);
     });

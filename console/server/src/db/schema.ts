@@ -8,11 +8,13 @@
  *
  * - `corellia_events`: read only. The log belongs to the workers (ADR-003).
  * - `corellia_jobs`: the control plane inserts jobs and records answers and
- *   cancels; workers claim, park, and finish them (ADR-051). `envelope_usd` is
- *   the workers' own bookkeeping and is left out.
+ *   cancels; workers claim, park, and finish them (ADR-051). The money columns
+ *   are the workers' own bookkeeping and are left out.
  * - `corellia_workers`: read only; workers register themselves.
  * - The control-plane tables (`src/substrate/control-plane-schema.ts`):
- *   the App, orgs, users, memberships, sessions, org keys, repos, envelopes.
+ *   the App, orgs, users, memberships, sessions, org keys, repos, envelopes, spend
+ *   caps, and billing. Workers write `corellia_spend` and add to
+ *   `corellia_usage_outbox`; the control plane reports what is there (ADR-063).
  */
 
 import { bigint, bigserial, boolean, doublePrecision, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
@@ -194,4 +196,80 @@ export const corelliaEnvelope = pgTable('corellia_envelope', {
   spentUsd: doublePrecision('spent_usd').notNull().default(0),
   periodMs: bigint('period_ms', { mode: 'number' }),
   periodStart: bigint('period_start', { mode: 'number' }).notNull(),
+});
+
+/** What a spend cap is on: a whole org, one of its users, or what the org spends on the operator's key. */
+export type CapScope = 'org' | 'user' | 'house';
+
+/** Amounts here and below are micro-dollars. */
+export const corelliaSpendCaps = pgTable(
+  'corellia_spend_caps',
+  {
+    orgId: text('org_id').notNull(),
+    scope: text('scope').$type<CapScope>().notNull(),
+    login: text('login').notNull().default(''),
+    capMicros: bigint('cap_micros', { mode: 'number' }).notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: bigint('set_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.scope, t.login] })],
+);
+
+export const corelliaSpend = pgTable(
+  'corellia_spend',
+  {
+    jobId: text('job_id').notNull(),
+    run: integer('run').notNull(),
+    orgId: text('org_id').notNull(),
+    login: text('login'),
+    keySource: text('key_source').$type<ModelKeySource>(),
+    costMicros: bigint('cost_micros', { mode: 'number' }).notNull(),
+    countedMicros: bigint('counted_micros', { mode: 'number' }).notNull(),
+    chargedMicros: bigint('charged_micros', { mode: 'number' }).notNull().default(0),
+    markupBps: integer('markup_bps').notNull().default(0),
+    at: bigint('at', { mode: 'number' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.run] })],
+);
+
+export const corelliaBilling = pgTable('corellia_billing', {
+  id: integer('id').primaryKey().default(1),
+  enabled: boolean('enabled').notNull().default(false),
+  markupBps: integer('markup_bps'),
+  setBy: text('set_by'),
+  setAt: bigint('set_at', { mode: 'number' }),
+});
+
+/** Whether an org can pay: it has no payment method, it can, or something has to be put right first. */
+export type BillingStatus = 'unset' | 'ready' | 'stopped';
+
+export const corelliaOrgBilling = pgTable('corellia_org_billing', {
+  orgId: text('org_id').primaryKey(),
+  reference: text('reference').notNull(),
+  customerId: text('customer_id'),
+  setupId: text('setup_id'),
+  setupOpen: boolean('setup_open').notNull().default(false),
+  subscriptionId: text('subscription_id'),
+  status: text('status').$type<BillingStatus>().notNull().default('unset'),
+  statusReason: text('status_reason'),
+  markupBps: integer('markup_bps').notNull(),
+  agreedBy: text('agreed_by').notNull(),
+  agreedAt: bigint('agreed_at', { mode: 'number' }).notNull(),
+  readAt: bigint('read_at', { mode: 'number' }).notNull().default(0),
+});
+
+export const corelliaUsageOutbox = pgTable('corellia_usage_outbox', {
+  id: text('id').primaryKey(),
+  jobId: text('job_id').notNull(),
+  run: integer('run').notNull(),
+  orgId: text('org_id').notNull(),
+  customerId: text('customer_id').notNull(),
+  amountMicros: bigint('amount_micros', { mode: 'number' }).notNull(),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  nextTryAt: bigint('next_try_at', { mode: 'number' }).notNull().default(0),
+  sentAt: bigint('sent_at', { mode: 'number' }),
+  reportedAt: bigint('reported_at', { mode: 'number' }),
+  unconfirmedAt: bigint('unconfirmed_at', { mode: 'number' }),
+  lastError: text('last_error'),
 });

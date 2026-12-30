@@ -93,7 +93,7 @@ async function start(): Promise<void> {
   const credentialed = new CredentialedLink({
     link: queue,
     provider,
-    recordKeySource: (jobId, worker, source) => queue.recordKeySource(jobId, worker, source),
+    recordKeySource: (...held) => queue.recordKeySource(...held),
     log: (line) => console.log(`[worker ${workerId}] ${line}`),
   });
 

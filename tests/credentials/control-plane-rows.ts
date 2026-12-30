@@ -37,6 +37,18 @@ export async function putOrgKey(pool: pg.Pool, orgId: string, provider: string, 
   );
 }
 
+/** An org set up to pay for the house key, up to a high cap, unless `over` says otherwise. */
+export async function putBilling(pool: pg.Pool, orgId: string, over: { enabled?: boolean; status?: 'unset' | 'ready' | 'stopped' } = {}): Promise<void> {
+  await pool.query("INSERT INTO corellia_spend_caps (org_id, scope, cap_micros, set_by, set_at) VALUES ($1, 'org', 1000000000, 'ada', 0) ON CONFLICT DO NOTHING", [orgId]);
+  await pool.query('INSERT INTO corellia_billing (enabled, markup_bps) VALUES ($1, 2000) ON CONFLICT (id) DO UPDATE SET enabled = $1', [over.enabled ?? true]);
+  await pool.query(
+    `INSERT INTO corellia_org_billing (org_id, reference, customer_id, status, status_reason, markup_bps, agreed_by, agreed_at)
+     VALUES ($1, 'ref', 'cus_acme', $2, 'its last invoice is unpaid', 2000, 'ada', 0)
+     ON CONFLICT (org_id) DO UPDATE SET status = $2`,
+    [orgId, over.status ?? 'ready'],
+  );
+}
+
 export async function putApp(pool: pg.Pool, appId: string): Promise<void> {
   await pool.query(
     `INSERT INTO corellia_github_app (app_id, slug, name, owner_login, client_id, client_secret_sealed, private_key_sealed, created_at)

@@ -19,6 +19,7 @@ import {
   type WorkerRecord,
 } from '../contract/jobs.js';
 import { scopesOverlap } from '../listener/scope-overlap.js';
+import { capProblem, cappedCeilingUsd, type OrgBudget } from './spend-caps.js';
 import { allowanceUsd, type Envelope } from './standing-envelope.js';
 
 /** A repo's row in the registry. Only a `ready` repo takes jobs. */
@@ -34,6 +35,8 @@ export interface ClaimFacts {
   registry: ReadonlyMap<string, RepoRegistration>;
   /** Standing envelopes by repo, each in the window open at `now`. */
   envelopes: ReadonlyMap<string, Envelope>;
+  /** The budget of every org with a spend cap, by org id, in the month open at `now`. */
+  budgets: ReadonlyMap<string, OrgBudget>;
   workers: readonly WorkerRecord[];
 }
 
@@ -52,10 +55,24 @@ export function explainHolds(facts: ClaimFacts): JobHold[] {
   });
 }
 
-/** `job` as its claimer should run it: improvement work is bounded by what its envelope can fund. */
-export function boundByEnvelope(job: JobRecord, facts: ClaimFacts): JobRecord {
+/** `job` as its claimer should run it: on no more dollars than its envelope and its org's spend caps can fund. */
+export function boundByBudgets(job: JobRecord, facts: ClaimFacts): JobRecord {
+  return boundByCaps(boundByEnvelope(job, facts), facts);
+}
+
+function boundByEnvelope(job: JobRecord, facts: ClaimFacts): JobRecord {
   if (job.kind !== 'improvement') return job;
   return { ...job, input: { ...job.input, spendCeilingUsd: improvementAllowance(job, facts) } };
+}
+
+function boundByCaps(job: JobRecord, facts: ClaimFacts): JobRecord {
+  const budget = budgetOf(job, facts);
+  return budget ? { ...job, input: { ...job.input, spendCeilingUsd: cappedCeilingUsd(job, budget) } } : job;
+}
+
+/** The markup `job`'s org would pay if it is claimed now, as far as its caps need to know. */
+export function markupOn(job: JobRecord, facts: ClaimFacts): number {
+  return budgetOf(job, facts)?.payer.markupBps ?? 0;
 }
 
 /** Why `origin` may not mint improvement work for the factory's repo, or null when it may. */
@@ -98,7 +115,7 @@ type Hold = Omit<JobHold, 'jobId'>;
 const hold = (reason: JobHoldReason, detail: string): Hold => ({ reason, detail });
 
 function holdOn(job: JobRecord, facts: ClaimFacts): Hold | null {
-  return registryHold(job, facts) ?? productHold(job, facts) ?? envelopeHold(job, facts) ?? scopeHold(job, facts);
+  return registryHold(job, facts) ?? productHold(job, facts) ?? envelopeHold(job, facts) ?? capHold(job, facts) ?? scopeHold(job, facts);
 }
 
 /** A registered repo must be ready. An unregistered one runs only jobs no org owns: a fleet pinned to its own checkout. */
@@ -138,6 +155,17 @@ function improvementAllowance(job: JobRecord, facts: ClaimFacts): number {
     (j) => j.repo === job.repo && j.kind === 'improvement' && j.id !== job.id && isRunning(j, facts.now),
   );
   return allowanceUsd(job, envelope, running);
+}
+
+/** What an org's jobs may spend this month, however many run at once (ADR-063). */
+function capHold(job: JobRecord, facts: ClaimFacts): Hold | null {
+  const budget = budgetOf(job, facts);
+  const problem = budget ? capProblem(job, budget) : null;
+  return problem === null ? null : hold('spend-cap', problem);
+}
+
+function budgetOf(job: JobRecord, facts: ClaimFacts): OrgBudget | undefined {
+  return job.orgId === null ? undefined : facts.budgets.get(job.orgId);
 }
 
 /** Two workers never edit the same paths at once. */

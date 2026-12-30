@@ -8,7 +8,7 @@ import { CredentialRefusal } from '../../src/credentials/refusal.js';
 import { TOKEN_REFRESH_MARGIN_MS } from '../../src/credentials/repo-tokens.js';
 import { ensureControlPlaneSchema } from '../../src/substrate/control-plane-schema.js';
 import { isolatedPool } from '../substrate/pg-schema.js';
-import { APP_KEY, BOX, fakeGitHub, jobFor, putApp, putOrg, putOrgKey } from './control-plane-rows.js';
+import { APP_KEY, BOX, fakeGitHub, jobFor, putApp, putBilling, putOrg, putOrgKey } from './control-plane-rows.js';
 
 const DB_URL = process.env['DATABASE_URL'];
 const HOUSE = { OPENROUTER_API_KEY: 'sk-or-house' };
@@ -27,7 +27,7 @@ describe.skipIf(!DB_URL)('PgCredentialProvider', () => {
     await drop?.();
   });
   beforeEach(async () => {
-    await pool.query('TRUNCATE corellia_orgs, corellia_org_keys, corellia_github_app');
+    await pool.query('TRUNCATE corellia_orgs, corellia_org_keys, corellia_github_app, corellia_billing, corellia_org_billing, corellia_spend_caps');
     now = Date.parse('2026-01-01T00:00:00Z');
     github = fakeGitHub(() => now);
   });
@@ -84,6 +84,41 @@ describe.skipIf(!DB_URL)('PgCredentialProvider', () => {
       await putOrgKey(pool, '1', 'openrouter', 'sk-or-other', 'another-org');
       expect(await refusalOf(provider().forJob(jobFor('1')))).toMatch(/acme's openrouter API key could not be opened/);
       expect(await refusalOf(provider({ box: null }).forJob(jobFor('1')))).toMatch(/CORELLIA_SECRET_KEY/);
+    });
+
+    it("is the house's at the org's expense when it is set up to pay, and is then the one key that reports its cost", async () => {
+      await putOrg(pool, { id: '1', login: 'acme' });
+      await putBilling(pool, '1');
+      const houseKeys = { ...HOUSE, ANTHROPIC_API_KEY: 'sk-ant-house' };
+      expect((await provider({ houseKeys }).forJob(jobFor('1'))).model).toEqual({
+        source: 'house',
+        keyId: null,
+        env: HOUSE,
+        billed: { customerId: 'cus_acme', markupBps: 2_000 },
+      });
+    });
+
+    it('is never paid for by an org the operator lets run for free, or one with a key of its own', async () => {
+      await putBilling(pool, '1');
+      await putOrg(pool, { id: '1', login: 'acme', houseKeyAllowed: true });
+      expect((await provider().forJob(jobFor('1'))).model).toEqual({ source: 'house', keyId: null, env: HOUSE });
+      await putOrg(pool, { id: '1', login: 'acme' });
+      await putOrgKey(pool, '1', 'openrouter', 'sk-or-acme');
+      expect((await provider().forJob(jobFor('1'))).model).toMatchObject({ source: 'org' });
+      expect((await provider().forJob(jobFor('1'))).model).not.toHaveProperty('billed');
+    });
+
+    it('is nobody\'s once the org cannot pay, its bill has no limit, or the host has stopped taking payments', async () => {
+      await putOrg(pool, { id: '1', login: 'acme' });
+      await putBilling(pool, '1');
+      await pool.query('DELETE FROM corellia_spend_caps');
+      expect(await refusalOf(provider().forJob(jobFor('1')))).toMatch(/acme pays for the factory's model key, but it has no spend cap: an admin of acme/);
+      await putBilling(pool, '1', { status: 'stopped' });
+      expect(await refusalOf(provider().forJob(jobFor('1')))).toMatch(/acme pays for the factory's model key, but its last invoice is unpaid: an admin of acme/);
+      await putBilling(pool, '1', { status: 'unset' });
+      expect(await refusalOf(provider().forJob(jobFor('1')))).toMatch(/can add an OpenRouter key or a payment method/);
+      await putBilling(pool, '1', { enabled: false });
+      expect(await refusalOf(provider().forJob(jobFor('1')))).toMatch(/can add an OpenRouter key in the org's settings/);
     });
 
     it("is the process's own for a job with no org", async () => {

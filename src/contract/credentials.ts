@@ -20,6 +20,14 @@ export interface GitCredential {
 /** Whose model key a job runs on: the org's own, or the factory operator's. */
 export type ModelKeySource = 'org' | 'house';
 
+/** Who pays for a job run on the operator's key, and at what rate (ADR-063). */
+export interface BilledTerms {
+  /** The billing provider's id for the org that pays. */
+  customerId: string;
+  /** What is added to the measured cost, in hundredths of a percent. */
+  markupBps: number;
+}
+
 /**
  * The provider keys one job's brain is built from, as the env-shaped map the
  * provider configs already read (e.g. `{ OPENROUTER_API_KEY: … }`).
@@ -29,6 +37,8 @@ export interface ModelCredential {
   /** The stored key's id, for the job record; null for the house key. */
   keyId: string | null;
   env: Readonly<Record<string, string>>;
+  /** Present only when the org is billed for what this job spends on the house key. */
+  billed?: BilledTerms;
 }
 
 /** Everything resolved for one claimed job. A null member means "use the process environment". */

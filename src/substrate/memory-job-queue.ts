@@ -27,12 +27,13 @@ import {
   type WorkerLink,
   type WorkerRecord,
 } from '../contract/jobs.js';
-import { boundByEnvelope, explainHolds, mintRefusal, nextJobFor, serves, type ClaimFacts, type RepoRegistration } from './claim-rules.js';
+import { boundByBudgets, explainHolds, mintRefusal, nextJobFor, serves, type ClaimFacts, type RepoRegistration } from './claim-rules.js';
+import { MemorySpend, type CapHolder } from './memory-spend.js';
 import { charge, newEnvelope, openWindow, withTerms, type Envelope } from './standing-envelope.js';
 
 export interface MemoryJobQueueOptions {
   now?: () => number;
-  /** The measured dollars a job's tree has spent so far. Defaults to nothing, so envelopes are never charged. */
+  /** The measured dollars a job's tree has spent so far. Defaults to nothing, so envelopes and spend caps are never charged. */
   spentUsd?: (jobId: string) => Promise<number>;
 }
 
@@ -41,6 +42,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   readonly #workers = new Map<string, WorkerRecord>();
   readonly #registry = new Map<string, RepoRegistration>();
   readonly #envelopes = new Map<string, Envelope>();
+  readonly #spend = new MemorySpend();
   /** What each improvement job has been charged to its envelope so far. */
   readonly #chargedUsd = new Map<string, number>();
   readonly #now: () => number;
@@ -62,6 +64,11 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   envelope(repo: string): Envelope | null {
     const envelope = this.#envelopes.get(repo);
     return envelope ? openWindow(envelope, this.#now()) : null;
+  }
+
+  /** Cap what an org, one of its users, or its use of the operator's key may spend a month; null lifts the cap. */
+  setSpendCap(orgId: string, holder: CapHolder, capUsd: number | null): void {
+    this.#spend.setCap(orgId, holder, capUsd);
   }
 
   // ── JobQueue ──────────────────────────────────────────────────────────────
@@ -157,6 +164,7 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       if (!job) return null;
 
       const resume = job.brief && job.answer !== null ? { question: job.brief.question, answer: job.answer } : null;
+      const { input } = boundByBudgets(job, facts);
       this.#update(job, {
         state: 'running',
         workerId,
@@ -165,13 +173,15 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
         attempts: job.attempts + 1,
         brief: null,
         answer: null,
+        keySource: null,
       });
+      this.#spend.grant({ ...job, input });
       const worker = this.#workers.get(workerId);
       if (worker) {
         worker.currentJobId = job.id;
         worker.lastSeenAt = now;
       }
-      return { job: structuredClone(boundByEnvelope(job, facts)), resume };
+      return { job: structuredClone({ ...job, input }), resume };
     });
   }
 
@@ -221,11 +231,13 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
 
   #facts(): ClaimFacts {
     const now = this.#now();
+    const active = [...this.#jobs.values()].filter((j) => j.state === 'queued' || j.state === 'running');
     return {
       now,
-      active: [...this.#jobs.values()].filter((j) => j.state === 'queued' || j.state === 'running'),
+      active,
       registry: this.#registry,
       envelopes: new Map([...this.#envelopes].map(([repo, e]) => [repo, openWindow(e, now)])),
+      budgets: this.#spend.budgets(active.filter((j) => j.state === 'running'), now),
       workers: [...this.#workers.values()],
     };
   }
@@ -237,13 +249,19 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       if (job.state !== 'running' || job.leaseUntil === null || job.leaseUntil >= now) continue;
       if (job.attempts >= MAX_JOB_ATTEMPTS) {
         this.#update(job, { state: 'failed', leaseUntil: null, detail: `lease lost after ${job.attempts} claims` });
-      } else if (serves(repos, job.repo, this.#registry)) {
+      } else if (serves(repos, job.repo, this.#registry) || this.#holdsUpWorkOn(repos, job)) {
         this.#update(job, { state: 'queued', leaseUntil: null });
       } else {
         continue;
       }
       await this.#settle(job);
     }
+  }
+
+  /** Whether an org with work waiting on `repos` may be waiting for what `job` holds of its spend caps. */
+  #holdsUpWorkOn(repos: string[], job: JobRecord): boolean {
+    if (job.orgId === null) return false;
+    return [...this.#jobs.values()].some((j) => j.state === 'queued' && j.orgId === job.orgId && serves(repos, j.repo, this.#registry));
   }
 
   /** Apply `stopped` to a job its worker still holds: charge what it spent and free the worker. */
@@ -258,10 +276,11 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     });
   }
 
-  /** Charge an improvement job that stopped running for what it has spent since it was last charged. */
+  /** Charge a job that stopped running for what it has spent since it was last charged. */
   async #settle(job: JobRecord): Promise<void> {
-    if (job.kind !== 'improvement') return;
     const total = await this.#spentUsd(job.id);
+    this.#spend.settle(job, total, this.#now());
+    if (job.kind !== 'improvement') return;
     const owed = total - (this.#chargedUsd.get(job.id) ?? 0);
     if (owed <= 0) return;
     const envelope = this.#envelopes.get(job.repo);

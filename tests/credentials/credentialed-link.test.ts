@@ -14,7 +14,7 @@ const CREDENTIALS: JobCredentials = {
 
 async function setup(forJob: (job: JobRecord) => Promise<JobCredentials>) {
   const queue = new MemoryJobQueue();
-  const recorded: string[][] = [];
+  const recorded: unknown[][] = [];
   const provider: CredentialProvider = { forJob, gitFor: async () => null };
   const link = new CredentialedLink({
     link: queue,
@@ -41,6 +41,14 @@ describe('CredentialedLink', () => {
     expect(claimed?.job.keySource).toBe('org');
     expect(recorded).toEqual([['a', 'w1', 'org']]);
     expect(JSON.stringify([claimed?.job, await queue.get('a')])).not.toMatch(/secret/);
+  });
+
+  it('records who pays when the org is billed for the house key', async () => {
+    const billed = { customerId: 'cus_acme', markupBps: 2_000 };
+    const { link, recorded, enqueue } = await setup(async () => ({ git: null, model: { source: 'house', keyId: null, env: {}, billed } }));
+    await enqueue('a');
+    await link.claim('w1', [REPO]);
+    expect(recorded).toEqual([['a', 'w1', 'house', billed]]);
   });
 
   it('blocks a job that may not run, with the reason, and claims the next', async () => {

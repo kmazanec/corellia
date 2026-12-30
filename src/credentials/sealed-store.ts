@@ -8,6 +8,7 @@
 
 import type pg from 'pg';
 
+import { readBillingStandings, type BillingStanding } from './billing-standing.js';
 import type { GitHubAppKey } from './github-app.js';
 import { CredentialRefusal } from './refusal.js';
 import { SECRET_KEY_ENV, type SecretBox } from './secret-box.js';
@@ -19,8 +20,9 @@ export interface OrgRecord {
   installationId: number;
   /** `pending`, `active`, `suspended`, or `uninstalled`. */
   status: string;
-  /** A factory admin lets this org's jobs run on the operator's model key. */
+  /** A factory admin lets this org's jobs run on the operator's model key, free of charge. */
   houseKeyAllowed: boolean;
+  billing: BillingStanding;
 }
 
 /** One of an org's own model keys, opened. */
@@ -60,6 +62,7 @@ export class SealedStore {
       installationId: Number(row.installation_id),
       status: row.status,
       houseKeyAllowed: row.house_key_allowed,
+      billing: (await readBillingStandings(this.#pool, [id])).get(id)!,
     };
   }
 

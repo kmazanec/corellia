@@ -25,6 +25,11 @@ export interface JobRow {
   key_source: JobRecord['keySource'];
   /** What this job has been charged to its repo's standing envelope so far. Bookkeeping, not part of the contract. */
   envelope_usd: number;
+  /** What the last claim was given to spend, and who pays for it. Bookkeeping, as above. */
+  granted_micros: string | null;
+  markup_bps: number;
+  billed_to: string | null;
+  billed_from: string | null;
 }
 
 export function jobFromRow(r: JobRow): JobRecord {

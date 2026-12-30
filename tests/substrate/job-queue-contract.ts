@@ -19,6 +19,7 @@ import {
   type JobQueue,
   type WorkerLink,
 } from '../../src/contract/jobs.js';
+import type { CapHolder } from '../../src/substrate/memory-spend.js';
 import type { Envelope } from '../../src/substrate/standing-envelope.js';
 
 export interface QueueHarness {
@@ -30,6 +31,8 @@ export interface QueueHarness {
   registerRepo(repo: string, registration: { orgId: string; status: string }): Promise<void>;
   /** The repo's standing envelope as stored. */
   envelope(repo: string): Promise<Envelope | null>;
+  /** Cap what an org, one of its users, or its use of the operator's key may spend a month; null lifts the cap. */
+  setSpendCap(orgId: string, holder: CapHolder, capUsd: number | null): Promise<void>;
   /** Log a model call by a goal under `jobId`'s tree that cost `usd`. */
   spend(jobId: string, usd: number): Promise<void>;
   close(): Promise<void>;

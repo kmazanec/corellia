@@ -13,7 +13,8 @@ import {
   modelCall,
   type QueueHarness,
 } from '../../../tests/substrate/job-queue-contract.js';
-import { ensureJobSchema, PgEventStore, PgWorkerLink } from '../src/factory.js';
+import { describeSpendCapContract } from '../../../tests/substrate/spend-cap-contract.js';
+import { appendEvent, ensureJobSchema, PgEventStore, PgWorkerLink } from '../src/factory.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import { isolatedPool } from './pg-schema.js';
 
@@ -52,7 +53,19 @@ async function postgresQueue(): Promise<QueueHarness> {
           }
         : null;
     },
-    spend: (jobId, usd) => log.append(modelCall(jobId, usd)),
+    setSpendCap: async (orgId, holder, capUsd) => {
+      const [scope, login] = typeof holder === 'string' ? [holder, ''] : ['user', holder.login];
+      await pool.query('DELETE FROM corellia_spend_caps WHERE org_id = $1 AND scope = $2 AND login = $3', [orgId, scope, login]);
+      if (capUsd === null) return;
+      await pool.query(
+        `INSERT INTO corellia_spend_caps (org_id, scope, login, cap_micros, set_by, set_at) VALUES ($1, $2, $3, $4, 'someone', 0)`,
+        [orgId, scope, login, capUsd * 1_000_000],
+      );
+    },
+    spend: async (jobId, usd) => {
+      const { rows } = await pool.query<{ worker_id: string }>('SELECT worker_id FROM corellia_jobs WHERE id = $1', [jobId]);
+      await appendEvent(pool, modelCall(jobId, usd), { jobId, workerId: rows[0]!.worker_id });
+    },
     close: drop,
   };
 }
@@ -60,6 +73,7 @@ async function postgresQueue(): Promise<QueueHarness> {
 const NAME = 'postgres (PgWorkerLink + Drizzle PgJobQueue)';
 describeJobQueueContract(NAME, postgresQueue, { skip: !DB_URL });
 describeImprovementQueueContract(NAME, postgresQueue, { skip: !DB_URL });
+describeSpendCapContract(NAME, postgresQueue, { skip: !DB_URL });
 
 describe.skipIf(!DB_URL)('postgres claim under concurrency', () => {
   it('never lets two workers hold overlapping scopes, however the claims race', async () => {
