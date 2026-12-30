@@ -2,7 +2,7 @@
 type: log
 title: Corellia change log
 description: Reverse-chronological log of Corellia's build. Completed work references an iteration or ADR; undone work lives in docs/issues/.
-timestamp: 2026-09-23
+timestamp: 2026-12-30
 ---
 
 # Corellia log
@@ -13,6 +13,13 @@ the [iteration](iterations/index.md) or [ADR](adrs/index.md) that owns the detai
 
 This file replaces the former `STATUS.md`. Forward strategy is no longer a
 standalone roadmap — it lives as open issues.
+
+## 2026-12-30
+
+- **Resolved issue `test-suite-parallel-load-timeouts`** — the suite's deadline
+  is now one 60s hang detector instead of a dozen per-test speed limits, and
+  every test file runs in its own process so env mutation cannot cross files.
+  Three full suites run at the same time on a four-core machine all exit 0.
 
 ## 2026-09-24
 
@@ -198,7 +205,7 @@ standalone roadmap — it lives as open issues.
   fixed-pending-live-proof; the proving runs (commission through the daemon,
   CI→GHCR push, clean-host deploy, OTLP into a real collector) are operator
   steps. Detail: [iteration 21](iterations/2026-07-06-19-cloud-ready-wave/index.md).
-  New issue filed: [test-suite-parallel-load-timeouts](issues/test-suite-parallel-load-timeouts.md).
+  New issue filed: `test-suite-parallel-load-timeouts`.
 
 - **Live-tail commission runs 10–12 — the provider-robustness wave.** Each run
   died one layer deeper, each layer fixed and committed: run 10 confirmed the

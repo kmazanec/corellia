@@ -2,7 +2,7 @@
 type: index
 title: Issues backlog
 description: Catalog of open Corellia issues — ideas, bugs, and future work that is not yet done — with each issue's lifecycle status.
-timestamp: 2026-09-23
+timestamp: 2026-12-30
 ---
 
 # Issues
@@ -106,6 +106,5 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
 | [ride-along-items](ride-along-items.md) | future-work | partially-fixed | ride-along, future-work, roadmap |
 | [roadmap-non-goals](roadmap-non-goals.md) | idea | open | roadmap, non-goals, deferred |
-| [test-suite-parallel-load-timeouts](test-suite-parallel-load-timeouts.md) | bug | open | tests, flake, ci, wall-clock, dx |
 | [tier-band-semantics](tier-band-semantics.md) | idea | partially-fixed | brain, model-catalog, tiers, docs, adr-needed |
 | [vision-needs-wiring](vision-needs-wiring.md) | bug | fixed-pending-live-proof | brain, model-catalog, vision, critique-ui, judge |

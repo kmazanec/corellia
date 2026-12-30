@@ -120,11 +120,11 @@ describe('SIGTERM: clean shutdown with preserved worktrees', () => {
       // Wait for the process to exit.
       const exitCode = await new Promise<number | null>((resolve) => {
         child.on('exit', (code) => resolve(code));
-        // Bail after 8 s if it hangs.
+        // Bail if it hangs.
         setTimeout(() => {
           child.kill('SIGKILL');
           resolve(null);
-        }, 8000);
+        }, 30_000);
       });
 
       // The daemon should exit cleanly.
@@ -143,7 +143,7 @@ describe('SIGTERM: clean shutdown with preserved worktrees', () => {
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 20_000); // generous timeout for process spawn
+  });
 
   it('appends worktree-preserved events for running intents on SIGTERM', async () => {
     // This test verifies the preserve-path by injecting a synthetic

@@ -103,7 +103,7 @@ operator review before merging.
 Full `npm test` on the merged branch: 2156 tests — green except the known
 git-heavy scripted tests (`convergence*`, `pr-boundary`) timing out only under
 full-parallel suite load; each passes in isolation (filed as
-[test-suite-parallel-load-timeouts](../../issues/test-suite-parallel-load-timeouts.md)).
+`test-suite-parallel-load-timeouts`, since resolved).
 Typecheck, constitution lint, and docs lint clean throughout; every branch was
 reviewed before folding (one gating finding: catalog pin precedence — fixed).
 

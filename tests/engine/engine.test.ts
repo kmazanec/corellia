@@ -1678,7 +1678,7 @@ describe('split/concurrent ceiling — ceiling-reached fires once, post-trip bou
     // Post-trip produce events bounded by concurrent-branch count (2).
     // At most 2 produce calls may complete (one per in-flight branch).
     expect(produceCount).toBeLessThanOrEqual(2);
-  }, 10_000);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -319,7 +319,7 @@ describe('createScriptRunner — wall-clock timeout', () => {
       expect(() => process.kill(pid, 0)).toThrow();
     }
     // If pid file was never written (very fast kill), the child definitely died.
-  }, 10_000);
+  });
 });
 
 // ── Chunk 2: runScriptTool ────────────────────────────────────────────────────
@@ -415,7 +415,7 @@ describe('loggingScriptRunner — event emission', () => {
 
     const ev = events[0] as Extract<FactoryEvent, { type: 'script-ran' }>;
     expect(ev.exitStatus).toBeNull();
-  }, 10_000);
+  });
 
   it('emits exactly one event even on refusal (undeclared name)', async () => {
     const repoRoot = makeTmp();
@@ -573,7 +573,7 @@ describe('createCommandRunner', () => {
     const r = await runner.run('node -e "setTimeout(()=>{}, 10000)"', 300);
     expect(r.timedOut).toBe(true);
     expect(r.ok).toBe(false);
-  }, 5000);
+  });
 
   it('refuses an empty command', async () => {
     const root = makeTmp();

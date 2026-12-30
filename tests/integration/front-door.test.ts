@@ -473,14 +473,14 @@ describe('AC 5 — SIGTERM: exit 0 + preserved worktree events', () => {
 
       const code = await new Promise<number | null>((resolve) => {
         child.on('exit', (c) => resolve(c));
-        setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 8000);
+        setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 30_000);
       });
 
       expect(code).toBe(0);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 25_000);
+  });
 });
 
 // ── Suite 6: REPL + HTTP share one Listener (AC 6) ──────────────────────────
