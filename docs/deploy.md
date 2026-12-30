@@ -329,11 +329,14 @@ profile, so hosts that do not opt in are unchanged.
   restored database's stored keys cannot be opened.
 - `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` — the GitHub App, when it was not
   created in the console. Set both or neither; they win over the stored App.
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` — let orgs pay to
+  use the host's model key (§11). All three or none. The compose files keep the two
+  secrets from the daemon and the workers.
 
 **What a job runs on** (ADR-053). A job that belongs to an org gets a GitHub
 token for its own repo, minted when a worker claims it, and the org's model key;
 an org without one may run on the host's `OPENROUTER_API_KEY` if a factory admin
-allows it. An org with neither cannot commission, and is told who can fix that. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
+allows it or the org pays for it (§11). An org with neither cannot commission, and is told who can fix that. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
 and `GITHUB_TOKEN`. When a credential is missing or refused the job ends
 `blocked`, and the console shows the reason and who can fix it. Commission it
 again after fixing it. Workers drop their secrets from the environment they pass
@@ -473,7 +476,7 @@ people who can read a repo see its jobs, and people who can push to it may
 commission, answer, and cancel, once two more things are settled.
 
 **A model key.** An admin of the org saves its OpenRouter key, or a factory admin
-lets the org use the host's. The organization or account that owns the App may use the
+lets the org use the host's, or the org pays to use it (§11). The organization or account that owns the App may use the
 host's from the start; no other org can until you allow it, and none can by default when
 the App came from `GITHUB_APP_*`.
 
@@ -504,3 +507,88 @@ still works. Enabled repos are checked against GitHub every ten minutes there.
 
 Jobs commissioned with the operator token on a repo no installation covers
 belong to no org, and only factory admins see them.
+
+## 11. Spend caps and billing (ADR-063)
+
+### Caps
+
+Caps need no setup beyond §10. They are dollars per calendar month in UTC; `0` stops all
+spend and `null` lifts the cap. An org's admins set the first two, a factory admin the third:
+
+```bash
+api $URL/api/orgs/<id>/spend                                                   # caps and spend this month
+api -X PUT $URL/api/orgs/<id>/spend-cap -d '{"capUsd":200}'                    # everything the org's jobs spend
+api -X PUT $URL/api/orgs/<id>/user-spend-caps/<login> -d '{"capUsd":50}'       # what one person's jobs spend
+api -X PUT $URL/api/orgs/<id>/house-key-spend-cap -d '{"capUsd":100}'          # the org's use of the host's key, at cost
+```
+
+A job that does not fit waits with the reason `spend-cap`, and one that never could is
+refused when it is commissioned. A running job holds its whole dollar ceiling until it
+stops, so lower ceilings let more jobs run side by side under one cap.
+
+### Billing orgs through Stripe
+
+Off until you set it up. Then an org with no model key of its own, and no free use of the
+host's, can add a payment method and run on `OPENROUTER_API_KEY`. It is charged what
+OpenRouter reports each job cost, plus your markup.
+
+1. **Create the meter and its price.** One unit is one millionth of a dollar, so the price
+   must be exactly this one; the console refuses any other. Use a test-mode key first.
+
+   ```bash
+   stripe_api() { curl -sS -u "$STRIPE_SECRET_KEY:" "$@"; }
+   stripe_api https://api.stripe.com/v1/billing/meters -d display_name="Model spend" \
+     -d event_name=corellia_model_spend -d "default_aggregation[formula]=sum"      # note the mtr_… id
+   stripe_api https://api.stripe.com/v1/prices -d currency=usd -d unit_amount_decimal=0.0001 \
+     -d "product_data[name]=Model spend" -d "recurring[interval]=month" \
+     -d "recurring[usage_type]=metered" -d "recurring[meter]=mtr_…"                # note the price_… id
+   ```
+
+2. **Save the customer portal's settings** once in the Stripe Dashboard. Orgs change their
+   card and find invoices there. Leave cancelling on if orgs may stop by themselves.
+3. **Add a webhook endpoint** at `https://<your console>/api/billing/webhook` for
+   `checkout.session.completed`, `customer.updated`, `customer.deleted`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and
+   `invoice.payment_failed`. Deliveries only make a change show sooner: the console also
+   re-reads each account hourly.
+4. **Set the three variables** in the host `.env` and redeploy with `--fleet`:
+
+   ```bash
+   STRIPE_SECRET_KEY=sk_…
+   STRIPE_WEBHOOK_SECRET=whsec_…
+   STRIPE_PRICE_ID=price_…
+   ```
+
+5. **Set your markup**, in percent. Orgs cannot sign up before you do:
+   `api -X PUT $URL/api/billing/markup -d '{"markupPercent":20}'`.
+
+An org admin then sets a spend cap, which billing requires, and signs up. These calls need
+that admin's own sign-in, or the operator token on their behalf:
+
+```bash
+api -X POST $URL/api/orgs/<id>/billing/checkout -d '{"markupPercent":20}'      # returns the page for the card
+api $URL/api/orgs/<id>/billing                                                 # status, and whether the org pays
+api -X POST $URL/api/orgs/<id>/billing/portal                                  # returns the page for card and invoices
+api -X PUT $URL/api/orgs/<id>/billing/markup -d '{"markupPercent":25}'         # accept a markup you changed
+```
+
+An org keeps the markup it accepted until it accepts another. To stop an org that will not,
+set its `house-key-spend-cap` to 0. Allowing an org the host's key (§10) makes it free again.
+
+Moving from test mode to live, or to another Stripe account, means new customers: delete the
+rows of `corellia_org_billing` and of `corellia_usage_outbox` first, and have orgs sign up again.
+
+### Usage Stripe has not confirmed
+
+`api $URL/api/billing` shows usage still waiting to be sent, with the last error, and usage
+that is **unconfirmed**: it was sent, no answer came, and four weeks passed, after which Stripe
+may no longer recognise a repeat. It is not sent again by itself. Compare the customer's
+usage in the Stripe Dashboard, then settle each row by hand:
+
+```sql
+UPDATE corellia_usage_outbox SET unconfirmed_at = NULL, reported_at = sent_at WHERE id = '…';  -- Stripe has it
+UPDATE corellia_usage_outbox SET unconfirmed_at = NULL, sent_at = NULL WHERE id = '…';         -- it does not: send it
+```
+
+After restoring a database backup more than four weeks old, check the waiting rows the same
+way before starting the console with the Stripe variables set.

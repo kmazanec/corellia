@@ -4,7 +4,7 @@ title: "Metered billing — orgs run on the factory's own model key and are bill
 description: As an alternative to bringing their own model API key, let an org run on the factory's house key and be billed for the measured spend, with per-org spend limits as part of the same feature. Captured as intent only; it follows org-model-api-keys.
 tags: [operator-console, control-plane, billing, budgets, tenancy, orgs, cost]
 timestamp: 2026-10-11
-status: open
+status: fixed-pending-live-proof
 kind: idea
 severity: low
 ---
@@ -49,3 +49,30 @@ Rough, not a plan:
 An org with no key of its own adds a payment method, commissions a job, and sees
 the job's metered cost appear on its billing-provider usage at the agreed rate.
 An org over its cap is stopped by the budget, not by a surprise invoice.
+
+## Resolution
+
+**2026-12-30 — landed as an API; not yet run against Stripe.** The design is
+[ADR-063](../adrs/ADR-063-spend-caps-and-metered-billing.md), the build
+[iteration 28, slice 17](../iterations/2026-12-30-02-roadmap-wave/17-metered-billing-and-caps.md),
+the setup [deploy.md §11](../deploy.md).
+
+- **Caps** per org, per user in an org, and on an org's use of the house key, over a
+  calendar month. They are enforced at claim, in each job's dollar ceiling, and up front
+  when a job is commissioned. They need no billing, and bind orgs on their own key too.
+- **The billed house key** comes after an org's own key and a factory admin's grant, so
+  neither of those is ever billed. It requires a spend cap.
+- **Usage** is owed in the transaction that stops a run, and reported to Stripe from there
+  under an identifier that keeps a retry from counting twice.
+- Off without the `STRIPE_*` variables on the console's host.
+
+**The proof that remains** needs a Stripe account in test mode. The tests use a fake, written
+from Stripe's documentation. Still to be seen for real:
+
+- the whole flow: Checkout, the default payment method, the subscription, and the portal;
+- an org's job showing on its Stripe usage, and then on an invoice, at the agreed markup;
+- that usage from the part-month before the first 1st is invoiced;
+- the answer Stripe gives to a repeated usage report;
+- a signed delivery from Stripe reaching the webhook, and a failed payment stopping the org.
+
+Screens for caps and billing in the console are not part of this issue and do not exist yet.

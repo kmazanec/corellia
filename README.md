@@ -275,6 +275,12 @@ development machine, also set `CORELLIA_PUBLIC_URL` to the address in the browse
 bar: `http://localhost:5173` for the Vite server, `http://localhost:8090` for the
 built console.
 
+**Spend caps and billing** (ADR-063). An org's admins can cap what its jobs, and
+each person's, spend in a calendar month. An org with no model key of its own can pay
+to use the factory's, billed through Stripe at a markup you set, once the
+`STRIPE_*` variables are on the console's host. Both are API-only for now; see
+[docs/deploy.md §11](docs/deploy.md).
+
 In containers, the `fleet` compose profile runs the same shape
 (`docker compose --profile fleet up -d postgres control-plane worker`), and
 `scripts/deploy.sh --fleet <tag>` deploys it to a host. See
