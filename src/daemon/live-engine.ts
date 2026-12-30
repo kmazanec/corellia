@@ -18,7 +18,7 @@
  *   - InMemoryEventStore (JSONL or Pg substrate is the daemon's concern;
  *     the live harness scripts supply their own store).
  *   - SandboxConfig.prBoundary: supply repoSlug when open_pr tools are needed
- *     (improve-factory goal type); omit for product deliver runs.
+ *     (the open-pr goal type); omit for runs that never open a PR.
  *   - Knowledge wiring: optional; enable for eyes/comprehension runs.
  *
  * @module daemon/live-engine

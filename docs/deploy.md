@@ -126,8 +126,9 @@ Required for a real remote run (see `.env.example` for the full annotated set):
 - `POSTGRES_USER` / `POSTGRES_PASSWORD` — the password **must** match `DATABASE_URL`.
 - `GITHUB_TOKEN` — git auth for the target repo (clone/push/PR).
 - `TARGET_REPO_PATH` — host path to the mounted target repo (§6).
-- `HOST_PORT` (optional), `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD`
-  (optional, ADR-027).
+- `HOST_PORT` (optional); `FACTORY_REPO_SLUG` + `STANDING_BUDGET_JSON` +
+  `STANDING_SPEND_CEILING_USD` (optional: the improvement loop, ADR-027; for the
+  fleet see §9).
 
 To **rotate** a secret: edit the host `.env`, then re-run `scripts/deploy.sh`
 (or `docker compose -f compose.deploy.yaml up -d` on the host) to recreate the
@@ -321,6 +322,20 @@ resumes the answered job — on one host they all share the target-repo mount.
 the daemon run as uid 1001, so the checkout must be owned by (and writable
 for) that uid — `sudo chown -R 1001:1001 /opt/corellia/target-repo` — or git
 refuses to operate on it.
+
+**Improvement loop (optional, ADR-056)** — a job that ends with blockers can
+queue one improvement job on the factory's own repo, which ends in a PR there.
+Set on every worker:
+
+- `FACTORY_REPO_SLUG` — that repo, as `owner/repo`. Unset, the loop is off.
+- `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` — what improvement jobs
+  may spend, published to the queue when a worker starts.
+- `STANDING_PER_TREE_CEILING_USD`, `STANDING_PERIOD_DAYS` (optional) — a cap per
+  job, and how often the allowance starts over.
+
+Improvement jobs run on a worker that serves the factory's repo, from a checkout
+of it. A fleet whose workers all serve another repo queues them and never runs
+them. They wait while product work is queued or running on that repo.
 
 **Is it alive?** — `curl -s http://127.0.0.1:${CONSOLE_HOST_PORT:-8090}/api/health`
 on the host (unauthenticated, backs the compose healthcheck); the console's

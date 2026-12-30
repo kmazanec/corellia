@@ -90,7 +90,7 @@ export interface SandboxConfig {
   /**
    * Optional PR-boundary wiring (ADR-025). When present, registers `push_branch`
    * and `open_pr` ToolImpls in the broker for trees whose goal type holds
-   * `repo.branch` / `repo.pr` grants (e.g. `improve-factory`). The `repoSlug`
+   * `repo.branch` / `repo.pr` grants (`open-pr`). The `repoSlug`
    * is `owner/repo` derived from the origin remote — used by `open_pr` to
    * construct the GitHub REST URL. The optional `fetchTransport` is the
    * injectable network transport; absent → `realFetchTransport` (global fetch).
@@ -309,7 +309,7 @@ export async function openSandboxAssembly(
 
   // ── PR-boundary tools (ADR-025) ────────────────────────────────────
   // When prBoundary is configured, register push_branch and open_pr for
-  // goal types that hold repo.branch / repo.pr grants (e.g. improve-factory).
+  // goal types that hold repo.branch / repo.pr grants (open-pr).
   // The worktree root doubles as the repo root for git push; the repoSlug is
   // pre-derived from the origin URL at config time (operator-supplied).
   const prTools: ToolImpl[] = config.prBoundary

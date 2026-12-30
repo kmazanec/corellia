@@ -43,8 +43,9 @@ smoke → down**.
    - `TARGET_REPO_PATH` — absolute host path to the repo the factory operates
      on (mounted at `/workspace`).
    - `HOST_PORT` (optional) — host port mapped to the container's 8080.
-   - `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` (optional) — the
-     improvement-loop envelope (ADR-027).
+   - `FACTORY_REPO_SLUG` + `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD`
+     (optional) — the improvement loop and its envelope (ADR-027). The daemon
+     runs it only when the target repo is the factory's own.
 
    `.env` is **gitignored** — never commit real secrets. compose injects it via
    `env_file:`; no secret is ever written into `compose.yaml` or baked into the
