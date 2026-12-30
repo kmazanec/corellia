@@ -8,12 +8,13 @@ timestamp: 2026-12-30
 
 # What would make Corellia run itself
 
-**Corellia runs a tree on its own, and now learns from it. It does not yet know
-which of its work was good, or choose what to do next.** Inside one tree the
-control loop is real: evals at every edge, repair, escalation to a person, spend
-and time ceilings. Between trees, lessons, structures, and improvement jobs carry
-over. But the factory opens a pull request and never hears what became of it, so
-everything it learns is judged by its own judges.
+**Corellia runs a tree on its own, learns from it, and sees its pull request
+through to a person's verdict. It does not yet act on that verdict, or choose what
+to do next.** Inside one tree the control loop is real: evals at every edge,
+repair, escalation to a person, spend and time ceilings. Between trees, lessons,
+structures, and improvement jobs carry over. What people merge, turn down, or
+revert now labels the work that made it, and nothing yet changes its ways by those
+labels.
 
 This plan comes from comparing each claim in `DESIGN.md` with the code that would
 carry it out. It ranks the gaps by how much else depends on them. Each is filed
@@ -25,7 +26,8 @@ as an issue; none is a commitment to build.
 
 | Loop | What should happen | Where it stops today |
 |---|---|---|
-| Outcome | A merged, rejected, or reverted PR labels the work that produced it | At opening the PR |
+| Outcome | A merged, rejected, or reverted PR labels the work that produced it | Closed in code ([ADR-066](adrs/ADR-066-seeing-a-pull-request-through.md)) |
+| Review | A comment or a red check on a PR becomes a commit and an answer | Closed in code ([ADR-066](adrs/ADR-066-seeing-a-pull-request-through.md)) |
 | Work | A finding, signal, or backlog item becomes proposed work | At the backlog: findings and GitHub signals wait as proposals ([ADR-055](adrs/ADR-055-listener-channels-and-triage.md)), issues do not |
 | Upkeep | Memory, patterns, and calibration are tended on a schedule | At the commands: each works, and a person has to run it |
 | Escalation | A question the tree cannot answer reaches a person, and the answer resumes the work | Closed in code |
@@ -41,13 +43,15 @@ Every later item needs to know which work was good. `DESIGN.md` says the chain
 of judges must end outside the system, in merged PRs and human verdicts.
 
 1. **[Learn what happened to each pull request](issues/observe-pr-outcomes.md).**
-   Record review verdicts, requested changes, failing checks, closes, and
-   reverts, and label the whole tree that produced the work. The merge channel
-   (`merge-observed`) is the first piece.
-2. **[See the PR through review](issues/follow-pr-through-review.md).** Answer
-   review comments and red checks on the factory's own open PRs as bounded
-   follow-up goals. This is where a person feels the difference most: a
-   delivered intent becomes a merged one without a second commission.
+   Built (ADR-066): a merge, a close, or a revert labels every tree that made the
+   pull request, with the reviewer's last words as the reason.
+2. **[See the PR through review](issues/follow-pr-through-review.md).** Built
+   (ADR-066): review comments, red checks, and conflicts on the factory's own open
+   pull requests become bounded revisions on the same branch, until a person can
+   merge it.
+
+Both need one live run on a real pull request, for whose checks and comments the
+tests have only a stand-in.
 
 ### 2. Prove the loops that are closed only in code
 
