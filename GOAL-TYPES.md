@@ -10,8 +10,8 @@ decisions shape it:
    types speciate when traces bifurcate.
 3. **Families with exact grants** — static per-type tool grants; families share
    contract skeletons and skills through the factory repo, never through memory.
-4. **Full-stack thin** — nineteen types covering intent → PR end to end, one or
-   two per family, deepened where traces demand it.
+4. **Full-stack thin** — a small set of types covering intent → PR end to end, one
+   or two per family, deepened where traces demand it.
 5. **Seeded, not blank** — the hand-built kmaz pipeline is this design's working
    prototype; its hardened skills are imported as the starter skill bundles
    (see "Seed harness content").
@@ -108,6 +108,7 @@ tools:                                 # exact, static — lintable
   - test.run_impacted
   - knowledge.find_symbol, knowledge.find_exemplar
   - knowledge.impact, knowledge.conventions_for, knowledge.stack_versions
+  - asset.fetch                        # one https file from an allow-listed host (ADR-058)
   # never: deploy, spend, merge, memory.write
 
 memory:
@@ -121,6 +122,8 @@ eval:
     - diff ⊆ scope
     - vault-ref scan (no secret values)
     - process-reference grep (no goal IDs or factory language in code/comments)
+    - declared external files present with their recorded digest (ADR-058)
+    - declared external facts on record, their values in the work (ADR-058)
   judge: critique-code                 # delegated; intent modulates the bar
   calibration: golden pairs pinned at the SHA they shipped against
 
@@ -133,7 +136,7 @@ human:
   # any declared touchpoint MUST carry on_timeout: deny | park | bounce
 ```
 
-## The starter set — twenty-two types, ten families
+## The starter set — twenty-three types, ten families
 
 ### make — eight types
 
@@ -157,18 +160,27 @@ human:
 > (default 50, per-commission overridable) as a runaway-backstop. Each round commits
 > the worktree so verify-on-read anchors across rounds (ADR-032).
 
-### learn — four types
+### learn — five types
 
 | Type (family) | Input → output | Proof | Grant (summary) | Eval | Tier | leaf_only |
 | --- | --- | --- | --- | --- | --- | --- |
 | **`map-repo`** (comprehend) | repo + category (`architecture \| stack \| conventions \| design-system \| deps \| test-scaffold \| credentials`) → that category's knowledge artifact `{generated_at_sha, confidence, status, pointers}` | per-category self-validation: spot queries pass, scaffold runs green, versions match the build | read-only repo; sandboxed run rights for validation | deterministic self-validation | sonnet → opus *(bumped from haiku → sonnet on live traces, 2026-06-11)* | yes |
 | **`deep-dive-region`** (comprehend) | region + question ("how does auth work / how guarded is it") → region facts (provisional) + coverage signal | every fact carries file:line anchors at SHA — self-checkable on read | read-only repo; retrieval API | facts verifiable-on-read; question answered | sonnet → opus | yes |
 | **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | web search/fetch; docs | sources present → optional adversarial spot-check (judge delegation) | sonnet → opus | yes |
+| **`ground-fact`** (research) | `{ id, question, sources? }` → an `ExternalFact`: one value, the passage that states it, and the digest of the page it was read from | the passage is on a page this goal fetched, and the value is in the passage — both checked by reading, not by a judge | web search/fetch; retrieval API; no writes | `factCitationVerified` (deterministic) → `critique-doc` on whether the passage answers the question that was asked | mid → high | yes |
 | **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | spawn (its probes are children: `deep-dive-region`, `research-external`, `implement` with `intent: spike` for repros) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | sonnet → opus | no |
 
 `map-repo` is also the refresh type: merge-triggered refresh mints `map-repo`
 goals for drift-fired categories. There is no separate bootstrap type —
 discovery is just-in-time, and the split gate spawns these as dependencies.
+
+`ground-fact` is spawned the same way. A child lists the outside values it relies
+on as `externalFacts` on its spec; each one with no usable record becomes a
+`ground-fact` sibling the child waits for. A passing fact goes on record for the
+project, and its source is read again once the record is older than the freshness
+window (ADR-058). It differs from `research-external` in its eval and its output:
+that type returns findings a reader weighs, this one returns a value a product
+will hold as a constant, so the citation is verified before anything uses it.
 
 ### judge — six types
 
@@ -214,7 +226,7 @@ human-reviewed PR — the improvement loop never touches a product repo.
 | Tier | Types | Why |
 | --- | --- | --- |
 | **haiku** | `map-repo` | mechanical extraction with deterministic self-validation |
-| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
+| **sonnet** | `write-prd`, `implement`, `characterize`, `deep-dive-region`, `research-external`, `ground-fact`, `investigate`, all five judges, `promote-memory`, `consolidate-memory` | the working tier; escalation to opus on eval failure |
 | **opus** | `deliver-intent`, `design-arch`, `freeze-contract`, `propose-pattern`, `improve-factory` | the five places a bad output poisons everything beneath or after it: the root split, the design, the shared shape, the structure, the harness |
 
 The assignment rule, position-free: *does this step require weighing
@@ -245,6 +257,9 @@ definition, existing or proposed by an improvement PR:
    be removed or have their kind changed by improvement PRs; their prompts,
    skills, and eval sets may be refined.
 8. Free text is accepted only by `deliver-intent`'s input contract.
+9. `asset.fetch` is held only by **make** types; among the starter types, only by
+   `implement`. Which hosts it may reach is not in the type: the commission and
+   the operator say, and the list is empty until one of them does.
 
 ## Seed harness content — imported field data
 

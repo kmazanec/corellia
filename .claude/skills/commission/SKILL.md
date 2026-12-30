@@ -87,6 +87,7 @@ interface CommissionInput {
   intent?: Intent;       // 'production' | 'spike' | 'characterization'  (default 'production')
   declaredScripts?: DeclaredScripts;  // optional capability pre-check
   repoRoot?: string;     // required iff declaredScripts present
+  external?: ExternalNeeds;  // optional files to vendor and values to look up (ADR-058)
 }
 ```
 
@@ -171,6 +172,13 @@ Ask only what you need; infer sensible defaults and state them. Cover:
 6. **declaredScripts** (optional) — if the commission promises specific script
    entry points (build/test/run commands), declare them so the listener
    capability-checks them at receive (missing entries bounce with zero spend).
+
+7. **external** (optional) — ask whether the outcome depends on a file somebody
+   else publishes (a form, a dataset) or on a value the world decides (a rate, a
+   limit, a published threshold). List files under `external.assets` with their
+   URL and an in-scope path, and values under `external.facts` as a question with
+   one right answer. The factory downloads and looks up only what is declared
+   here or by the plan it makes, and checks every declared one.
 
 If the intent is ambiguous in a way that changes the artifact, **ask** — do not
 guess the scope or the done-condition. A vague commission is the failure mode this
