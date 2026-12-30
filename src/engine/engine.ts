@@ -201,7 +201,7 @@ export class Engine {
     });
   }
 
-  /** Run the root goal, and reject when it failed because the job's credentials were refused. */
+  /** Run the root goal, and reject when it failed because the job's credentials were refused, or the job was lost. */
   private async runJobTree(goal: Goal, treeState: TreeState): Promise<Report> {
     const refusal = () => this.job.refusal?.() ?? null;
     const report = await this._run(goal, treeState).catch((err: unknown) => {

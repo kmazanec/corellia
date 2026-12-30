@@ -50,8 +50,9 @@ queue always has.
 **One engine, bound to one job at a time.** The engine, stores, and pattern store
 live as long as the worker. `Engine.bindJob` gives the next tree a brain built on
 the job's keys and a sandbox naming the job's checkout, repo, and token source;
-the release after the run drops them. `JobEngine.bind(claimed, workspace)` is
-where a job's repo root enters.
+the release after the run drops them. `JobEngine.bind(claimed, workspace, hold)` is
+where a job's repo root enters, and the worker's hold on the job, which stops the
+run when the queue gives the job to another worker (ADR-051).
 
 **No fallthrough.** The brain reads keys only from the map it was built with: the
 factory's model settings plus the job's keys. A catalog model that names a key
@@ -61,10 +62,12 @@ starts it, and engine code cannot reach a key it was not handed.
 
 **The PR tools ask for a token at each use.** `GitTokenSource` answers with the
 job's token, a fresh one near expiry, or a refusal. Once GitHub says the repo is
-no longer granted, nothing more is pushed. A job's push goes to its repo over
-HTTPS whatever the checkout's remote says, with the checkout's hooks and
-credential helpers off. The daemon and jobs without an org keep the operator's
-`GITHUB_TOKEN`.
+no longer granted, nothing more is pushed. Nor is there a token for a job this
+worker has lost: each one is given out only after the queue has said the job is
+still this worker's, and `push_branch` asks again right before it pushes. A job's
+push goes to its repo over HTTPS whatever the checkout's remote says, with the
+checkout's hooks and credential helpers off. The daemon and jobs without an org
+keep the operator's `GITHUB_TOKEN`.
 
 **A credential fault ends the job `blocked`.** An operator has to act, so it is
 not a failure of the work. Before the run, the reason goes on the job. During it,

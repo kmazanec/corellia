@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommissionInput } from '../../src/contract/brief.js';
 import type { Engine } from '../../src/engine/engine.js';
 import { WorkerLoop, type JobRun } from '../../src/daemon/worker-loop.js';
+import { JOB_LEASE_MS } from '../../src/contract/jobs.js';
 import { buildSimulatedEngine } from '../../src/dev/simulated-engine.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { Listener } from '../../src/listener/listener.js';
@@ -49,6 +50,7 @@ function setup(
     store,
     now: clock,
     pollMs: 1,
+    heartbeatMs: 5,
     sleep: workerSleep,
     log: (l) => lines.push(l),
   });
@@ -144,17 +146,45 @@ describe('WorkerLoop', () => {
     expect((await queue.get('i1'))?.state).toBe('interrupted');
   });
 
+  it.each<[string, (run: JobRun) => Promise<JobRun>]>([
+    ['finished', async (run) => run],
+    ['could not be made ready', () => Promise.reject(new WorkspaceOutage('GitHub is down'))],
+  ])('leaves a job that was given to another worker alone, though its own run %s', async (_name, open) => {
+    let lose = async (): Promise<void> => {};
+    const { queue, worker, lines, advance } = setup(undefined, undefined, async (run) => {
+      await lose();
+      return open(run);
+    });
+    for (const id of ['w1', 'w2']) await queue.register({ id, repos: [REPO], host: 'test' });
+    await queue.enqueue(commission('l1'), REPO);
+    lose = async () => {
+      advance(JOB_LEASE_MS + 1);
+      await queue.claim('w2', [REPO]);
+      const heartbeat = vi.spyOn(queue, 'heartbeat');
+      await vi.waitFor(() => expect(heartbeat.mock.settledResults).toContainEqual({ type: 'fulfilled', value: false }));
+    };
+    const taken = { state: 'running', workerId: 'w2', attempts: 2, detail: null };
+
+    await worker.tick();
+    expect(await queue.get('l1')).toMatchObject(taken);
+    expect((await queue.workers())[0]).toMatchObject({ id: 'w1', currentJobId: null });
+    expect(lines.at(-1)).toMatch(/^l1 stopped: this worker lost l1/);
+    expect(await worker.tick()).toBe('idle');
+    expect(await queue.get('l1')).toMatchObject(taken);
+  });
+
   it.each<[string, 'finish' | 'defer', () => Promise<JobRun> | null, Record<string, unknown>]>([
     ['a finished job stays finished', 'finish', () => null, { state: 'done', detail: null }],
     ['a job put off is put off', 'defer', () => Promise.reject(new WorkspaceOutage('GitHub is down')), { state: 'queued', detail: 'GitHub is down' }],
   ])('when the queue itself is down as a job ends, %s once it is back', async (_name, call, open, expected) => {
-    const { queue, worker } = setup(undefined, undefined, (run) => open() ?? Promise.resolve(run));
+    const { queue, worker, advance } = setup(undefined, undefined, (run) => open() ?? Promise.resolve(run));
     await queue.enqueue(commission('q1'), REPO);
     await queue.register({ id: 'w1', repos: [REPO], host: 'test' });
     const down = vi.spyOn(queue, call).mockRejectedValue(new Error('Connection terminated'));
     await expect(worker.tick()).rejects.toThrow('Connection terminated');
     await expect(worker.tick()).rejects.toThrow('Connection terminated');
     expect((await queue.get('q1'))?.state).toBe('running');
+    advance(JOB_LEASE_MS + 1); // late, but nobody else has claimed it
 
     down.mockRestore();
     expect(await worker.tick()).toBe('idle');

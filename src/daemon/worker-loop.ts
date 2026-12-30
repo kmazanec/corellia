@@ -11,7 +11,8 @@
  * A job refused by its credentials or its repo is recorded `blocked`, not
  * `failed`: an operator has to change something before it can run (ADR-053). One
  * that could not be made ready because something was down goes back to the queue
- * for a later try (ADR-064).
+ * for a later try (ADR-064). One the queue gave to another worker is stopped, and
+ * its row left alone: it is that worker's now.
  */
 
 import type { EventStore } from '../contract/events.js';
@@ -22,6 +23,7 @@ import type { Listener } from '../listener/listener.js';
 import { closeUnanswered } from '../listener/questions.js';
 import type { EventContext } from '../substrate/pg-event-store.js';
 import { WorkspaceOutage, WorkspaceRefusal } from '../workspace/failures.js';
+import { JobHold } from './job-hold.js';
 import { lostParkedWork } from './parked-work.js';
 
 /** What one claimed job runs in: made before the run, released after it. */
@@ -33,8 +35,8 @@ export interface JobRun {
   release(): Promise<void>;
 }
 
-/** Makes one claimed job ready to run. */
-export type OpenJob = (claimed: ClaimedJob) => Promise<JobRun>;
+/** Makes one claimed job ready to run, for as long as the worker holds it. */
+export type OpenJob = (claimed: ClaimedJob, hold: JobHold) => Promise<JobRun>;
 
 /** `openJob` prepares each job; a `listener` alone runs them all as it is, in the current directory. */
 export type WorkerLoopOptions = LoopSettings & ({ openJob: OpenJob } | { listener: Listener });
@@ -179,13 +181,15 @@ export class WorkerLoop {
     this.#current = claimed;
     this.#o.stamp?.setContext({ jobId: job.id, workerId });
     this.#o.log(`${resume ? 'resuming' : 'running'} ${job.id} (${job.title})`);
-    const beat = setInterval(() => {
-      link.heartbeat(workerId).catch((err: unknown) => this.#o.log(`heartbeat failed: ${String(err)}`));
-    }, this.#o.heartbeatMs);
+    const { now, log } = this.#o;
+    const hold = new JobHold({ jobId: job.id, ask: () => link.heartbeat(workerId), now, log });
+    const beat = setInterval(() => void hold.beat(), this.#o.heartbeatMs);
 
     try {
-      const record = await this.#outcomeOf(claimed);
+      const outcome = await this.#outcomeOf(claimed, hold);
       if (this.#left) return; // the worker has already told the queue what became of it
+      const { lost } = hold;
+      const record = lost === null ? outcome : () => this.#letGo(job.id, lost);
       this.#unrecorded = { jobId: job.id, record };
       await this.#recordOutcome();
     } finally {
@@ -197,12 +201,12 @@ export class WorkerLoop {
   }
 
   /** Make one job ready and run it to a park or a finish. Returns what tells the queue how it went. */
-  async #outcomeOf(claimed: ClaimedJob): Promise<Outcome['record']> {
+  async #outcomeOf(claimed: ClaimedJob, hold: JobHold): Promise<Outcome['record']> {
     const { link, id: workerId } = this.#o;
     const { job, resume } = claimed;
     let run: JobRun;
     try {
-      run = await this.#openJob(claimed);
+      run = await this.#openJob(claimed, hold);
     } catch (err) {
       const isDown = err instanceof WorkspaceOutage || isOutage(err);
       if (!isDown) return this.#stoppedBy(job.id, err);
@@ -210,7 +214,7 @@ export class WorkerLoop {
     }
 
     try {
-      if (this.#left) return async () => {}; // given back while it was being made ready
+      if (this.#left || hold.lost !== null) return async () => {}; // given back, or lost, while it was being made ready
       this.#repoRoot = run.repoRoot;
       const { listener } = run;
       const report = resume
@@ -247,6 +251,12 @@ export class WorkerLoop {
     const outcome = await this.#o.link.defer(jobId, this.#o.id, reason);
     if (outcome === 'blocked') await this.#recordBounce(jobId, reason);
     this.#o.log(`${jobId} ${outcome}: ${reason}`);
+  }
+
+  /** The end of a run whose job is no longer this worker's. */
+  async #letGo(jobId: string, reason: Error): Promise<void> {
+    await this.#o.link.letGo(jobId, this.#o.id);
+    this.#o.log(`${jobId} stopped: ${reason.message}`);
   }
 
   async #finish(jobId: string, outcome: JobOutcome, detail?: string): Promise<void> {

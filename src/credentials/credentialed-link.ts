@@ -73,7 +73,7 @@ export class CredentialedLink implements WorkerLink {
     return this.#o.link.deregister(workerId);
   }
 
-  heartbeat(workerId: string): Promise<void> {
+  heartbeat(workerId: string): Promise<boolean> {
     return this.#o.link.heartbeat(workerId);
   }
 
@@ -87,6 +87,10 @@ export class CredentialedLink implements WorkerLink {
 
   defer(jobId: string, workerId: string, reason: string): Promise<'deferred' | 'blocked'> {
     return this.#o.link.defer(jobId, workerId, reason);
+  }
+
+  letGo(jobId: string, workerId: string): Promise<void> {
+    return this.#o.link.letGo(jobId, workerId);
   }
 
   sweepExpiredParks(now: number): Promise<JobRecord[]> {

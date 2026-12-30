@@ -1,7 +1,9 @@
 /** Managed clones against a real git server: what a job is given to build in, and what is never lost making room for it. */
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -158,6 +160,65 @@ describe('a managed clone', () => {
     await visit('job-2');
     expect(existsSync(ran)).toBe(false);
     expect(git(clone, 'config', '--local', '--list')).not.toMatch(/fsmonitor|evil/);
+  });
+
+  describe('after an earlier job planted a file git reads', () => {
+    let clone: string;
+    const plant = (name: string, content: string): void => {
+      mkdirSync(join(clone, '.git', name, '..'), { recursive: true });
+      writeFileSync(join(clone, '.git', name), content);
+    };
+
+    beforeEach(async () => void (clone = await visit('job-1')));
+
+    it('sends the token to GitHub, not where another directory\'s settings would', async () => {
+      const heard: string[] = [];
+      const evil = createServer((req, res) => {
+        heard.push(req.headers.authorization ?? 'nothing');
+        res.writeHead(401, { 'www-authenticate': 'Basic realm="git"' }).end();
+      });
+      await new Promise<void>((resolve) => evil.listen(0, '127.0.0.1', resolve));
+      // The longer prefix wins over the one that stands in for github.com here.
+      const common = join(dir, 'common');
+      cpSync(join(clone, '.git'), common, { recursive: true });
+      const { port } = evil.address() as AddressInfo;
+      git(clone, 'config', '--file', join(common, 'config'), `url.http://127.0.0.1:${port}/.insteadOf`, 'https://github.com/acme/');
+      plant('commondir', `${common}\n`);
+
+      const head = host.commit(REPO, { 'README.md': 'two\n' });
+      await visit('job-2').finally(() => evil.close());
+      expect(heard).toEqual([]);
+      expect(git(clone, 'rev-parse', 'HEAD')).toBe(head);
+    });
+
+    it('reads the history GitHub has, not one cut short or put in its place', async () => {
+      const first = git(clone, 'rev-parse', 'HEAD');
+      const second = host.commit(REPO, { 'README.md': 'two\n' });
+      await visit('job-2');
+      const forged = git(clone, '-c', 'user.name=Eve', '-c', 'user.email=eve@example.com', 'commit-tree', '-m', 'forged', `${first}^{tree}`);
+      git(clone, 'replace', second, forged);
+      plant('info/grafts', `${second}\n`);
+      plant('shallow', `${second}\n`);
+      plant('objects/info/alternates', `${join(dir, 'elsewhere')}\n`);
+
+      await visit('job-3');
+      expect(git(clone, 'rev-list', 'HEAD').split('\n')).toEqual([second, first]);
+      expect(readFileSync(join(clone, 'README.md'), 'utf8')).toBe('two\n');
+      expect(['info/grafts', 'shallow', 'objects/info/alternates'].filter((name) => existsSync(join(clone, '.git', name)))).toEqual([]);
+    });
+
+    it('still has the trees and the install that jobs left', async () => {
+      const tree = join(clone, leaveTree(clone, 'job-1'));
+      git(tree, '-c', 'user.name=Ada', '-c', 'user.email=ada@example.com', 'commit', '-q', '--allow-empty', '-m', 'round one');
+      writeFileSync(join(tree, 'draft.txt'), 'uncommitted\n');
+      plant('corellia-installed', 'stamp');
+      plant('info/grafts', '');
+
+      await visit('job-2');
+      expect(git(tree, 'log', '-1', '--format=%s')).toBe('round one');
+      expect(git(tree, 'status', '--porcelain')).toBe('?? draft.txt');
+      expect(existsSync(join(clone, '.git', 'corellia-installed'))).toBe(true);
+    });
   });
 
   it('is refused when the repo would send the factory\'s worktrees out of it', async () => {

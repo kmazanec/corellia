@@ -5,7 +5,8 @@
  * The stores, the pattern store, and the engine itself belong to the worker.
  * What differs between jobs is bound just before a run and dropped just after:
  * the brain, built on the job's model keys, and the sandbox, which names the
- * job's checkout and carries its GitHub token.
+ * job's checkout and carries its GitHub token. Both ask the worker's hold on the
+ * job before they act, so a run that has lost its job stops (ADR-051).
  */
 
 import { keyedFetch, type KeyFault } from '../brains/keyed-fetch.js';
@@ -26,6 +27,7 @@ import { scrubEnv } from '../engine/scrub-env.js';
 import { originatingRepo } from '../listener/improvement-commission.js';
 import { sharedStoreBeside } from './config.js';
 import { liveSandbox, logSandbox, selectSimulatedEngine } from './engine-selection.js';
+import { heldFetch, heldGitToken, type JobHold } from './job-hold.js';
 import { buildLiveBrain, buildLiveEngine, withLiveTools } from './live-engine.js';
 import { semanticSearchFromEnv } from './semantic-search.js';
 
@@ -47,9 +49,9 @@ export interface JobEngine {
   /**
    * Make the engine ready to run one claimed job in `workspace`. Returns the
    * release, which drops the job's keys. Throws a {@link CredentialRefusal} when
-   * there is no model key to run on.
+   * there is no model key to run on. `hold` stops the run when the job is lost.
    */
-  bind(claimed: ClaimedJob, workspace: JobWorkspace): () => void;
+  bind(claimed: ClaimedJob, workspace: JobWorkspace, hold: JobHold): () => void;
   /** The token to clone the job's repo with, or null when neither the job nor the operator has one. */
   cloneToken(claimed: ClaimedJob): Promise<string | null>;
 }
@@ -92,11 +94,11 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
   return {
     engine,
     usesCredentials: true,
-    bind(claimed, workspace) {
+    bind(claimed, workspace, hold) {
       const model = claimed.credentials?.model ?? hostModelCredential(opts.host);
-      const { brain, refusal } = jobBrain(claimed.job, model, opts);
+      const { brain, refusal } = jobBrain(claimed.job, model, hold, opts);
       const sandbox = withLiveTools({
-        ...jobSandbox(claimed, workspace, opts),
+        ...jobSandbox(claimed, workspace, hold, opts),
         ...jobSemanticSearch(claimed.job, model, workspace, opts.host),
       });
       engine.bindJob({ brain, refusal, sandbox, ...memoryConfinement(claimed.job, opts.host) });
@@ -122,10 +124,11 @@ function memoryConfinement(job: JobRecord, host: Readonly<NodeJS.ProcessEnv>): P
   return isFactorys(origin) ? {} : { confineMemory: { alsoAbout: origin.toLowerCase() } };
 }
 
-/** The job's brain, and whether the org's key it runs on has been refused since. */
+/** The job's brain, and what has stopped it since: the org's key it runs on was refused, or the job was lost. */
 function jobBrain(
   job: JobRecord,
   model: ModelCredential,
+  hold: JobHold,
   opts: JobEngineOptions,
 ): { brain: Brain; refusal: () => Error | null } {
   let refused: CredentialRefusal | null = null;
@@ -138,7 +141,7 @@ function jobBrain(
       ? { onKeyRefused: (name: string, fault: KeyFault) => { refused ??= new CredentialRefusal(orgKeyReason(job, name, fault)); } }
       : {}),
   });
-  return { brain: buildLiveBrain(jobModelEnv(opts.host, model.env), fetchImpl), refusal: () => refused };
+  return { brain: buildLiveBrain(jobModelEnv(opts.host, model.env), heldFetch(hold, fetchImpl)), refusal: () => hold.lost ?? refused };
 }
 
 /**
@@ -166,19 +169,23 @@ function hostModelCredential(host: Readonly<NodeJS.ProcessEnv>): ModelCredential
 }
 
 /** The sandbox for the job's checkout, pushing with the job's own token when it has one. */
-function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspace, opts: JobEngineOptions): SandboxConfig {
+function jobSandbox(claimed: ClaimedJob, { repoRoot, defaultBranch }: JobWorkspace, hold: JobHold, opts: JobEngineOptions): SandboxConfig {
   const isJobsOwnRepo = claimed.credentials?.git != null || defaultBranch !== undefined;
-  const sandbox = isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot);
+  const sandbox: SandboxConfig = {
+    ...(isJobsOwnRepo ? liveSandbox(repoRoot, claimed.job.repo) : liveSandbox(repoRoot)),
+    queueAttempt: claimed.job.attempts,
+    hold,
+  };
   if (sandbox.prBoundary === undefined) return sandbox;
 
-  const gitToken: GitTokenSource = isJobsOwnRepo
+  const source: GitTokenSource = isJobsOwnRepo
     ? { ...tokenSource(claimed, opts), repo: claimed.job.repo }
     : tokenSource(claimed, opts);
   return {
     ...sandbox,
     prBoundary: {
       ...sandbox.prBoundary,
-      gitToken,
+      gitToken: heldGitToken(hold, source),
       ...(defaultBranch !== undefined ? { defaultBranch } : {}),
       ...(opts.githubFetch !== undefined ? { fetchTransport: opts.githubFetch } : {}),
     },

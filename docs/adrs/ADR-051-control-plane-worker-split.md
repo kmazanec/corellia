@@ -55,7 +55,8 @@ Workers touch shared state only through one interface:
 
 - `claim(workerId)`: take the next claimable job or `null`.
 - `events(jobId)`: an `EventStore` that stamps `job_id` / `worker_id` on append.
-- `heartbeat(jobId)`: extend the lease.
+- `heartbeat(jobId)`: extend the lease, and learn whether the job is still this
+  worker's.
 - `park(jobId, brief)`: record the brief; release the worker, keep affinity.
 - `finish(jobId, outcome)`: emitted / blocked / partial.
 
@@ -118,6 +119,25 @@ Where the build settled points the Decision left open, or departed from it:
   scope-overlap check against running jobs and the claim are atomic across
   workers. A lapsed lease makes a job claimable again up to 3 claims, then it
   fails (`lease lost after N claims`).
+- **A run that has lost its job stops.** A worker that was silent for a whole lease
+  (a blocked process, a database outage) may still be running when another claims
+  the job, and two runs spend twice. So every heartbeat answers whether the worker
+  still has it, and the run asks its hold on the job (`src/daemon/job-hold.ts`)
+  before each model call, tool, and check. While the last yes is younger than a
+  lease that costs nothing; after that the queue is asked first, and a queue that
+  does not answer counts as a no. The run then ends the way one on a refused key
+  does (ADR-053): nothing new is sent, running scripts are ended, a model call
+  under way is left to finish so its cost is logged, and the worktree is preserved.
+  The worker logs why and writes nothing about the outcome. Right before a push,
+  and before opening a pull request, the queue is always asked, and nothing is
+  delivered without a yes.
+- **What a lost run spent is counted once.** Up to the claim that replaced it, that
+  claim counts it. What it spends from then until it stops is in the log under the
+  same job, and the end of the run that has the job now counts it with its own. If
+  that run is over before the lost one is, the lost worker's `letGo` counts the
+  rest. It counts against the caps and the improvement envelope, and is billed to
+  nobody (ADR-063). A worker killed before it can say `letGo`, after the job has
+  ended, leaves that last part in the log only.
 - **The worker reuses the Listener.** Each worker runs its one job through its
   own `Listener`, which stays the single brief authority for the run
   (ADR-008). Two additions make that work: `Listener.resume(input, question,

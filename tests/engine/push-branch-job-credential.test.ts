@@ -160,13 +160,23 @@ describe("push_branch on a job's own credential", () => {
     const dir = checkout();
     const bare = bareRemote(dir);
     redirectGitHub(dir, bare);
-    const { run } = push(dir, source({ ok: true, token: TOKEN }, { ok: false, reason: 'access was withdrawn' }));
+    const granted: GitTokenResult = { ok: true, token: TOKEN };
+    const { run } = push(dir, source(granted, granted, { ok: false, reason: 'access was withdrawn' }));
     expect((await run()).ok).toBe(true);
     const pushed = git(bare, 'rev-parse', BRANCH);
 
     writeFileSync(join(dir, 'more.ts'), 'export const y = 2;\n');
     expect(await run()).toEqual({ ok: false, output: 'push_branch: access was withdrawn' });
     expect(git(bare, 'rev-parse', BRANCH)).toBe(pushed);
+  });
+
+  it('pushes nothing when the token is refused between the checks on the diff and the push', async () => {
+    const dir = checkout();
+    const bare = bareRemote(dir);
+    redirectGitHub(dir, bare);
+    const { run } = push(dir, source({ ok: true, token: TOKEN }, { ok: false, reason: 'this worker lost job-1' }));
+    expect(await run()).toEqual({ ok: false, output: 'push_branch: this worker lost job-1' });
+    expect(git(bare, 'branch', '--list', BRANCH)).toBe('');
   });
 });
 

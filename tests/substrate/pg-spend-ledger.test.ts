@@ -25,6 +25,7 @@ describe.skipIf(!DB_URL)('the spend ledger', () => {
   let drop: () => Promise<void>;
   let link: PgWorkerLink;
   let now: number;
+  let currentJob: string;
 
   beforeEach(async () => {
     ({ pool, drop } = await isolatedPool(DB_URL!, 'ledger'));
@@ -113,6 +114,31 @@ describe.skipIf(!DB_URL)('the spend ledger', () => {
       { run: 2, cost: 2_500_000, counted: 2_900_000, charged: 2_400_000 },
       { run: 1, cost: 3_000_000, counted: 3_000_000, charged: 0 },
     ]);
+  });
+
+  it.each([
+    ['tells the queue that it let go', () => link.letGo(currentJob, 'w1')],
+    ['reports a finish that comes too late', () => link.finish(currentJob, 'w1', 'done')],
+  ])('counts what a lost run spent after the job ended, once, when its worker %s', async (_how, tell) => {
+    const job = (currentJob = await enqueue());
+    await run(job);
+    now += JOB_LEASE_MS + 1;
+    await run(job, 'w2');
+    await spend(job, 0.25, 'w1');
+    await tell();
+    expect(await runs()).toEqual([]); // the second run is still going, and settles this with its own
+
+    await spend(job, 2, 'w2');
+    await link.finish(job, 'w2', 'done');
+    await spend(job, 0.5, 'w1');
+    await tell();
+    await tell();
+    expect(await runs()).toEqual([
+      { run: 1, cost: 2_250_000, counted: 2_650_000, charged: 2_400_000 },
+      { run: 2, cost: 500_000, counted: 500_000, charged: 0 },
+    ]);
+    expect(await owed()).toMatchObject([{ run: 1, amount: 2_400_000 }]);
+    expect((await pool.query('SELECT state, worker_id FROM corellia_jobs')).rows).toEqual([{ state: 'done', worker_id: 'w2' }]);
   });
 
   it('settles a job however often an outage puts it off, and charges none of those runs', async () => {

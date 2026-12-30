@@ -73,6 +73,8 @@ import type { RecordLearned } from './options.js';
 import { scopeWatchedTool } from './scope-watch.js';
 import { secretGatedPush } from './secret-gate.js';
 import { reviewablePr } from './reviewable-pr.js';
+import { onePerJob } from './job-pull-request.js';
+import { endedWith, heldBroker, heldChecks, type RunHold } from './run-hold.js';
 import { rootGoal } from './root-goal.js';
 import { goalText } from '../library/anchor-grounding.js';
 
@@ -167,6 +169,14 @@ export interface SandboxConfig {
    * the web tools work as usual and every download is refused.
    */
   external?: ExternalConfig;
+  /**
+   * How many times the queue has had this job run, this run included. Names the
+   * tree's branch apart from those of runs in other checkouts, and holds the job
+   * to one pull request over all its runs. Absent when no queue runs the tree.
+   */
+  queueAttempt?: number;
+  /** Asked before the tree starts a tool or a check. Absent when nobody can take the run's job away. */
+  hold?: RunHold;
 }
 
 /**
@@ -231,7 +241,13 @@ export async function openSandboxAssembly(
     );
   }
 
-  const { treeId, branch, root, baseSha } = await openTreeWorktree(config.repoRoot, rootGoalId, store, deadlineMs);
+  const { treeId, branch, root, baseSha } = await openTreeWorktree(
+    config.repoRoot,
+    rootGoalId,
+    store,
+    deadlineMs,
+    config.queueAttempt,
+  );
 
   const worktree: TreeWorktree = {
     treeId,
@@ -244,7 +260,7 @@ export async function openSandboxAssembly(
 
   // The base runner is bound to the worktree root + declared scripts, with a
   // scrubbed child env so repo scripts never inherit the factory's secrets.
-  const baseRunner: ScriptRunner = createScriptRunner(root, config.declaredScripts, scrubEnv());
+  const baseRunner: ScriptRunner = endedWith(config.hold, createScriptRunner(root, config.declaredScripts, scrubEnv()));
 
   // The broker's run_script tool logs each run against the CALLING goal's id
   // (ToolImpl.execute receives the goal). We wrap the base runner per call so
@@ -266,7 +282,7 @@ export async function openSandboxAssembly(
   // (repo.command) by the broker; logged per calling goal like run_script.
   // A shell can write anywhere, so each call is scope-checked after the fact
   // against the calling goal's scope (C1; see scope-watch.ts).
-  const commandRunner = createCommandRunner(root, scrubEnv());
+  const commandRunner = createCommandRunner(root, scrubEnv(), config.hold?.signal);
   const runCommandImpl: ToolImpl = scopeWatchedTool(
     (() => {
       const base = runCommandTool(commandRunner);
@@ -299,7 +315,7 @@ export async function openSandboxAssembly(
   // goal types that hold repo.branch / repo.pr grants (open-pr).
   // The worktree root doubles as the repo root for git push; the repoSlug is
   // pre-derived from the origin URL at config time (operator-supplied).
-  const prTools: ToolImpl[] = config.prBoundary
+  let prTools: ToolImpl[] = config.prBoundary
     ? [
         secretGatedPush(
           pushBranchTool({
@@ -343,6 +359,9 @@ export async function openSandboxAssembly(
         ),
       ]
     : [];
+  if (config.queueAttempt !== undefined) {
+    prTools = prTools.map((tool) => (tool.def.name === 'open_pr' ? onePerJob(tool, { rootGoalId, treeId, store }) : tool));
+  }
   const pushTool = prTools.find((tool) => tool.def.name === 'push_branch');
 
   // ── Backlog tools (ADR-034) ────────────────────────────────────────
@@ -384,7 +403,7 @@ export async function openSandboxAssembly(
   const runScriptAtBase = createBaseScriptRunner({
     worktree,
     declaredScripts: config.declaredScripts,
-    logged: (runner) => loggingScriptRunner(store, runner, rootGoalId, now),
+    logged: (runner) => loggingScriptRunner(store, endedWith(config.hold, runner), rootGoalId, now),
     timeLimitMs: CHECK_SCRIPT_TIME_LIMIT_MS,
     now,
   });
@@ -423,9 +442,9 @@ export async function openSandboxAssembly(
   };
 
   return {
-    broker,
+    broker: heldBroker(broker, config.hold),
     worktree,
-    checkContextFor,
+    checkContextFor: (goalId) => heldChecks(checkContextFor(goalId), config.hold),
     external,
     ...(pushTool !== undefined ? { pushBranch: (goal: Goal) => pushTool.execute(goal, {}) } : {}),
   };
@@ -504,7 +523,7 @@ export function openLearnAssembly(
     // runScript intentionally absent: learn roots have no sandbox worktree.
   });
 
-  return { broker, worktree, checkContextFor, external };
+  return { broker: heldBroker(broker, config.hold), worktree, checkContextFor, external };
 }
 
 // ───────────────────────────────────────────────────────────────────────────

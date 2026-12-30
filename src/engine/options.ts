@@ -150,10 +150,11 @@ export interface JobBinding {
   /** Set when the tree may write memory only about the job's own repo, and about any repo named here. */
   confineMemory?: MemoryConfinement;
   /**
-   * Asked when a tree throws or ends with blockers: the refused credential
-   * behind it, or null when the fault is the tree's own. A tree stopped by its
-   * credentials is preserved, and {@link Engine.run} rejects with this error, so
-   * nothing downstream reads its blockers as findings about the work.
+   * Asked when a tree throws or ends with blockers: what stopped it from outside,
+   * a refused credential or the loss of its job, or null when the fault is the
+   * tree's own. A tree stopped this way is preserved, and {@link Engine.run}
+   * rejects with this error, so nothing downstream reads its blockers as findings
+   * about the work.
    */
   refusal?: () => Error | null;
 }

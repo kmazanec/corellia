@@ -161,13 +161,15 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
     this.#workers.delete(workerId);
   }
 
-  async heartbeat(workerId: string): Promise<void> {
+  async heartbeat(workerId: string): Promise<boolean> {
     const now = this.#now();
     const worker = this.#workers.get(workerId);
-    if (!worker) return;
+    if (!worker) return false;
     worker.lastSeenAt = now;
     const job = worker.currentJobId ? this.#jobs.get(worker.currentJobId) : undefined;
-    if (job && job.state === 'running' && job.workerId === workerId) this.#update(job, { leaseUntil: now + JOB_LEASE_MS });
+    if (job?.state !== 'running' || job.workerId !== workerId) return false;
+    this.#update(job, { leaseUntil: now + JOB_LEASE_MS });
+    return true;
   }
 
   claim(workerId: string, repos: string[]): Promise<ClaimedJob | null> {
@@ -234,6 +236,14 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
       return { state: 'queued', ...this.#answerRestored(jobId), detail: reason, attempts: job.attempts - 1 };
     });
     return 'deferred';
+  }
+
+  letGo(jobId: string, workerId: string): Promise<void> {
+    return this.#inTurn(async () => {
+      const worker = this.#workers.get(workerId);
+      if (worker?.currentJobId === jobId) worker.currentJobId = null;
+      await this.#settleLate(jobId);
+    });
   }
 
   async sweepExpiredParks(now: number): Promise<JobRecord[]> {
@@ -322,12 +332,18 @@ export class MemoryJobQueue implements JobQueue, WorkerLink, ImprovementQueue, H
   #stopHeld(jobId: string, workerId: string, stop: (job: JobRecord) => Partial<JobRecord>): Promise<void> {
     return this.#inTurn(async () => {
       const job = this.#jobs.get(jobId);
-      if (!job || job.state !== 'running' || job.workerId !== workerId) return;
+      if (!job || job.state !== 'running' || job.workerId !== workerId) return this.#settleLate(jobId);
       this.#update(job, { ...stop(job), leaseUntil: null });
       const worker = this.#workers.get(workerId);
       if (worker) worker.currentJobId = null;
       await this.#settle(job);
     });
+  }
+
+  /** Charge what a run logged after it lost the job. While another run has it, that one's end charges both. */
+  async #settleLate(jobId: string): Promise<void> {
+    const job = this.#jobs.get(jobId);
+    if (job && job.state !== 'running') await this.#settle(job);
   }
 
   /** Charge a job that stopped running for what it has spent since it was last charged. */

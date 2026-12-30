@@ -142,6 +142,30 @@ export function describeImprovementQueueContract(name: string, make: () => Promi
       expect(await spentUsd()).toBe(15);
     });
 
+    it('charges once what a run spent after it lost its job, whether or not the job has ended since', async () => {
+      await h.link.setEnvelope(R, { limitUsd: 100, periodMs: null });
+      const job = await enqueueImprovement('src/a');
+      await claim();
+      await h.spend(job, 1);
+      at(t + JOB_LEASE_MS + 1);
+      await claim('w2');
+      await h.spend(job, 2); // w1, before it stopped
+      await h.link.letGo(job, 'w1');
+      expect(await spentUsd()).toBe(1); // w2's run is not over, and its end counts the rest
+      await h.link.finish(job, 'w2', 'done');
+      expect(await spentUsd()).toBe(3);
+
+      const ended = await enqueueImprovement('src/a');
+      await claim();
+      at(t + JOB_LEASE_MS + 1);
+      await claim('w2');
+      await h.link.finish(ended, 'w2', 'done');
+      await h.spend(ended, 4); // w1, still finishing a call
+      for (let told = 0; told < 2; told += 1) await h.link.letGo(ended, 'w1');
+      expect(await spentUsd()).toBe(7);
+      expect((await h.queue.get(ended))?.state).toBe('done');
+    });
+
     it('charges product and maintenance work to no envelope', async () => {
       await h.link.setEnvelope(R, { limitUsd: 5, periodMs: null });
       for (const kind of ['product', 'maintenance'] as const) {

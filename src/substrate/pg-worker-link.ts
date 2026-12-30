@@ -149,10 +149,10 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
     await this.#pool.query('DELETE FROM corellia_workers WHERE id = $1', [workerId]);
   }
 
-  async heartbeat(workerId: string): Promise<void> {
+  async heartbeat(workerId: string): Promise<boolean> {
     const now = this.#now();
     // The job row before the worker row, the order claims and finishes lock them in.
-    await this.#tx(async (c) => {
+    return this.#tx(async (c) => {
       const { rows } = await c.query<{ id: string }>(
         `UPDATE corellia_jobs SET lease_until = $2, updated_at = $3
          WHERE id = (SELECT current_job_id FROM corellia_workers WHERE id = $1)
@@ -162,6 +162,7 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       );
       await c.query('UPDATE corellia_workers SET last_seen_at = $2 WHERE id = $1', [workerId, now]);
       for (const r of rows) await notifyJob(c, r.id);
+      return rows.length > 0;
     });
   }
 
@@ -239,6 +240,14 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
       ),
     );
     return 'deferred';
+  }
+
+  async letGo(jobId: string, workerId: string): Promise<void> {
+    const now = this.#now();
+    await this.#locked(async (c) => {
+      await this.#settleLate(c, jobId, now);
+      await c.query('UPDATE corellia_workers SET current_job_id = NULL WHERE id = $1 AND current_job_id = $2', [workerId, jobId]);
+    });
   }
 
   /**
@@ -342,12 +351,22 @@ export class PgWorkerLink implements WorkerLink, ImprovementQueue, HoldReporter 
   ): Promise<void> {
     await this.#locked(async (c) => {
       const { rows } = await stop(c);
-      if (rows.length === 0) return;
+      if (rows.length === 0) return this.#settleLate(c, jobId, now);
       await settleEnvelopes(c, rows, now);
       await settleSpend(c, rows, now, { cutShort: CUT_SHORT.has(rows[0]!.state) });
       await c.query('UPDATE corellia_workers SET current_job_id = NULL WHERE id = $1', [workerId]);
       await notifyJob(c, jobId);
     });
+  }
+
+  /**
+   * Settle what a run logged after it lost the job. While another run has it, that
+   * one's end settles both: settling here would take its calls so far out of its bill.
+   */
+  async #settleLate(c: pg.PoolClient, jobId: string, now: number): Promise<void> {
+    const { rows } = await c.query<JobRow>(`SELECT * FROM corellia_jobs WHERE id = $1 AND state <> 'running'`, [jobId]);
+    await settleEnvelopes(c, rows, now);
+    await settleSpend(c, rows, now, { cutShort: true });
   }
 
   #locked<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {

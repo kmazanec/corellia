@@ -253,7 +253,8 @@ export interface PushBranchDeps {
  *   1. Asks its {@link GitTokenSource} for the token at execute time, and
  *      pushes nothing when there is none.
  *   2. Runs the process-clean gate over the diff.
- *   3. Pushes via `GIT_ASKPASS` — token never in argv.
+ *   3. Asks for the token again and pushes via `GIT_ASKPASS` — token never in
+ *      argv. A job's source answers only while the job is still this worker's.
  *   4. Appends a `branch-pushed` event.
  *   5. A fast-forward repeat is allowed (git is idempotent for ff pushes).
  */
@@ -347,9 +348,12 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         };
       }
 
-      // 4. Push via GIT_ASKPASS — token never in argv.
+      // 4. Push via GIT_ASKPASS — token never in argv. The token is asked for
+      //    again: the gate can take long enough for the job to be lost.
+      const latest = await gitToken.token();
+      if (!latest.ok) return { ok: false, output: `push_branch: ${latest.reason}` };
       try {
-        await pushWithToken(worktreeRoot, branch, target, credential.token);
+        await pushWithToken(worktreeRoot, branch, target, latest.token);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: ${msg}` };

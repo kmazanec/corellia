@@ -1,9 +1,8 @@
-/**
- * Runs one program for a managed workspace: no shell, a time limit, and a stop
- * signal that takes everything the program started down with it.
- */
+/** Runs one program for a managed workspace: no shell, a time limit, and a stop signal. */
 
-import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+
+import { runBounded } from '../library/bounded-process.js';
 
 export interface CommandOptions {
   env: NodeJS.ProcessEnv;
@@ -24,41 +23,25 @@ export interface CommandResult {
 const KEPT_CHARS = 64 * 1024;
 
 /** Rejects only when the program cannot be started. */
-export function runCommand(command: string, args: readonly string[], opts: CommandOptions): Promise<CommandResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, [...args], {
-      env: opts.env,
-      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true, // its own process group, so its children can be stopped with it
-    });
-    const stop = (): void => {
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // Already gone.
-      }
-    };
-    const timer = setTimeout(stop, opts.timeLimitMs);
-    opts.signal?.addEventListener('abort', stop, { once: true });
-    if (opts.signal?.aborted) stop();
-    const settle = (): void => {
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', stop);
-    };
-
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (text: string) => (stdout = (stdout + text).slice(-KEPT_CHARS)));
-    child.stderr.setEncoding('utf8').on('data', (text: string) => (stderr = (stderr + text).slice(-KEPT_CHARS)));
-    child.on('error', (err) => {
-      settle();
-      reject(err);
-    });
-    child.on('close', (code) => {
-      settle();
-      resolve({ code, stdout, stderr });
-    });
+export async function runCommand(command: string, args: readonly string[], opts: CommandOptions): Promise<CommandResult> {
+  const stdout = new Tail();
+  const stderr = new Tail();
+  const { code } = await runBounded({
+    command,
+    args,
+    ...opts,
+    onStdout: (chunk) => stdout.add(chunk),
+    onStderr: (chunk) => stderr.add(chunk),
   });
+  return { code, stdout: stdout.text, stderr: stderr.text };
+}
+
+/** The end of a stream's text. */
+class Tail {
+  readonly #decoder = new StringDecoder('utf8');
+  text = '';
+
+  add(chunk: Buffer): void {
+    this.text = (this.text + this.#decoder.write(chunk)).slice(-KEPT_CHARS);
+  }
 }

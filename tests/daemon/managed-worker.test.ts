@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
-import type { ClaimedJob, JobRecord, WorkerLink } from '../../src/contract/jobs.js';
+import { JOB_LEASE_MS, type ClaimedJob, type JobRecord, type WorkerLink } from '../../src/contract/jobs.js';
 import type { JobCredentials } from '../../src/contract/credentials.js';
 import { CredentialedLink } from '../../src/credentials/credentialed-link.js';
 import { withholdSecrets } from '../../src/daemon/host-secrets.js';
@@ -29,6 +29,7 @@ import { PgWorkerLink } from '../../src/substrate/pg-worker-link.js';
 import { ManagedWorkspaces } from '../../src/workspace/managed-workspaces.js';
 import { startGitHost, type GitHost } from '../workspace/git-host.js';
 import { isolatedPool } from '../substrate/pg-schema.js';
+import { heldJob } from './held-job.js';
 import { scriptedModel, type ModelCall } from './scripted-model.js';
 
 const TOKEN = 'ghs_JOBSECRET';
@@ -60,7 +61,7 @@ afterEach(async () => {
 type Stores = { store: EventStore; log: ManagedRunDeps['log'] };
 
 /** A managed worker's parts over the given stores; its jobs come with a token of their own and the worker's model key. */
-function managedWorker({ store, log }: Stores, defaultBranches: Record<string, string>) {
+function managedWorker({ store, log }: Stores, defaultBranches: Record<string, string>, worker = { id: 'w1', root, githubDown: false }) {
   process.env['OPENROUTER_API_KEY'] = MODEL_KEY;
   const calls: ModelCall[] = [];
   const pulls: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
@@ -73,6 +74,7 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
     gitFor: async () => null,
     modelFetch: scriptedModel(calls, 'true'),
     githubFetch: async (url, init) => {
+      if (worker.githubDown) throw new Error('connect ECONNREFUSED');
       pulls.push({ url, auth: (init.headers as Record<string, string>)['Authorization']!, body: JSON.parse(String(init.body)) as Record<string, unknown> });
       return { ok: true, status: 201, json: async () => ({ html_url: `https://github.com/pull/${pulls.length}`, number: pulls.length }) } as never;
     },
@@ -81,13 +83,13 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
     jobs,
     store,
     log,
-    workspaces: new ManagedWorkspaces({ root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
+    workspaces: new ManagedWorkspaces({ root: worker.root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
     defaultBranchOf: async (repo) => defaultBranches[repo] ?? null,
   };
   const credentials = async (): Promise<JobCredentials> => ({ git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null });
   const loopOn = (link: WorkerLink, stamp?: PgEventStore) =>
     new WorkerLoop({
-      id: 'w1',
+      id: worker.id,
       repos: ['*'],
       host: 'test',
       link: new CredentialedLink({ link, provider: { forJob: credentials, gitFor: async () => null }, recordKeySource: async () => {} }),
@@ -131,6 +133,51 @@ it('clones a repo it has never seen and opens a PR on a job branch, against the 
     expect(JSON.stringify(readable).includes(secret)).toBe(false);
     expect(() => execFileSync('grep', ['-rq', secret, root])).toThrow();
   }
+});
+
+describe('a job whose worker was lost before it could say how it went', () => {
+  const repo = 'acme/widgets';
+
+  /** Run the job on one worker that never reports back, then have the queue hand it to another with its own clones. */
+  async function runTwice(firstWorker: { githubDown: boolean }) {
+    host.commit(repo, { 'README.md': 'widgets\n', '.gitignore': '.corellia/\n' });
+    const stores = { store: new InMemoryEventStore(), log: { scopeReads: () => {} } };
+    let now = Date.now();
+    const queue = new MemoryJobQueue({ now: () => now });
+    queue.registerRepo(repo, { orgId: 'org-1', status: 'ready' });
+    await queue.enqueue(commission('job-1', 'Add it.'), repo);
+
+    const lost = managedWorker(stores, { [repo]: 'main' }, { id: 'lost', root: join(dir, 'lost'), ...firstWorker });
+    await queue.register({ id: 'lost', repos: ['*'], host: 'test' });
+    const claimed = (await queue.claim('lost', ['*']))!;
+    const run = await managedRuns(lost.deps)({ ...claimed, credentials: { git: { token: TOKEN, expiresAt: now + 3_600_000 }, model: null } }, heldJob());
+    await run.listener.commission(claimed.job.input);
+    await run.release();
+
+    now += JOB_LEASE_MS + 1;
+    const next = managedWorker(stores, { [repo]: 'main' }, { id: 'next', root: join(dir, 'next'), githubDown: false });
+    await queue.register({ id: 'next', repos: ['*'], host: 'test' });
+    await next.loopOn(queue).tick();
+    const branches = host.git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/tree/').split('\n');
+    return { job: (await queue.get('job-1'))!, branches, lost, next };
+  }
+
+  it('is delivered by the next worker on a branch of its own, beside the one already pushed', async () => {
+    const { job, branches, next } = await runTwice({ githubDown: true });
+    expect(job, next.lines.join('\n')).toMatchObject({ state: 'done', attempts: 2 });
+    expect(branches).toHaveLength(2);
+    expect(branches[1]).toBe(`${branches[0]}-2`);
+    expect(next.pulls).toMatchObject([{ body: { head: branches[1] } }]);
+  });
+
+  it('is not run again when its pull request is open: the operator is pointed at that one', async () => {
+    const { job, branches, lost, next } = await runTwice({ githubDown: false });
+    expect(lost.pulls).toHaveLength(1);
+    expect(job).toMatchObject({ state: 'blocked', detail: expect.stringContaining('opened https://github.com/pull/1') as string });
+    expect(next.calls).toEqual([]);
+    expect(next.pulls).toEqual([]);
+    expect(branches).toHaveLength(1);
+  });
 });
 
 it('blocks a job on a repo that has left the registry, and one with no access to clone', async () => {
@@ -219,7 +266,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
   const during = async <T>(open: ReturnType<typeof managedRuns>, job: JobRecord, use: () => Promise<T>): Promise<T> => {
     store.setContext({ jobId: job.id, workerId: 'w1' });
     const claimed: ClaimedJob = { job, resume: null, credentials: { git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null } };
-    const run = await open(claimed);
+    const run = await open(claimed, heldJob());
     try {
       return await use();
     } finally {

@@ -48,9 +48,12 @@ default branch and starts from it. The clone has no local branch of that name, s
 nothing can be committed to it there. `push_branch` refuses it, and PRs go to it.
 
 **The token stays out of reach of disk and `ps`.** It goes to git through
-`GIT_ASKPASS`, as for a push. Before it is used, the clone's git config, hooks,
-and attributes are written afresh, since an earlier job's scripts could have
-changed them.
+`GIT_ASKPASS`, as for a push. An earlier job's scripts could have left files in
+`.git` that make git call another host, run a program, or take other objects. So
+before the token is used, everything there goes except a short list
+(`src/workspace/git-dir.ts`): the objects, refs, reflogs, index, and worktrees of
+the clone, and the factory's own `corellia-*` notes. The config is written afresh.
+Clones are always full, so none needs `shallow` or another object store.
 
 **Dependencies are installed in the clone**, because a worktree links to its
 clone's. `npm ci`, or `npm install` without a lockfile, runs when what decides the
@@ -90,6 +93,19 @@ When the holder is gone and no worktree is here, the job starts again from the
 default branch with the answer, and the question it is given, in the log and to
 the model, says which worker's files are out of reach. The answer also survives a
 worker lost after claiming it.
+
+**Each run of a job has a branch of its own, and the job has one pull request.**
+The runs of a job can be in different clones, which do not see each other's
+branches. So the queue's count of the job's claims is part of the name:
+`tree/<job>`, then `tree/<job>-2`. A run with no queue counts what its own
+checkout holds. A run starts from the default branch, so its work could reach an
+earlier run's pull request only by force, over commits people may have reviewed.
+So once any run of a job has opened one, the job is not run again. It is
+`blocked`, before a clone is made or a model is called, with the address of the
+pull request (`src/engine/job-pull-request.ts`). `open_pr` checks this again, for
+the run that was at work when the other one opened it. The log is what says that
+a pull request exists: one that was opened while the log could not be written is
+not known of.
 
 **Whose repos share a worker is said, not assumed.** A managed worker serving
 every repo does not start without `CORELLIA_WORKER_ORGS`: a list of GitHub

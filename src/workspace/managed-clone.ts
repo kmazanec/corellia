@@ -7,13 +7,13 @@
  *
  * A clone is built beside its place and moved there once it is whole, so a crash
  * leaves nothing that could be mistaken for one. What an earlier job's scripts
- * may have changed in `.git` to make git run a program or call another host is
- * written afresh each time, because this job's token is about to be used in it.
+ * may have left in `.git` to make git run a program or call another host goes
+ * each time, because this job's token is about to be used in it (`git-dir.ts`).
  */
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
-import { readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { githubRemote, TOKEN_ONLY_ARGS, withGitToken } from '../engine/git-askpass.js';
@@ -21,6 +21,7 @@ import { scrubEnv } from '../engine/scrub-env.js';
 import { runCommand, type CommandResult } from './command.js';
 import { hasTrees, removeWhole } from './eviction.js';
 import { WorkspaceOutage, WorkspaceRefusal } from './failures.js';
+import { resetGitDir } from './git-dir.js';
 
 export interface CloneSource {
   /** `owner/name` on GitHub. */
@@ -79,7 +80,7 @@ async function create(path: string, source: CloneSource, opts: CloneOptions): Pr
 }
 
 async function checkOutDefaultBranch(path: string, source: CloneSource, opts: CloneOptions): Promise<void> {
-  await resetGitDir(path, source);
+  await resetSettings(path, source);
   await fetchDefaultBranch(path, source, opts);
 
   const local = async (args: string[]): Promise<void> => {
@@ -166,18 +167,16 @@ function assertTreesStayInside(path: string, repo: string): void {
 }
 
 /**
- * Write the clone's settings as the factory wants them, and clear the lock files
+ * Leave the clone with only the settings the factory wants, and without the lock
  * a killed git left: the clone is this worker's alone, so no lock is live.
  */
-async function resetGitDir(path: string, source: CloneSource): Promise<void> {
+async function resetSettings(path: string, source: CloneSource): Promise<void> {
   const gitDir = join(path, '.git');
-  const settings = ['config.worktree', 'hooks', join('info', 'attributes')];
-  const locks = ['index', 'HEAD', 'config', 'packed-refs', trackingRef(source)].map((name) => `${name}.lock`);
-  for (const name of [...settings, ...locks]) await rm(join(gitDir, name), { recursive: true, force: true });
   try {
-    await writeFile(join(gitDir, 'config'), await gitConfig(source.repo));
+    await resetGitDir(gitDir, await gitConfig(source.repo));
+    await rm(join(gitDir, `${trackingRef(source)}.lock`), { force: true });
   } catch (err) {
-    throw new DamagedClone(`its git settings cannot be written (${(err as NodeJS.ErrnoException).code ?? 'unknown error'})`);
+    throw new DamagedClone(`its git settings cannot be written (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
   }
 }
 
@@ -185,7 +184,7 @@ async function gitConfig(repo: string): Promise<string> {
   const { code } = await runCommand('git', ['config', '--global', '--get', 'user.email'], { env: scrubEnv(), timeLimitMs: LOCAL_TIME_LIMIT_MS });
   // Commits need an author; the operator's own global settings win when there are any.
   const user = code === 0 ? '' : '[user]\n\tname = corellia\n\temail = corellia@noreply.invalid\n';
-  return `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tlogallrefupdates = true\n[remote "origin"]\n\turl = ${githubRemote(repo)}\n${user}`;
+  return `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tlogallrefupdates = true\n\tuseReplaceRefs = false\n[remote "origin"]\n\turl = ${githubRemote(repo)}\n${user}`;
 }
 
 /** Get a damaged clone out of the way. One with trees in it is kept under another name, since somebody may want them. */

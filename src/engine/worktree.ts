@@ -186,13 +186,14 @@ export async function openTreeWorktree(
   rootGoalId: string,
   store: EventStore,
   deadlineMs?: number,
+  queueAttempt?: number,
 ): Promise<{ treeId: string; branch: string; root: string; baseSha: string }> {
   // The commit the new branch will fork from = the repo's current HEAD. Captured
   // so the hollow-emit gate can diff against it rather than the moving HEAD (which
   // milestone round commits advance).
   const baseSha = headSha(repoRoot);
 
-  const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId));
+  const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId), queueAttempt);
   const branch = `tree/${treeId}`;
   const root = join(repoRoot, '.corellia', 'worktrees', treeId);
 

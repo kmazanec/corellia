@@ -22,6 +22,7 @@ import {
   sanitizeTreeId,
   worktreeFilesArtifact,
 } from '../../src/engine/worktree.js';
+import { latestAttemptPath } from '../../src/engine/tree-attempts.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -232,6 +233,20 @@ describe('running the same goal again', () => {
     const second = await openTreeWorktree(repo, 'collected', store);
 
     expect(second.treeId).toBe(`${first.treeId}-2`);
+  });
+
+  it('takes the queue\'s count into the name, and still finds a tree made before by its number', async () => {
+    const store = new InMemoryEventStore();
+    const [here, elsewhere] = [makeTempRepo(), makeTempRepo()];
+    const first = await openTreeWorktree(here, 'again', store, undefined, 1);
+    const second = await openTreeWorktree(elsewhere, 'again', store, undefined, 2);
+    expect([first.treeId, second.treeId]).toEqual([sanitizeTreeId('again'), `${first.treeId}-2`]);
+
+    // Back in the first checkout for its third run, the tree it left there is the one it is resumed on.
+    expect(latestAttemptPath(here, sanitizeTreeId('again'))).toBe(first.root);
+    const third = await openTreeWorktree(here, 'again', store, undefined, 3);
+    expect(third.treeId).toBe(`${first.treeId}-3`);
+    expect(latestAttemptPath(here, sanitizeTreeId('again'))).toBe(third.root);
   });
 
   it('collects a tree that was held for its run', async () => {
