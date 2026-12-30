@@ -36,9 +36,10 @@ export interface ScriptRunner {
    * is validated and appended to the declared command's args, so the factory can
    * run a targeted subset (e.g. one test file) instead of the whole suite —
    * without a freeform-shell hole. The operator-declared command fixes the runner
-   * (any language/paradigm); only the target is the model's input.
+   * (any language/paradigm); only the target is the model's input. Aborting
+   * `signal` stops the script before its time is up.
    */
-  run(name: string, target?: string, timeLimitMs?: number): Promise<ScriptResult>;
+  run(name: string, target?: string, timeLimitMs?: number, signal?: AbortSignal): Promise<ScriptResult>;
 }
 
 const DEFAULT_TIME_LIMIT_MS = 30_000;
@@ -66,7 +67,8 @@ export function validateScriptTarget(raw: string): string | null {
  *   refused immediately — no spawn occurs.
  * - Declared names spawn the entry-point path with {shell:false, cwd:repoRoot}.
  * - Output is captured from both stdout and stderr.
- * - A wall-clock timer kills the immediate child on timeout.
+ * - A script that exits or runs out of time takes what it started down with it
+ *   (`bounded-process.ts`).
  * - `output` is the trailing truncated slice (≤ OUTPUT_TRUNCATION_CAP bytes);
  *   `fullOutput` is bounded and `outputTruncated` marks a hard-cap kill.
  *
@@ -84,6 +86,7 @@ export function createScriptRunner(
       name: string,
       target?: string,
       timeLimitMs = DEFAULT_TIME_LIMIT_MS,
+      signal?: AbortSignal,
     ): Promise<ScriptResult> {
       const entryPoint = declaredScripts[name];
       if (entryPoint === undefined) {
@@ -142,6 +145,7 @@ export function createScriptRunner(
         shell: false,
         timeLimitMs,
         ...(env !== undefined ? { env } : {}),
+        ...(signal !== undefined ? { signal } : {}),
       });
     },
   };
@@ -402,8 +406,8 @@ export function loggingScriptRunner(
   now: () => number = () => Date.now(),
 ): ScriptRunner {
   return {
-    async run(name: string, target?: string, timeLimitMs?: number): Promise<ScriptResult> {
-      const result = await runner.run(name, target, timeLimitMs);
+    async run(name: string, target?: string, timeLimitMs?: number, signal?: AbortSignal): Promise<ScriptResult> {
+      const result = await runner.run(name, target, timeLimitMs, signal);
       const label = target ? `${name} ${target}` : name;
       const outputRef = `${goalId}:${label}:${now()}`;
       const event: FactoryEvent = {

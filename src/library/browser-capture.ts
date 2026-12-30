@@ -93,10 +93,7 @@ interface PlaywrightPage {
 }
 
 /**
- * A running loopback server, either a repo serve script (already launched by the
- * caller through the ScriptRunner and killed via its timeout) or a built-in static
- * file server this module owns. `stop` tears down whatever this module started; it
- * is a no-op for a serve-script server (that one dies with the capture timeout).
+ * A running built-in static file server on loopback, until `stop`.
  */
 export interface RunningServer {
   port: number;
