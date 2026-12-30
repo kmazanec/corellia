@@ -299,7 +299,32 @@
   .btn.primary[data-hovered] {
     background: var(--color-brass-bright);
   }
-  .btn[data-disabled] {
+  .btn.danger {
+    background: var(--color-oxblood);
+    border-color: var(--color-oxblood);
+  }
+  .btn.danger[data-hovered] {
+    background: #b5452f;
+    color: var(--color-paper);
+  }
+  /* The lesser of two buttons on a paper sheet. */
+  .btn.on-paper {
+    background: transparent;
+    color: var(--color-ink-soft);
+    border-color: var(--color-line-soft);
+  }
+  /* A button that belongs to one line of a panel. */
+  .btn.quiet {
+    padding: 5px 10px;
+    font-size: 10px;
+    border-color: rgba(156, 140, 102, 0.5);
+    color: var(--color-paper-2);
+  }
+  .btn.quiet[data-hovered] {
+    color: #1a140a;
+  }
+  .btn[data-disabled],
+  .btn[data-pending] {
     opacity: 0.32;
     cursor: not-allowed;
   }
@@ -584,6 +609,21 @@
     font-size: 12.5px;
     color: var(--color-ink-soft);
   }
+  /* Fields that sit on a dark panel rather than on paper. */
+  .panel .field-label,
+  .panel .field-hint {
+    color: var(--color-line-soft);
+  }
+  .panel .field-input {
+    background: var(--color-paper);
+  }
+  .field-error {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--color-oxblood);
+  }
   .field-select {
     display: flex;
     width: 100%;
@@ -688,6 +728,10 @@
     outline: 1px dashed var(--color-ink-soft);
     outline-offset: 2px;
   }
+  .field-input[data-invalid] {
+    border-color: var(--color-oxblood);
+  }
+  .field-input:focus,
   .field-input[data-focused] {
     border-color: var(--color-brass);
     box-shadow: 0 0 0 1px var(--color-brass);

@@ -52,3 +52,4 @@ the slices fan out.
 - [15 — Console work views](15-console-work-views.md)
 - [16 — The structure flywheel](16-the-structure-flywheel.md)
 - [17 — Spend caps and metered billing](17-metered-billing-and-caps.md)
+- [18 — Console settings screens](18-console-settings-screens.md)

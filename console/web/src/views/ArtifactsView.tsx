@@ -28,7 +28,15 @@ export function ArtifactsView({ jobId }: { jobId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Crumbs jobId={jobId} here="Artifacts" />
+        <Crumbs
+          above={[
+            <Link to="/">Jobs</Link>,
+            <Link to="/jobs/$jobId" params={{ jobId }}>
+              {jobId}
+            </Link>,
+          ]}
+          here="Artifacts"
+        />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-4">
           <h1 className="goal-title min-w-0 text-[clamp(20px,2.4vw,28px)] text-paper [overflow-wrap:anywhere]">{job?.title ?? jobId}</h1>
           <Link to="/jobs/$jobId" params={{ jobId }} className="btn">

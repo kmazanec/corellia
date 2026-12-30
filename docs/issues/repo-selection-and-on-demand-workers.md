@@ -153,12 +153,13 @@ the commission picker.
 
 ## Resolution
 
-**2026-12-30 — partially-fixed: slices (a), (b), and (c); the views are not built and
-nothing is proven live.** The designs are
+**2026-12-30 — partially-fixed: all four slices are built; nothing is proven live.** The
+designs are
 [ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md) (registry) and
 [ADR-064](../adrs/ADR-064-repo-agnostic-workers.md) (workers); the builds are iteration
-28's slices [11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md)
-and [12](../iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md).
+28's slices [11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md),
+[12](../iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md), and
+[18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md).
 
 The registry, as an API:
 
@@ -179,15 +180,22 @@ The workers:
 - A job reads only its own repo's events and the memory that is about its repo or about
   no repo in particular.
 
+The views:
+
+- An org's page lists its registered repos and the ones that could be enabled. A repo's page
+  has its settings, declared scripts and captures, warnings, and last error, and disables it
+  or reads it from GitHub again. Both work at phone width.
+- The commission form offers the enabled repos its reader can push to.
+
 Three choices differ from the direction above. Disabling is its own route
 (`POST /repos/{owner}/{name}/disable`). Clones are at
 `<root>/repos/<owner>/<name>/<n>`, one per job running on the repo at once, which answers
 open question 1 without a mirror. And a worker serving every repo needs the operator to
 say whose repos may share it.
 
-**Remains:** purging a removed repo's clone, and the `DELETE` that would ask for it;
-slice (d), the Repos view and the commission picker; the slug-keyed path of the JSONL
-log, which only the single-repo daemon uses; and the live proof in the acceptance hint.
+**Remains:** purging a removed repo's clone, and the `DELETE` that would ask for it; the
+slug-keyed path of the JSONL log, which only the single-repo daemon uses; and the live proof
+in the acceptance hint.
 
 ## Non-goals
 

@@ -5,6 +5,8 @@ import { useMe, useSignOut, type Me } from '../api/me';
 import { AppSetup } from './AppSetup';
 import { TokenGate } from './TokenGate';
 
+const NAV_LINK = 'text-line-soft hover:text-brass-bright [&.active]:text-brass';
+
 /** The masthead and page frame every view sits in. */
 export function Shell() {
   const me = useMe();
@@ -18,12 +20,13 @@ export function Shell() {
           <span className="annot tracking-[0.32em]">Operator Console</span>
         </div>
         <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[10.5px] uppercase tracking-[0.14em]">
-          <Link to="/" className="text-line-soft hover:text-brass-bright [&.active]:text-brass" activeOptions={{ exact: true }}>
+          <Link to="/" className={NAV_LINK} activeOptions={{ exact: true }}>
             Jobs
           </Link>
-          <Link to="/stats" className="text-line-soft hover:text-brass-bright [&.active]:text-brass">
+          <Link to="/stats" className={NAV_LINK}>
             Goal types
           </Link>
+          {me.data?.viewer ? <SignedInLinks factoryAdmin={me.data.viewer.factoryAdmin} /> : null}
           {me.data?.viewer && me.data.installUrl ? (
             <a href={me.data.installUrl} className="text-line-soft hover:text-brass-bright">
               Grant access
@@ -37,6 +40,24 @@ export function Shell() {
         <Admission me={me.data} error={me.error} />
       </main>
     </div>
+  );
+}
+
+function SignedInLinks({ factoryAdmin }: { factoryAdmin: boolean }) {
+  return (
+    <>
+      <Link to="/proposals" className={NAV_LINK}>
+        Proposals
+      </Link>
+      <Link to="/orgs" className={NAV_LINK}>
+        Orgs
+      </Link>
+      {factoryAdmin ? (
+        <Link to="/factory" className={NAV_LINK}>
+          Factory
+        </Link>
+      ) : null}
+    </>
   );
 }
 

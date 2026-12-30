@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Console settings screens** landed, live proof pending. Orgs, model keys, repos, spend
+  caps, billing, the factory's markup, and the proposal queue have pages, so a script is no
+  longer needed for them. Two checkouts at once now open one page.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md).
 - **Four issues proven by a run through the daemon**, and deleted
   ([28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md), run 8).
   `greenfield-criteria-grounding`: criteria for an empty directory froze without one

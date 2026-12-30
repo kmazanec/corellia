@@ -1,24 +1,18 @@
-import { Link } from '@tanstack/react-router';
+import { Fragment, type ReactNode } from 'react';
 
-/** Where a job's page sits: under the ledger, and `here` within the job. */
-export function Crumbs({ jobId, here }: { jobId: string; here?: string }) {
+/** Where a page sits: links to the pages above it, outermost first, and its own name. */
+export function Crumbs({ above, here }: { above: ReactNode[]; here: string }) {
   return (
-    <nav className="annot [overflow-wrap:anywhere]" aria-label="Breadcrumb">
-      <Link to="/" className="hover:text-brass-bright">
-        Jobs
-      </Link>
-      <span className="mx-2 opacity-50">/</span>
-      {here === undefined ? (
-        <span className="text-paper-2">{jobId}</span>
-      ) : (
-        <>
-          <Link to="/jobs/$jobId" params={{ jobId }} className="hover:text-brass-bright">
-            {jobId}
-          </Link>
-          <span className="mx-2 opacity-50">/</span>
-          <span className="text-paper-2">{here}</span>
-        </>
-      )}
+    <nav className="annot [overflow-wrap:anywhere] [&_a:hover]:text-brass-bright" aria-label="Breadcrumb">
+      {above.map((link, i) => (
+        <Fragment key={i}>
+          {link}
+          <span aria-hidden className="mx-2 opacity-50">
+            /
+          </span>
+        </Fragment>
+      ))}
+      <span className="text-paper-2">{here}</span>
     </nav>
   );
 }

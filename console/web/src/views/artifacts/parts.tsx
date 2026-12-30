@@ -5,10 +5,6 @@ import { Button, Disclosure, DisclosurePanel } from 'react-aria-components';
 
 import { count } from '../../lib/format';
 
-export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="font-prose text-[14px] italic text-line-soft">{children}</p>;
-}
-
 /** Says how much of a list was left out, when any was. */
 export function Rest({ list }: { list: { items: unknown[]; total: number } }) {
   const left = list.total - list.items.length;

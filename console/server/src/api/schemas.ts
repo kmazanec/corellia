@@ -91,7 +91,12 @@ export const RepoView = z
       description: "The signed-in user's own GitHub permission; commissioning needs write. Absent for the operator token",
     }),
     registration: z
-      .object({ status: RepoStatus, defaultBranch: z.string(), ceilingUsd: z.number().nullable() })
+      .object({
+        orgId: z.string().openapi({ description: "The org that enabled it, whose model key its jobs spend" }),
+        status: RepoStatus,
+        defaultBranch: z.string(),
+        ceilingUsd: z.number().nullable(),
+      })
       .optional()
       .openapi({ description: 'How the repo stands in the registry. Absent when it was never enabled and a worker is only pinned to it' }),
   })

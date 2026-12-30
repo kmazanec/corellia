@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialedLink } from '../../../src/credentials/credentialed-link.js';
 import { modelCall } from '../../../tests/substrate/job-queue-contract.js';
 import { appendEvent, createSecretBox, PgCredentialProvider } from '../src/factory.js';
-import { DB_URL, MINUTE, openConsole, SECRET_KEY, type Browser, type ConsoleHarness } from './console-harness.js';
+import { DB_URL, MINUTE, openConsole, ORIGIN, SECRET_KEY, type Browser, type ConsoleHarness } from './console-harness.js';
 import { APP } from './fake-github.js';
 import { STRIPE } from './fake-stripe.js';
 
@@ -173,6 +173,30 @@ describe.skipIf(!DB_URL)('billing', () => {
       expect(stripe.subscriptionOf(customer()).anchor).toBe('1:0:0:0');
       expect(await checkout()).toMatchObject({ status: 409, body: { error: expect.stringMatching(/already set up/) as string } });
       expect((await send('POST', 'billing/portal')).body['url']).toBe(`https://billing.stripe.test/${customer()}`);
+      // Whoever leaves either page is back on the org's own.
+      expect(new Set(stripe.returnUrls)).toEqual(new Set([`${ORIGIN}/orgs/${acme}`]));
+    });
+
+    it('opens one page for two requests at once, however late one of them hears from the provider', async () => {
+      const { stripe } = console_;
+      await offer(20);
+      await cap(50);
+      stripe.expire((await checkout()).body['url'] as string);
+      let release = () => {};
+      const held = new Promise<null>((done) => (release = () => done(null)));
+      let arrived = () => {};
+      const slow = new Promise<void>((done) => (arrived = done));
+      stripe.network = (call) => {
+        if (!call.startsWith('GET /v1/checkout/sessions/')) return null;
+        stripe.network = () => null;
+        arrived();
+        return held;
+      };
+      const late = checkout();
+      await slow;
+      const first = await checkout();
+      release();
+      expect(await late).toEqual(first);
     });
 
     it('is finished by looking at the page, where webhooks cannot arrive', async () => {

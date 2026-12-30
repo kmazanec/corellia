@@ -3,7 +3,7 @@ import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } fro
 import { useMe } from '../../api/me';
 import type { Fleet } from '../../factory';
 import { commissionable } from '../../lib/commissionable';
-import { Field } from './fields';
+import { Field } from '../fields';
 
 type Repos = Fleet['repos'];
 
@@ -42,9 +42,9 @@ export function RepoPicker({ repos, hint, repo, onChange }: { repos: Repos; hint
 }
 
 function hint(repos: Repos, seen: Repos, factoryAdmin: boolean): string {
-  if (repos.length > 0) return factoryAdmin ? 'Repos a worker serves.' : 'Repos a worker serves and you can write to on GitHub.';
-  if (factoryAdmin) return 'No worker has registered a repo by name. Start one with npm run worker.';
+  if (repos.length > 0) return factoryAdmin ? 'Repos that take jobs.' : 'Repos that take jobs and that you can write to on GitHub.';
+  if (factoryAdmin) return 'No repo takes jobs yet. Enable one on its org’s page, or start a worker pinned to one.';
   return seen.length > 0
-    ? 'You can read the repos here but not write to them. Ask an admin of the repo for write access on GitHub.'
-    : 'No worker serves a repo you can write to. The factory’s operator can add one.';
+    ? 'None of the repos you can see here takes jobs from you. You need write access on GitHub, and an admin has to have enabled the repo.'
+    : 'No repo you can write to takes jobs. An admin of the repo and its org can enable it on the org’s page.';
 }

@@ -26,7 +26,7 @@ export function TokenGate({ me }: { me: Me }) {
           <p className="mt-4 font-prose text-[14px] leading-relaxed text-ink-soft">
             {problem ?? 'You will see the repositories GitHub lets you see, and can start work on the ones you can push to.'}
           </p>
-          <a className="btn primary mt-4 inline-block" href={me.signInUrl}>
+          <a className="btn primary mt-4 inline-block" href={`${me.signInUrl}?returnTo=${encodeURIComponent(window.location.pathname)}`}>
             Sign in with GitHub
           </a>
         </Plate>

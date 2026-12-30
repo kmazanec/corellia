@@ -216,7 +216,13 @@ The disqualifier: if seeing a run still requires `tail -f out/events.jsonl` or
 - The commission form takes a job's outside needs (ADR-058) and the greenfield
   flag (ADR-059), and offers only the repos its reader may commission.
 
-Remaining: a repo registry beyond what workers report (rest of req. 8), a cap on
-the size of the events the console streams, a per-file diff (the log holds each
-file's content and line counts, not a patch), and a live proof against a real
-run.
+**2026-12-30 — the settings screens and the proposal queue landed**
+([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)).
+- The repo registry (rest of req. 8): the repos an org registered and could register, and
+  each one's settings.
+- An org's model keys, spend caps, and billing; a factory admin's markup and unbilled usage;
+  and the proposals the factory makes, with accepting, editing, and rejecting them.
+
+Remaining: a cap on the size of the events the console streams, a per-file diff (the
+log holds each file's content and line counts, not a patch), and a live proof
+against a real run.

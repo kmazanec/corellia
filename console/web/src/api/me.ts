@@ -14,6 +14,12 @@ export function useMe() {
 }
 
 export type Me = NonNullable<ReturnType<typeof useMe>['data']>;
+export type Viewer = NonNullable<Me['viewer']>;
+
+const NOBODY: Viewer = { kind: 'user', user: null, factoryAdmin: false, orgs: [] };
+
+/** Whoever is signed in. While that is not known, it is somebody who may do nothing. */
+export const useViewer = (): Viewer => useMe().data?.viewer ?? NOBODY;
 
 export function useSignOut() {
   return useMutation({

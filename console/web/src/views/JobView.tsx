@@ -41,7 +41,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
   if (!status) {
     return (
       <div className="flex flex-col gap-4">
-        <Crumbs jobId={jobId} />
+        <Crumbs above={[<Link to="/">Jobs</Link>]} here={jobId} />
         <p className="font-prose italic text-paper-2">{live.missing ? `No job ${jobId} in the log or the queue.` : 'Reading the log…'}</p>
       </div>
     );
@@ -57,7 +57,7 @@ export function JobView({ jobId, goal }: { jobId: string; goal: string | undefin
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <Crumbs jobId={jobId} />
+        <Crumbs above={[<Link to="/">Jobs</Link>]} here={jobId} />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-4">
           <h1 className="goal-title min-w-0 text-[clamp(20px,2.4vw,28px)] text-paper [overflow-wrap:anywhere]">{title}</h1>
           <div className="flex items-center gap-5">

@@ -6,31 +6,25 @@
 
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { Button, Checkbox, Dialog, DialogTrigger, Form, Input, Label, Modal, ModalOverlay, NumberField, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
+import { Checkbox, Input, Label, NumberField, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
 
 import { useCommission, type CommissionRequest } from '../api/commands';
 import type { Fleet } from '../factory';
 import { externalNeeds, inFormTerms, NOTHING_OUTSIDE, words } from '../lib/outside-needs';
-import { Field } from './commission/fields';
+import { lines } from '../lib/rows';
 import { OutsideNeeds } from './commission/OutsideNeeds';
 import { RepoPicker, useCommissionableRepos } from './commission/RepoPicker';
-import { Plate } from './Frame';
+import { Field } from './fields';
+import { Sheet, SheetForm } from './Sheet';
 
 type Intent = NonNullable<CommissionRequest['intent']>;
 type Simulate = NonNullable<CommissionRequest['simulate']>;
 
 export function CommissionDialog({ fleet }: { fleet: Fleet | undefined }) {
   return (
-    <DialogTrigger>
-      <Button className="btn primary">Commission a job</Button>
-      <ModalOverlay isDismissable className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-[rgba(8,6,3,.72)] p-4 sm:pt-[6vh]">
-        <Modal className="w-full max-w-[640px] outline-none">
-          <Dialog className="outline-none" aria-label="Commission a job">
-            {({ close }) => <CommissionForm fleet={fleet} onDone={close} />}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    </DialogTrigger>
+    <Sheet open="Commission a job" openClass="btn primary" title="Commission a job" number="Front door">
+      {(close) => <CommissionForm fleet={fleet} onDone={close} />}
+    </Sheet>
   );
 }
 
@@ -72,95 +66,71 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
     });
   };
 
+  const refusal = commission.error && new Error(inFormTerms(commission.error.message));
+
   return (
-    <Plate title="Commission a job" number="Front door">
-      <Form
-        className="mt-3 flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <TextField value={title} onChange={setTitle} isRequired minLength={3} autoFocus>
-          <Label className="field-label">Title</Label>
-          <Input className="field-input" placeholder="Add rate limiting to the webhook ingress" />
-        </TextField>
+    <SheetForm onSubmit={submit} ready={repo !== null} doing={{ isPending: commission.isPending, error: refusal }} act="Queue it" acting="Queuing…">
+      <TextField value={title} onChange={setTitle} isRequired minLength={3} autoFocus>
+        <Label className="field-label">Title</Label>
+        <Input className="field-input" placeholder="Add rate limiting to the webhook ingress" />
+      </TextField>
 
-        <RepoPicker repos={repos} hint={hint} repo={repo} onChange={setRepo} />
+      <RepoPicker repos={repos} hint={hint} repo={repo} onChange={setRepo} />
 
-        <Field hint="Only for a repo with no commits yet. The worker refuses the job if it finds any.">
-          <Checkbox isSelected={greenfield} onChange={setGreenfield} className="check">
-            Start this repo from nothing
-          </Checkbox>
+      <Field hint="Only for a repo with no commits yet. The worker refuses the job if it finds any.">
+        <Checkbox isSelected={greenfield} onChange={setGreenfield} className="check">
+          Start this repo from nothing
+        </Checkbox>
+      </Field>
+
+      <TextField value={description} onChange={setDescription} isRequired>
+        <Label className="field-label">What should exist when it is done</Label>
+        <TextArea className="field-input" rows={4} placeholder="Behaviour, not implementation." />
+      </TextField>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field hint="One per line: open a PR, must not touch X, test-first…">
+          <TextField value={constraints} onChange={setConstraints}>
+            <Label className="field-label">Constraints</Label>
+            <TextArea className="field-input !text-[13.5px]" rows={3} />
+          </TextField>
         </Field>
+        <Field hint="Path prefixes the job owns. Empty means the whole repo.">
+          <TextField value={scope} onChange={setScope}>
+            <Label className="field-label">Scope</Label>
+            <Input className="field-input" placeholder="src/daemon src/contract" />
+          </TextField>
+        </Field>
+      </div>
 
-        <TextField value={description} onChange={setDescription} isRequired>
-          <Label className="field-label">What should exist when it is done</Label>
-          <TextArea className="field-input" rows={4} placeholder="Behaviour, not implementation." />
-        </TextField>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field hint="One per line: open a PR, must not touch X, test-first…">
-            <TextField value={constraints} onChange={setConstraints}>
-              <Label className="field-label">Constraints</Label>
-              <TextArea className="field-input !text-[13.5px]" rows={3} />
-            </TextField>
-          </Field>
-          <Field hint="Path prefixes the job owns. Empty means the whole repo.">
-            <TextField value={scope} onChange={setScope}>
-              <Label className="field-label">Scope</Label>
-              <Input className="field-input" placeholder="src/daemon src/contract" />
-            </TextField>
-          </Field>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field hint="The whole tree's dollar bound. Blank uses the engine default.">
-            <NumberField value={ceiling} onChange={setCeiling} minValue={0.5} maxValue={1000} step={0.5} formatOptions={{ style: 'currency', currency: 'USD' }}>
-              <Label className="field-label">Spend ceiling</Label>
-              <Input className="field-input" placeholder="$15.00" />
-            </NumberField>
-          </Field>
-          <RadioGroup value={intent} onChange={(v) => setIntent(v as Intent)} className="flex flex-col">
-            <Label className="field-label">Intent</Label>
-            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2">
-              <Radio value="production" className="radio">production</Radio>
-              <Radio value="spike" className="radio">spike</Radio>
-              <Radio value="characterization" className="radio">characterization</Radio>
-            </div>
-          </RadioGroup>
-        </div>
-
-        <OutsideNeeds draft={outside} onChange={setOutside} />
-
-        <RadioGroup value={simulate} onChange={(v) => setSimulate(v as Simulate | 'none')} className="border-t border-line-soft pt-3">
-          <Label className="field-label">Simulated outcome · workers on the simulated engine only</Label>
-          <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
-            <Radio value="none" className="radio">as the engine decides</Radio>
-            <Radio value="done" className="radio">done</Radio>
-            <Radio value="parked" className="radio">parks for an answer</Radio>
-            <Radio value="failed" className="radio">fails</Radio>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field hint="The whole tree's dollar bound. Blank uses the engine default.">
+          <NumberField value={ceiling} onChange={setCeiling} minValue={0.5} maxValue={1000} step={0.5} formatOptions={{ style: 'currency', currency: 'USD' }}>
+            <Label className="field-label">Spend ceiling</Label>
+            <Input className="field-input" placeholder="$15.00" />
+          </NumberField>
+        </Field>
+        <RadioGroup value={intent} onChange={(v) => setIntent(v as Intent)} className="flex flex-col">
+          <Label className="field-label">Intent</Label>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2">
+            <Radio value="production" className="radio">production</Radio>
+            <Radio value="spike" className="radio">spike</Radio>
+            <Radio value="characterization" className="radio">characterization</Radio>
           </div>
         </RadioGroup>
+      </div>
 
-        {commission.error ? <p className="font-mono text-[12px] text-oxblood" role="alert">{inFormTerms(commission.error.message)}</p> : null}
+      <OutsideNeeds draft={outside} onChange={setOutside} />
 
-        <div className="flex items-center gap-3 pt-1">
-          <Button type="submit" className="btn primary" isDisabled={commission.isPending || !repo}>
-            {commission.isPending ? 'Queuing…' : 'Queue it'}
-          </Button>
-          <Button slot="close" className="btn !border-line-soft !bg-transparent !text-ink-soft">
-            Cancel
-          </Button>
+      <RadioGroup value={simulate} onChange={(v) => setSimulate(v as Simulate | 'none')} className="border-t border-line-soft pt-3">
+        <Label className="field-label">Simulated outcome · workers on the simulated engine only</Label>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+          <Radio value="none" className="radio">as the engine decides</Radio>
+          <Radio value="done" className="radio">done</Radio>
+          <Radio value="parked" className="radio">parks for an answer</Radio>
+          <Radio value="failed" className="radio">fails</Radio>
         </div>
-      </Form>
-    </Plate>
+      </RadioGroup>
+    </SheetForm>
   );
-}
-
-function lines(text: string): string[] {
-  return text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
 }

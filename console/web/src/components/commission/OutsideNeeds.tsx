@@ -4,11 +4,12 @@
  * need is what lets the factory fetch it and then check it was met.
  */
 
-import type { ReactNode } from 'react';
 import { Button, Disclosure, DisclosurePanel } from 'react-aria-components';
 
 import type { FactRow, FileRow, OutsideDraft } from '../../lib/outside-needs';
-import { Field, LineField } from './fields';
+import { nextKey, replace, without } from '../../lib/rows';
+import { LineField } from '../fields';
+import { Row, Rows } from '../rows';
 
 export function OutsideNeeds({ draft, onChange }: { draft: OutsideDraft; onChange: (next: OutsideDraft) => void }) {
   const { files, facts, hosts } = draft;
@@ -34,9 +35,12 @@ export function OutsideNeeds({ draft, onChange }: { draft: OutsideDraft; onChang
                   <FactFields key={row.key} row={row} onChange={(next) => setFacts(replace(facts, next))} onRemove={() => setFacts(without(facts, row))} />
                 ))}
               </Rows>
-              <Field hint="Exact names, such as example.com. The hosts of the files above are allowed already.">
-                <LineField label="Other hosts it may download from" value={hosts} onChange={(v) => onChange({ ...draft, hosts: v })} />
-              </Field>
+              <LineField
+                label="Other hosts it may download from"
+                value={hosts}
+                onChange={(v) => onChange({ ...draft, hosts: v })}
+                hint="Exact names, such as example.com. The hosts of the files above are allowed already."
+              />
             </div>
           </DisclosurePanel>
         </>
@@ -68,35 +72,6 @@ function FactFields({ row, onChange, onRemove }: { row: FactRow; onChange: (next
     </Row>
   );
 }
-
-function Rows({ label, add, onAdd, children }: { label: string; add: string; onAdd: () => void; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="field-label !mb-0">{label}</span>
-        <Button className="text-action" onPress={onAdd}>
-          + {add}
-        </Button>
-      </div>
-      <div className="flex flex-col gap-3">{children}</div>
-    </div>
-  );
-}
-
-function Row({ name, onRemove, children }: { name: string; onRemove: () => void; children: ReactNode }) {
-  return (
-    <div className="mt-2 flex flex-col gap-3 border-l-2 border-line-soft pl-3">
-      {children}
-      <Button className="text-action self-start" onPress={onRemove}>
-        Remove this {name}
-      </Button>
-    </div>
-  );
-}
-
-const nextKey = (rows: { key: number }[]): number => 1 + Math.max(0, ...rows.map((row) => row.key));
-const replace = <T extends { key: number }>(rows: T[], next: T): T[] => rows.map((row) => (row.key === next.key ? next : row));
-const without = <T extends { key: number }>(rows: T[], gone: T): T[] => rows.filter((row) => row.key !== gone.key);
 
 function summary({ files, facts }: OutsideDraft): string {
   const parts = [files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'}` : '', facts.length ? `${facts.length} ${facts.length === 1 ? 'fact' : 'facts'}` : ''].filter(Boolean);

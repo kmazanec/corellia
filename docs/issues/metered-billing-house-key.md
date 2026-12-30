@@ -75,4 +75,5 @@ from Stripe's documentation. Still to be seen for real:
 - the answer Stripe gives to a repeated usage report;
 - a signed delivery from Stripe reaching the webhook, and a failed payment stopping the org.
 
-Screens for caps and billing in the console are not part of this issue and do not exist yet.
+Caps, payment, and the markup have screens in the console
+([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)).

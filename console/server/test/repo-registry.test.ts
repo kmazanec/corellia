@@ -61,7 +61,7 @@ describe.skipIf(!DB_URL)('the repo registry', () => {
       slug: 'acme/widgets', orgId: acme, status: 'ready', enabledBy: 'ada', defaultBranch: 'trunk', stack: { language: 'TypeScript' }, stackWarning: null, declaredScripts: {},
     });
     expect(await ada.json('/api/repos')).toEqual({
-      repos: [{ repo: 'acme/widgets', workers: 0, alive: 0, busy: 0, permission: 'admin', registration: { status: 'ready', defaultBranch: 'trunk', ceilingUsd: null } }],
+      repos: [{ repo: 'acme/widgets', workers: 0, alive: 0, busy: 0, permission: 'admin', registration: { orgId: acme, status: 'ready', defaultBranch: 'trunk', ceilingUsd: null } }],
     });
     expect((await ada.json<{ repos: { repo: string }[] }>('/api/repos/available')).repos.map((r) => r.repo)).toEqual(['acme/gadgets', 'acme/misc']);
     expect(await changes()).toEqual(['acme/widgets enabled by ada']);
