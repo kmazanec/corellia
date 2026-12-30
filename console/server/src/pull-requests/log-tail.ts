@@ -15,7 +15,7 @@ const FAILED_LINE = '##[error]';
 
 /** The log up to where it failed, without what only a terminal needs. Null when it is too long to read to its end. */
 export async function readLogTail(response: Response): Promise<string | null> {
-  const read = await lastBytes(response.body);
+  const read = response.body === null ? { bytes: new Uint8Array(), cut: false } : await lastBytes(response.body);
   if (read === null) return null;
   const text = new TextDecoder().decode(read.bytes);
   // The first line kept is likely the end of one.
@@ -30,15 +30,19 @@ function upToFailure(log: string): string {
   return end === -1 ? log : log.slice(0, end);
 }
 
-async function lastBytes(body: ReadableStream<Uint8Array> | null): Promise<{ bytes: Uint8Array; cut: boolean } | null> {
+async function lastBytes(body: ReadableStream<Uint8Array>): Promise<{ bytes: Uint8Array; cut: boolean } | null> {
   const kept: Uint8Array[] = [];
   let size = 0;
   let read = 0;
-  for await (const chunk of body ?? []) {
-    kept.push(chunk);
-    size += chunk.length;
-    read += chunk.length;
-    if (read > MOST_BYTES) return null;
+  const reader = body.getReader();
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    kept.push(next.value);
+    size += next.value.length;
+    read += next.value.length;
+    if (read > MOST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
     while (size - kept[0]!.length >= KEPT_BYTES) size -= kept.shift()!.length;
   }
   const bytes = Buffer.concat(kept);

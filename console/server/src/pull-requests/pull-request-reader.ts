@@ -7,7 +7,7 @@
 import type { PullRequestRecord, PullRequestSnapshot } from '../factory.js';
 import type { ReadyRepo } from '../proposals/ready-repos.js';
 import { CheckOutputs } from './check-output.js';
-import { failingOn, readChecks } from './checks.js';
+import { notPassingOn, readChecks } from './checks.js';
 import { PullRequestTokens, RepoReads, type GitHubAccess } from './repo-reads.js';
 import { readWords } from './reviewer-words.js';
 import { Writers } from './writers.js';
@@ -68,14 +68,16 @@ export class PullRequestReader {
     if (about.state !== 'open') return { snapshot: { ...about, directions, ending: await endingOf(reads, number, pull, lastWord) }, own };
 
     const [checks, paths] = await Promise.all([readChecks(reads, this.#outputs, pull.head.sha), changedPaths(reads, number, pull)]);
-    const failingOnBase = checks.some((c) => c.state === 'failed') ? await failingOn(reads, pull.base.ref) : [];
-    return { snapshot: { ...about, checks, failingOnBase, feedback, directions, paths }, own };
+    const isInDoubt = checks.some((c) => c.state === 'failed' || c.state === 'unanswered');
+    const { failing: failingOnBase, unanswered: unansweredOnBase } = isInDoubt ? await notPassingOn(reads, pull.base.ref) : { failing: [], unanswered: [] };
+    return { snapshot: { ...about, checks, failingOnBase, unansweredOnBase, feedback, directions, paths }, own };
   }
 }
 
-const UNREAD: Pick<PullRequestSnapshot, 'checks' | 'failingOnBase' | 'feedback' | 'directions' | 'paths' | 'ending'> = {
+const UNREAD: Pick<PullRequestSnapshot, 'checks' | 'failingOnBase' | 'unansweredOnBase' | 'feedback' | 'directions' | 'paths' | 'ending'> = {
   checks: [],
   failingOnBase: [],
+  unansweredOnBase: [],
   feedback: [],
   directions: [],
   paths: 'too-many',

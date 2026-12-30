@@ -293,6 +293,8 @@ export class FakePullRequests {
   readonly leaked: string[] = [];
   /** While set, GraphQL answers with errors, as it does when it is overloaded. */
   graphqlDown = false;
+  /** While set, GitHub takes no comments. */
+  commentsDown = false;
   readonly #world: Surroundings;
   readonly #pulls = new Map<string, FakePull>();
   #lastId = 5_000_000_000;
@@ -361,6 +363,7 @@ export class FakePullRequests {
   }
 
   #post(pull: FakePull, about: string, { body }: { body: string }, found: (needs: RepoAnswer['needs'], what: unknown, more?: Partial<RepoAnswer>) => RepoAnswer): RepoAnswer {
+    if (this.commentsDown) return found('pull_requests', { message: 'Bad Gateway' }, { status: 502 });
     if (about === 'issues/comments') return found('pull_requests', null, { status: 201, write: () => pull.say(FACTORY_BOT, body) });
     const thread = /^pulls\/comments\/(\d+)\/replies$/.exec(about);
     const root = thread && pull.lines.find((c) => c.id === Number(thread[1]) && c.in_reply_to_id === undefined);

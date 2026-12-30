@@ -148,6 +148,11 @@ export class FakeGitHub {
     return [...this.#installationTokens.keys()];
   }
 
+  /** What each of those tokens may write, and nothing for one that only reads. */
+  writable(): string[][] {
+    return [...this.#installationTokens.values()].map(({ permissions }) => Object.keys(permissions).filter((name) => permissions[name] === 'write'));
+  }
+
   suspend(installationId: number, suspended = true): void {
     this.#installations.get(installationId)!.suspended_at = suspended ? '2026-12-30T00:00:00Z' : null;
   }

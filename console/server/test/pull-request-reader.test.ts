@@ -65,7 +65,7 @@ describe('reading a pull request', () => {
       const { checks } = (await read()).snapshot;
       expect(checks.map((c) => [c.name, c.state]).sort()).toEqual([
         ['build', 'running'],
-        ['deploy preview', 'running'],
+        ['deploy preview', 'unanswered'],
         ['docs', 'passed'],
         ['legacy-ci', 'failed'],
         ['test', 'passed'],
@@ -130,7 +130,9 @@ describe('reading a pull request', () => {
       expect(github.calls.some((path) => path.includes('heads%2Fmain'))).toBe(false);
       now += MINUTE;
       pull.check('test', 'failure');
-      expect((await read()).snapshot.failingOnBase).toEqual(['test']);
+      expect((await read()).snapshot).toMatchObject({ failingOnBase: ['test'], unansweredOnBase: [] });
+      github.repos.check(REPO, { deploy: 'cancelled', lint: 'action_required' });
+      expect((await read()).snapshot).toMatchObject({ failingOnBase: [], unansweredOnBase: ['deploy', 'lint'] });
     });
   });
 
@@ -223,6 +225,27 @@ describe('reading a pull request', () => {
         { githubId: stop.id, action: 'stop', by: 'ben', at: START + MINUTE },
         { githubId: resume.id, action: 'resume', by: 'ana', at: START + 2 * MINUTE },
       ]);
+    });
+
+    it('is not what tells it to stop or go on, which counts wherever it is written', async () => {
+      const onLine = pull.comment('ana', 'src/a.ts', 3, '/corellia stop');
+      now += MINUTE;
+      const approving = pull.review('ben', 'APPROVED', '/corellia resume\nI like the rest');
+      now += MINUTE;
+      const asking = pull.review('ana', 'CHANGES_REQUESTED', '/corellia stop\nThis is the wrong approach');
+      now += MINUTE;
+      const inThread = pull.comment('ben', 'src/a.ts', 3, '/corellia resume', onLine.id);
+      pull.resolved.add(onLine.id);
+      const { feedback: asked, directions } = (await read()).snapshot;
+      expect(directions.map(({ githubId, action, by }) => [githubId, action, by])).toEqual([
+        [onLine.id, 'stop', 'ana'],
+        [approving.id, 'resume', 'ben'],
+        [asking.id, 'stop', 'ana'],
+        [inThread.id, 'resume', 'ben'],
+      ]);
+      expect(asked.map(({ id, text }) => [id, text])).toEqual([[`review-${asking.id}`, 'This is the wrong approach']]);
+      pull.resolved.clear();
+      expect((await read()).snapshot.feedback).toHaveLength(1);
     });
   });
 

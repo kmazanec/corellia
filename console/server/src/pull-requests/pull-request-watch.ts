@@ -60,8 +60,11 @@ export class PullRequestWatch {
   async look(url: string): Promise<NextLook> {
     for (let tries = 0; tries < MOST_TRIES; tries++) {
       const known = await readKnown(this.#pool, url);
-      const reading = known === null ? null : await this.#reader.read(known.repo, known.record);
-      if (known === null || reading === null) return NO_NEED;
+      if (known === null) return NO_NEED;
+      // Until then it can push again, and what it spends is not final.
+      if (isUnderWay(known.origin)) return { at: null, afterJob: known.origin.id };
+      const reading = await this.#reader.read(known.repo, known.record);
+      if (reading === null) return NO_NEED;
       const next = await this.#follow(known, reading);
       if (next !== 'overtaken') return next;
     }
@@ -79,7 +82,6 @@ export class PullRequestWatch {
     const { record, repo, origin, last, leftUsd } = known;
     const now = this.#now();
     if (snapshot.state !== 'open') return this.#end(known, snapshot, now);
-    if (isUnderWay(origin)) return { at: null, afterJob: origin.id };
     if (hasPushedMore(known, snapshot.headSha, now)) return { at: now + OVERTAKEN_MS, afterJob: null };
 
     const decision = decide(record, snapshot, { followed: repo.followPullRequests, leftUsd, lastRevision: last, now });

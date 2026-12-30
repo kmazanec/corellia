@@ -17,8 +17,8 @@ export interface Stuck {
 }
 
 const NEXT_STEPS =
-  'Someone with write access can comment `/corellia resume` to have it try again, say in a review what to do ' +
-  'differently, or push a fix. If the money has run out, more can be allowed in the console.';
+  'It looks again whenever something changes here. Someone with write access can also comment `/corellia resume` to ' +
+  'have it try again, or say in a review what to do differently. If the money has run out, more can be allowed in the console.';
 
 export class StuckNotices {
   readonly #fetch: typeof fetch;
@@ -38,7 +38,7 @@ export class StuckNotices {
     if (this.#left.has(key) || own.some((body) => body.includes(key))) return;
     const token = await this.#tokens.tokenFor(repo.installationId, repo);
     if (token === null) return;
-    const body = `The factory has stopped working on this pull request.\n\n> ${asPlainText(reason)}\n\n${NEXT_STEPS}\n\n${FACTORY_COMMENT_MARKER}\n${key}`;
+    const body = `The factory can take this pull request no further without a person.\n\n> ${asPlainText(reason)}\n\n${NEXT_STEPS}\n\n${FACTORY_COMMENT_MARKER}\n${key}`;
     await githubRequest({ method: 'POST', path: `/repos/${repo.repo}/issues/${number}/comments`, token: token.token, body: { body }, operation: 'comment' }, this.#fetch);
     this.#left.add(key);
   }
