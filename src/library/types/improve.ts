@@ -33,39 +33,35 @@ export function improveTypes(): GoalTypeDef[] {
     },
 
     /**
-     * `improve-factory` — translate blocker reports and stated rejection reasons
-     * that implicate the harness into a factory-repo PR: prompts, skills,
-     * scripts, eval sets, or new type definitions. Route by generality: lessons
-     * specific to one project re-route to `promote-memory`; general harness
-     * failures land here. May spawn children (investigate, draft, test).
+     * `improve-factory` — turn a run's blockers that implicate the harness into
+     * a factory-repo PR: prompts, skills, scripts, tests, or new type
+     * definitions. Routed by generality: a lesson true of one project goes to a
+     * `promote-memory` child instead.
      *
-     * Grants: branch + PR on the bound repo (repo.branch, repo.pr) — the same
-     * brokered boundary tools product runs use; here the bound repo is the
-     * factory's own repo.
-     * May spawn. No product-repo write capability. No merge or approval grant.
+     * It only decomposes. An `implement` child writes the change and an
+     * `open-pr` child ships it, so the change passes the same deterministic
+     * checks and code review as any other. It decides from the blockers and the
+     * log extract its commission carries, in one call with no tools.
+     *
+     * Grants: spawn only — no repo, memory, or merge capability of its own.
      *
      * Tier: high (bad harness output poisons every run beneath or after it).
      * Terminates at a factory-maintainer-reviewed PR — the human gate is the
      * proof of non-self-approval.
-     *
-     * Deep harness content (routing logic, generality threshold, eval-set
-     * authoring guidance) is iteration 6 work — the current harness section
-     * carries the family skill plus the minimal type card.
      */
     {
       name: 'improve-factory',
       kind: 'evolve',
       family: 'improve',
       leafOnly: false,
-      // Tier: high is the default (bad harness output poisons every run beneath
-      // it). The ladder allows escalation to a higher-capability model when the
-      // generality judgment is uncertain — "am I looking at a repo-specific
-      // lesson or a general harness gap?" is exactly the question where a richer
-      // context window and stronger reasoning pays. ADR-027.
+      // A second rung at the same tier gives the generality judgment ("a
+      // repo-specific lesson, or a general harness gap?") another attempt
+      // before the goal blocks (ADR-027).
       tier: { default: 'high', ladder: ['high', 'high'] },
       deterministic: [],
       judgeType: null,
-      grants: ['event-log.read', 'repo.branch', 'repo.pr'],
+      grants: ['spawn'],
+      mustDecompose: true,
     },
   ];
 }

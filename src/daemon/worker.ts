@@ -12,6 +12,7 @@
  *   CORELLIA_WORKER_ID     stable worker id (default: <hostname>-<pid>)
  *   CORELLIA_WORKER_POLL_MS  idle poll period (default 2000)
  *   CORELLIA_ENGINE=simulated  run sample trees instead of a model (development)
+ *   FACTORY_REPO_SLUG, STANDING_*  the improvement loop — see improvement-loop.ts
  *   plus the engine's own settings (OPENROUTER_API_KEY, …) — see engine-selection.ts
  *
  * SIGTERM/SIGINT: stop claiming, preserve the job in hand's worktree
@@ -26,8 +27,9 @@ import { basename, resolve } from 'node:path';
 import { loadDotEnv } from '../env.js';
 import { Listener } from '../listener/listener.js';
 import { PgWorkerLink } from '../substrate/pg-worker-link.js';
-import { buildPatternStore, buildStore } from './config.js';
+import { buildPatternStore, buildStandingEnvelope, buildStandingPeriodMs, buildStore } from './config.js';
 import { selectEngine } from './engine-selection.js';
+import { openImprovementLoop } from './improvement-loop.js';
 import { deriveRepoSlug } from './live-engine.js';
 import { preserveInFlight } from './preserve.js';
 import { WorkerLoop } from './worker-loop.js';
@@ -62,7 +64,20 @@ async function start(): Promise<void> {
   const patterns = await buildPatternStore(store);
   closePatterns = patterns.close;
 
-  const listener = new Listener({ engine: selectEngine({ store, patterns: patterns.patterns }), store, repoRoot });
+  const mintImprovement = await openImprovementLoop({
+    queue: link,
+    store,
+    factoryRepo: env('FACTORY_REPO_SLUG'),
+    envelope: buildStandingEnvelope(),
+    periodMs: buildStandingPeriodMs(),
+    currentJob: () => loop?.current ?? null,
+  });
+  const listener = new Listener({
+    engine: selectEngine({ store, patterns: patterns.patterns }),
+    store,
+    repoRoot,
+    ...(mintImprovement ? { mintImprovement } : {}),
+  });
   loop = new WorkerLoop({
     id: workerId,
     repos,

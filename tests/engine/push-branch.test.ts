@@ -331,6 +331,41 @@ describe('push_branch — process-clean gate', () => {
     const events = await store.list({ type: 'branch-pushed' });
     expect(events).toHaveLength(0);
   });
+
+  it('judges a first push by what the remote lacks: not its published history, but every unpublished commit', async () => {
+    withToken('ghp_FAKE');
+    const repo = makeTempRepo('history');
+    const commit = (cwd: string, file: string, content: string) => {
+      writeFileSync(join(cwd, file), content);
+      execFileSync('git', ['-C', cwd, 'add', file], { stdio: 'pipe' });
+      execFileSync('git', ['-C', cwd, 'commit', '-m', `write ${file}`], { stdio: 'pipe' });
+    };
+    commit(repo, 'notes.md', 'published: tree/old\nline\n');
+    const bare = makeBareRepo(repo);
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', bare], { stdio: 'pipe' });
+    execFileSync('git', ['-C', repo, 'fetch', 'origin'], { stdio: 'pipe' });
+
+    const push = async (branch: string, content: string) => {
+      const worktreeDir = join(mkdtempSync(join(tmpdir(), 'corellia-push-wt-history-')), 'wt');
+      cleanups.push(() => rmSync(worktreeDir, { recursive: true, force: true }));
+      makeWorktreeWithBranch(repo, branch, worktreeDir, 'notes.md', content);
+      const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: branch, store: new InMemoryEventStore() });
+      const goal = {
+        id: 'g1', type: 'open-pr', parentId: null as null, title: 't', spec: {},
+        intent: 'production' as const, scope: [],
+        budget: { attempts: 3, tokens: 1000, toolCalls: 10, wallClockMs: 60000 }, memories: [],
+      };
+      return tool.execute(goal, {});
+    };
+
+    // The line beside the change mentions tree/, and the remote already has it.
+    expect((await push('tree/clean', 'published: tree/old\nedited\n')).ok).toBe(true);
+    expect((await push('tree/dirty', 'published: tree/old\nsee tree/new\n')).output).toContain('see tree/new');
+
+    // The bound repo's own unpushed commit would travel with the branch, so it is judged too.
+    commit(repo, 'local.md', 'unpublished: tree/local\n');
+    expect((await push('tree/carries-local', 'published: tree/old\nedited\n')).output).toContain('local.md');
+  });
 });
 
 // ---------------------------------------------------------------------------

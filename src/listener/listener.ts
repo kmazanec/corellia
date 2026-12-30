@@ -34,8 +34,9 @@ import type { Report } from '../contract/report.js';
 import type { DecisionBrief } from '../contract/decision.js';
 import { verifyEntryPoints } from '../library/script-runner.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
-import { costSummary } from '../eventlog/projections.js';
+import { treeSpendUsd } from '../eventlog/tree-spend.js';
 import type { CommissionInput, StandingEnvelope } from '../contract/brief.js';
+import { improvementCommission, isImprovementCommission, recordRoutedBlockers } from './improvement-commission.js';
 import { scopesOverlap } from './scope-overlap.js';
 
 // ── Public input types ────────────────────────────────────────────────────────
@@ -214,70 +215,6 @@ export async function parseIssueToCommissionSeed(
   };
 }
 
-// ── Improvement-commission mint ───────────────────────────────────────────────
-
-/**
- * Mint one `improve-factory` commission carrying the blocker batch from a
- * completed run. The commission spec carries the blocker texts and the run's
- * event-log pointer (goalId of the originating root goal).
- *
- * One `blocker-routed` event is emitted per blocker (ADR-027). The originating
- * run has already completed — no factory files are changed mid-run (AC 2).
- *
- * ADR-027: one commission per run, no matter how many blockers, so a noisy
- * run produces one improvement tree rather than a storm.
- */
-async function mintImprovementCommission(
-  store: EventStore,
-  originatingGoalId: string,
-  blockers: string[],
-  now: () => number,
-): Promise<CommissionInput> {
-  const commissionId = `improve-${originatingGoalId}-${now()}`;
-
-  // One blocker-routed event per blocker (barrier contract: ADR-027).
-  for (const blocker of blockers) {
-    await store.append({
-      type: 'blocker-routed',
-      at: now(),
-      goalId: originatingGoalId,
-      blocker,
-      commissionId,
-    });
-  }
-
-  return {
-    id: commissionId,
-    title: `Improve factory: blockers from ${originatingGoalId}`,
-    spec: {
-      // The generality judgment lives inside the improvement goal — the listener
-      // is only the routing point (ADR-027). It passes the pointer + blocker texts.
-      originatingGoalId,
-      blockers,
-      // The event-log pointer: consumers of this commission read the log starting
-      // from the originating goal's events to understand the failure context.
-      eventLogPointer: originatingGoalId,
-    },
-    scope: [],
-    // Budget for the improvement tree — enough for a diagnosis + PR draft. The
-    // standing envelope's budget (if configured) overrides this at admission.
-    budget: { attempts: 3, tokens: 20_000, toolCalls: 30, wallClockMs: 300_000 },
-    intent: 'production',
-  };
-}
-
-/**
- * Determine whether a commission represents an improvement intent (i.e. was
- * minted by the improvement loop, not placed by a product operator). Improvement
- * commissions must never be delayed by other improvement work (product always
- * wins), and must never re-trigger the improvement mint path (runaway guard).
- *
- * ADR-027: improvement commissions are identified by their id prefix.
- */
-function isImprovementCommission(input: CommissionInput): boolean {
-  return input.id.startsWith('improve-');
-}
-
 // ── Internal state ────────────────────────────────────────────────────────────
 
 interface Parked {
@@ -324,20 +261,10 @@ async function lastBlockedEvent(
 }
 
 /**
- * The measured USD a whole tree spent, read from the same usage-bearing events
- * the per-tree dollar ceiling debits (ADR-017: measured spend, never estimated).
- * A tree's goals all share the root id as a prefix — children are minted as
- * `${parent.id}/${localId}` — so folding every event whose goalId is the root or
- * a `root/…` descendant yields the tree-wide cost. Cost-silent endpoints report
- * no `costUsd`, so their contribution is 0; that shortfall is noted at the call
- * site (the envelope errs toward under-charging, never over-charging, spend it
- * cannot see).
+ * Hands a finished run's blockers to a queue outside this listener, which
+ * decides when the improvement work runs (ADR-056).
  */
-async function treeSpendUsd(store: EventStore, rootId: string): Promise<number> {
-  const all = await store.list();
-  const inTree = all.filter((e) => e.goalId === rootId || e.goalId.startsWith(`${rootId}/`));
-  return costSummary(inTree).tree.costUsd ?? 0;
-}
+export type ImprovementMinter = (originId: string, blockers: string[]) => Promise<void>;
 
 // ── Listener ──────────────────────────────────────────────────────────────────
 
@@ -356,6 +283,8 @@ export class Listener {
    * Top-up is operator config only (Chunk 2: F-63).
    */
   private readonly standingEnvelope: StandingEnvelope | undefined;
+  /** When present, takes every blocked run's blockers instead of this listener's own improvement loop. */
+  private readonly mintImprovement: ImprovementMinter | undefined;
   /**
    * The repo the engine's trees run against, used for the declared-scripts
    * capability pre-check when a commission does not name its own `repoRoot`.
@@ -369,8 +298,14 @@ export class Listener {
    */
   private envelopeSpentUsd: number = 0;
 
-  /** Scope arrays of trees actively holding a reservation, keyed by intent id. */
-  private readonly reservations = new Map<string, string[]>();
+  /**
+   * True while an improvement tree runs or is being charged. The next one
+   * waits, so it is admitted on what this one leaves.
+   */
+  private improving = false;
+
+  /** The commissions of trees actively holding a scope reservation, keyed by intent id. */
+  private readonly reservations = new Map<string, CommissionInput>();
 
   /** Intents waiting for a scope reservation to free. FIFO. */
   private readonly waitQueue: Waiter[] = [];
@@ -386,10 +321,11 @@ export class Listener {
   private readonly pendingParks = new Map<string, { brief: DecisionBrief }>();
 
   /**
-   * Improvement commissions parked because the envelope was exhausted or the
-   * product queue was non-empty at admission time. They are re-tried whenever a
-   * product reservation is released (drainWaitQueue) and the envelope has
-   * headroom. Visible in GET /status via status().parkedImprovement.
+   * Improvement commissions parked because the envelope was exhausted, product
+   * work was running or queued, or another improvement was running at admission
+   * time. They are re-tried whenever a reservation is released (drainWaitQueue)
+   * and whenever an improvement tree has been charged. Visible in GET /status
+   * via status().parkedImprovement.
    *
    * ADR-027: product intents are NEVER delayed by improvement work.
    */
@@ -401,6 +337,7 @@ export class Listener {
     now?: () => number;
     defaultTtlMs?: number;
     standingEnvelope?: StandingEnvelope;
+    mintImprovement?: ImprovementMinter;
     repoRoot?: string;
   }) {
     this.engine = opts.engine;
@@ -408,14 +345,16 @@ export class Listener {
     this.now = opts.now ?? (() => Date.now());
     this.defaultTtlMs = opts.defaultTtlMs ?? 30_000;
     this.standingEnvelope = opts.standingEnvelope;
+    this.mintImprovement = opts.mintImprovement;
     this.repoRoot = opts.repoRoot;
   }
 
   // ── commission ────────────────────────────────────────────────────────────
 
   /**
-   * The front door. Mints a root Goal (type 'deliver-intent', parentId null)
-   * and runs it through the engine, subject to scope-disjoint admission.
+   * The front door. Mints a root Goal (type 'deliver-intent' unless the factory
+   * commissioned something else of itself, parentId null) and runs it through
+   * the engine, subject to scope-disjoint admission.
    *
    * When the input declares scripts and a repo root is known (the input's own
    * `repoRoot`, else the listener's), a capability pre-check verifies that
@@ -632,7 +571,7 @@ export class Listener {
   /** True if any active reservation overlaps the given scope. */
   private hasConflict(scope: string[]): boolean {
     for (const reserved of this.reservations.values()) {
-      if (scopesOverlap(scope, reserved)) return true;
+      if (scopesOverlap(scope, reserved.scope)) return true;
     }
     return false;
   }
@@ -653,11 +592,11 @@ export class Listener {
     input: CommissionInput,
     extraMemories: MemoryPointer[],
   ): Promise<Report> {
-    this.reservations.set(input.id, input.scope);
+    this.reservations.set(input.id, input);
 
     const rootGoal = {
       id: input.id,
-      type: 'deliver-intent',
+      type: input.rootType ?? 'deliver-intent',
       parentId: null as null,
       title: input.title,
       spec: input.spec,
@@ -726,39 +665,41 @@ export class Listener {
     this.reservations.delete(input.id);
     this.drainWaitQueue();
 
-    // ── Mint-on-complete (Chunk 1, ADR-027) ──────────────────────────────────
-    // A completed run with blockers mints exactly ONE improve-factory commission
-    // carrying the blocker texts and the run's event-log pointer. One
-    // blocker-routed event is emitted per blocker. A blocker-free run mints nothing.
-    //
-    // Runaway-loop guard (ADR-027, AC 5): improvement runs NEVER mint further
-    // improvement commissions. We check this by inspecting the originating
-    // commission — if it is already an improvement commission, skip the mint.
+    // ── Mint-on-complete (ADR-027) ───────────────────────────────────────────
+    // A completed run with blockers mints exactly ONE improve-factory commission.
+    // Improvement work never mints more of itself: that is the runaway guard.
     if (report.blockers.length > 0 && !isImprovementCommission(input)) {
-      const commission = await mintImprovementCommission(
-        this.store,
-        input.id,
-        report.blockers,
-        this.now,
-      );
-      // Admit the improvement commission subject to envelope admission (Chunk 2).
-      // Fire-and-forget: the originating run has already resolved; the improvement
-      // tree runs beside product work, inside the standing envelope.
-      void this.commissionImprovement(commission);
+      await this.routeBlockers(input.id, report.blockers);
     }
 
     return report;
   }
 
+  /** Hand a finished run's blockers to the outside queue, or mint and admit the improvement here. */
+  private async routeBlockers(originId: string, blockers: string[]): Promise<void> {
+    if (this.mintImprovement !== undefined) {
+      await this.mintImprovement(originId, blockers);
+      return;
+    }
+    const commissionId = `improve-${originId}-${this.now()}`;
+    await recordRoutedBlockers(this.store, { id: originId }, blockers, commissionId, this.now);
+    const commission = await improvementCommission(this.store, commissionId, { id: originId }, blockers);
+    // Fire-and-forget: the originating run is over; the improvement tree runs
+    // after it, inside the standing envelope.
+    void this.commissionImprovement(commission);
+  }
+
   /**
    * Admit an improvement commission subject to the standing envelope (ADR-027).
    *
-   * Admission requires BOTH:
+   * Admission requires all of:
    *   (a) envelope headroom: spendCeilingUsd > envelopeSpentUsd + tree cost estimate
    *   (b) empty product queue: no non-improvement intent is queued or running
+   *   (c) no other improvement tree running, so each is admitted on what the
+   *       last one left
    *
    * An improvement commission that fails admission is parked in `parkedImprovement`
-   * and re-tried from drainWaitQueue when a product reservation is released.
+   * and re-tried by drainParkedImprovement when a tree ends.
    *
    * When no standing envelope is configured, improvement commissions are silently
    * dropped (the loop is disabled — the operator must supply STANDING_BUDGET_JSON
@@ -773,13 +714,17 @@ export class Listener {
       return Promise.resolve(undefined);
     }
 
-    if (!this.hasEnvelopeHeadroom() || this.hasProductActivity()) {
-      // Park the commission until conditions are met (drainWaitQueue will retry).
+    if (!this.mayRunImprovement()) {
+      // Park the commission until conditions are met.
       this.parkedImprovement.push(commission);
       return Promise.resolve(undefined);
     }
 
     return this.runImprovementIntent(commission);
+  }
+
+  private mayRunImprovement(): boolean {
+    return !this.improving && this.hasEnvelopeHeadroom() && !this.hasProductActivity();
   }
 
   /**
@@ -792,7 +737,7 @@ export class Listener {
    * whose remainder cannot fund a whole tree defers the next root. Absent the
    * reserve, the gate admits while any dollars remain — the pre-existing shape.
    *
-   * Conservative: cost-silent spend counts as 0 (see {@link treeSpendUsd}), so
+   * Conservative: cost-silent spend counts as 0 (see `measuredUsd`), so
    * the envelope can under-charge but never over-charge; it errs toward admitting.
    */
   private hasEnvelopeHeadroom(): boolean {
@@ -809,8 +754,8 @@ export class Listener {
    */
   private hasProductActivity(): boolean {
     // Any running reservation that is NOT an improvement commission.
-    for (const [id] of this.reservations) {
-      if (!id.startsWith('improve-')) return true;
+    for (const input of this.reservations.values()) {
+      if (!isImprovementCommission(input)) return true;
     }
     // Any waiter in the queue that is NOT an improvement commission.
     for (const waiter of this.waitQueue) {
@@ -847,15 +792,15 @@ export class Listener {
       ...(spendCeilingUsd > 0 ? { spendCeilingUsd } : {}),
     };
 
+    this.improving = true;
     try {
-      const report = await this.runIntent(enveloped, []);
+      return await this.runIntent(enveloped, []).catch(() => undefined);
+    } finally {
+      // A run that threw is charged too: any dollars it spent before failing
+      // are real and must count against the window.
       await this.chargeEnvelope(commission.id);
-      return report;
-    } catch {
-      // The run failed, but any dollars it spent before failing are real and
-      // must count against the window — read them from the log like a success.
-      await this.chargeEnvelope(commission.id);
-      return undefined;
+      this.improving = false;
+      this.drainParkedImprovement();
     }
   }
 
@@ -893,12 +838,21 @@ export class Listener {
   }
 
   /**
-   * After a reservation is released, walk the wait queue and start every waiter
-   * whose scope no longer conflicts — with existing reservations and with other
-   * waiters we are about to start in the same pass (so two disjoint waiters both
-   * advance, not just the head of the queue).
+   * After a reservation is released, start the waiters it held up, then retry
+   * parked improvement work if that left no product work running or queued.
    */
   private drainWaitQueue(): void {
+    this.startWaiters();
+    this.drainParkedImprovement();
+  }
+
+  /**
+   * Walk the wait queue and start every waiter whose scope no longer conflicts
+   * — with existing reservations and with other waiters we are about to start in
+   * the same pass (so two disjoint waiters both advance, not just the head of
+   * the queue).
+   */
+  private startWaiters(): void {
     // Two-pass: identify which waiters can start, then start them.
     const startIndices: number[] = [];
     // Scopes we're about to reserve in this drain pass (to detect mutual conflicts).
@@ -916,8 +870,6 @@ export class Listener {
       }
     }
 
-    if (startIndices.length === 0) return;
-
     // Collect the waiter objects before mutating the queue.
     const toStart = startIndices.map((i) => this.waitQueue[i]!);
 
@@ -930,28 +882,15 @@ export class Listener {
     for (const waiter of toStart) {
       this.runIntent(waiter.input, waiter.extraMemories).then(waiter.resolve, waiter.reject);
     }
-
-    // After draining product waiters, retry any parked improvement commissions
-    // if the envelope has headroom and the product queue is now empty.
-    // ADR-027: improvement work only runs when product activity has cleared.
-    this.drainParkedImprovement();
   }
 
   /**
-   * Retry parked improvement commissions when conditions are met.
-   *
-   * Called from drainWaitQueue after a product reservation is released. If the
-   * envelope has headroom AND no product activity is present, dispatches the
-   * oldest parked improvement commission.
+   * Start the oldest parked improvement commission if admission would now let it
+   * run. Called whenever a tree releases its reservation and whenever an
+   * improvement tree has been charged.
    */
   private drainParkedImprovement(): void {
-    if (!this.standingEnvelope) return;
-    if (this.parkedImprovement.length === 0) return;
-    if (!this.hasEnvelopeHeadroom()) return;
-    if (this.hasProductActivity()) return;
-
-    // Dequeue the oldest parked improvement commission and start it.
-    const commission = this.parkedImprovement.shift()!;
-    void this.runImprovementIntent(commission);
+    if (this.parkedImprovement.length === 0 || !this.mayRunImprovement()) return;
+    void this.runImprovementIntent(this.parkedImprovement.shift()!);
   }
 }

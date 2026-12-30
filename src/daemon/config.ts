@@ -27,6 +27,7 @@ import type { PatternStore } from '../contract/pattern.js';
 import type { StandingEnvelope } from '../contract/brief.js';
 import { parseDeclaredScripts } from '../library/declared-scripts.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
+import { isValidBudget } from './budget-input.js';
 
 // ── Substrate ──────────────────────────────────────────────────────────────
 
@@ -266,7 +267,7 @@ export function defaultSharedLogPath(): string {
   return join(process.cwd(), 'out', '_shared', 'memory.jsonl');
 }
 
-// ── Standing envelope (F-63 seam) ─────────────────────────────────────────
+// ── Standing envelope ───────────────────────────────────────────────────────
 
 /**
  * Build the standing envelope from the environment if both vars are present.
@@ -277,33 +278,54 @@ export function defaultSharedLogPath(): string {
  *   one improvement tree runs under and the headroom the admission gate reserves
  *   before admitting one. Absent → no reserve (admit while any dollars remain).
  *
- * F-63 owns the admission-gate semantics (ADR-027); the daemon carries the
- * envelope on its config surface and logs it at startup.
- *
- * F-67 seam: import buildStandingEnvelope() here to read the same value
- * without launching the daemon.
+ * The single daemon's listener admits improvement work against it (ADR-027);
+ * a queue worker publishes it to the queue, which does the admitting (ADR-056).
+ * A value that is not usable disables the envelope: nothing is spent on terms
+ * the operator did not state.
  */
 export function buildStandingEnvelope(): StandingEnvelope | undefined {
   const budgetJson = process.env['STANDING_BUDGET_JSON'];
   const ceilingStr = process.env['STANDING_SPEND_CEILING_USD'];
   if (!budgetJson || !ceilingStr) return undefined;
+  const spendCeilingUsd = Number(ceilingStr);
+  if (!Number.isFinite(spendCeilingUsd)) {
+    console.warn('[config] STANDING_SPEND_CEILING_USD is not a number — standing envelope disabled');
+    return undefined;
+  }
+  let budget: unknown;
   try {
-    const budget = JSON.parse(budgetJson) as StandingEnvelope['budget'];
-    const spendCeilingUsd = parseFloat(ceilingStr);
-    const perTreeStr = process.env['STANDING_PER_TREE_CEILING_USD'];
-    const perTreeCeilingUsd =
-      perTreeStr !== undefined && perTreeStr !== '' ? parseFloat(perTreeStr) : undefined;
-    return {
-      budget,
-      spendCeilingUsd,
-      ...(perTreeCeilingUsd !== undefined && Number.isFinite(perTreeCeilingUsd)
-        ? { perTreeCeilingUsd }
-        : {}),
-    };
+    budget = JSON.parse(budgetJson);
   } catch {
     console.warn('[config] STANDING_BUDGET_JSON is not valid JSON — standing envelope disabled');
     return undefined;
   }
+  if (!isValidBudget(budget)) {
+    console.warn('[config] STANDING_BUDGET_JSON needs numeric attempts, tokens, toolCalls, and wallClockMs — standing envelope disabled');
+    return undefined;
+  }
+  const perTreeCeilingUsd = positiveNumber('STANDING_PER_TREE_CEILING_USD');
+  return { budget, spendCeilingUsd, ...(perTreeCeilingUsd !== undefined ? { perTreeCeilingUsd } : {}) };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * How long one window of the queue's standing envelope lasts, from
+ * STANDING_PERIOD_DAYS. Null when unset: one window that never resets.
+ */
+export function buildStandingPeriodMs(): number | null {
+  const days = positiveNumber('STANDING_PERIOD_DAYS');
+  return days === undefined ? null : Math.round(days * DAY_MS);
+}
+
+/** A positive number from the environment. Anything else set there is warned about and ignored. */
+function positiveNumber(name: string): number | undefined {
+  const raw = process.env[name];
+  if (!raw) return undefined;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value > 0) return value;
+  console.warn(`[config] ${name} is not a positive number — ignored`);
+  return undefined;
 }
 
 // ── Default declared scripts ─────────────────────────────────────────────────

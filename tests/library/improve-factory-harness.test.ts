@@ -7,10 +7,10 @@
  * asserting against the real artifact.
  *
  * Verifies that the skill file contains the required harness elements:
- * - Event-log pointer read section.
+ * - How to read the log extract its spec carries.
  * - Generality routing decision (repo-specific → memory write; repo-agnostic → PR).
  * - PR discipline (architecture-locked; allowed/prohibited PR content).
- * - push_branch / open_pr tool usage.
+ * - The implement + open-pr split.
  * - Runaway-loop guard instruction.
  * - "done" criteria for both routes.
  *
@@ -18,7 +18,7 @@
  * - Tier default is 'high'.
  * - Ladder is non-empty and starts at 'high' (allows escalation for uncertain
  *   generality judgment — ADR-027).
- * - Required grants: event-log.read, repo.branch, repo.pr.
+ * - It only decomposes: spawn is its one grant.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -42,9 +42,9 @@ describe('improve-factory skill file — the real src/library/skills/improve.md'
     expect(content).toContain('## improve-factory');
   });
 
-  it('contains event-log pointer reading instruction', () => {
-    // Must instruct the model to read the event log before anything else.
-    expect(content).toMatch(/event.?log\s+pointer|eventLogPointer|event log.*before/i);
+  it('tells the model to read the log extract in its spec before choosing', () => {
+    expect(content).toMatch(/extract of its event log/i);
+    expect(content).toMatch(/event log extract before/i);
   });
 
   it('contains generality routing decision', () => {
@@ -63,10 +63,9 @@ describe('improve-factory skill file — the real src/library/skills/improve.md'
     expect(content).toMatch(/no PR|NOT.*open.*PR|no.*branch|Do NOT open/i);
   });
 
-  it('instructs branch + PR for repo-agnostic fixes', () => {
-    // Route B must mention both push_branch and open_pr.
-    expect(content).toContain('push_branch');
-    expect(content).toContain('open_pr');
+  it('names the children that build and ship a repo-agnostic fix', () => {
+    expect(content).toMatch(/one `implement` child/i);
+    expect(content).toMatch(/one `open-pr` child, last/i);
   });
 
   it('enforces "the architecture is locked" constraint', () => {
@@ -90,7 +89,7 @@ describe('improve-factory skill file — the real src/library/skills/improve.md'
 
   it('contains "done" criteria for both routes', () => {
     // Use /s flag (dotAll) so . matches newlines — the "done" section spans multiple lines.
-    expect(content).toMatch(/done.*memory.written|memory.written.*done/is);
+    expect(content).toMatch(/done.*promote-memory/is);
     expect(content).toMatch(/done.*pr.opened|pr.opened.*done/is);
   });
 
@@ -99,9 +98,8 @@ describe('improve-factory skill file — the real src/library/skills/improve.md'
     expect(content).toMatch(/runaway|NEVER.*report.*blocker|do not.*set.*blocker|never.*mint/i);
   });
 
-  it('mentions the generality-uncertainty escalation path', () => {
-    // When uncertain about generality, escalate — do not guess.
-    expect(content).toMatch(/uncertain|escalat/i);
+  it('settles doubt about generality on the recoverable route', () => {
+    expect(content).toMatch(/uncertain, take Route A/i);
   });
 });
 
@@ -128,20 +126,10 @@ describe('improve-factory GoalTypeDef', () => {
     expect(def.tier.ladder[0]).toBe(def.tier.default);
   });
 
-  it('grants include event-log.read for reading the event log pointer', () => {
-    expect(def.grants).toContain('event-log.read');
-  });
-
-  it('grants include repo.branch (push_branch tool)', () => {
-    expect(def.grants).toContain('repo.branch');
-  });
-
-  it('grants include repo.pr (open_pr tool)', () => {
-    expect(def.grants).toContain('repo.pr');
-  });
-
-  it('leafOnly is false (may spawn children for investigate/draft/test)', () => {
+  it('only decomposes: it must split, and spawn is its one grant', () => {
     expect(def.leafOnly).toBe(false);
+    expect(def.mustDecompose).toBe(true);
+    expect(def.grants).toEqual(['spawn']);
   });
 
   it('family is "improve"', () => {

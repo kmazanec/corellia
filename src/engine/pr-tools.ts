@@ -119,41 +119,37 @@ function commitWorktreeWork(repoRoot: string): number {
   return 1;
 }
 
+/** A git command's stdout. The buffer holds a whole repo's diff: a truncated one would hide lines from the gate. */
+function gitOutput(repoRoot: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', repoRoot, ...args], {
+    stdio: 'pipe', encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024,
+  });
+}
+
 /**
- * Get the diff between the local branch HEAD and the remote branch, or the
- * full diff from the initial commit if the remote branch does not exist yet.
- * Used by the process-clean gate before pushing.
+ * What pushing `branch` would add to the remote, for the process-clean gate:
+ * the diff from the remote's copy of the branch, or, on a first push, from the
+ * newest commit the remote already holds. History the remote has is not the
+ * tree's work and is not judged as if it were.
+ *
+ * @throws When git cannot say, so the caller refuses the push rather than
+ *   passing a diff nobody read.
  */
 function getDiffForCleanCheck(repoRoot: string, branch: string, remote = 'origin'): string {
-  // Try diff against the remote tracking branch.
-  const remoteBranch = `${remote}/${branch}`;
-  try {
-    // Check whether the remote ref exists by asking git rev-parse.
-    execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', remoteBranch], { stdio: 'pipe' });
-    // Remote ref exists — diff against it.
-    return execFileSync(
-      'git',
-      ['-C', repoRoot, 'diff', `${remoteBranch}...HEAD`],
-      { stdio: 'pipe', encoding: 'utf-8' },
-    );
-  } catch {
-    // Remote ref does not exist — diff from the root commit (initial push).
-    try {
-      const rootCommit = execFileSync(
-        'git',
-        ['-C', repoRoot, 'rev-list', '--max-parents=0', 'HEAD'],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      ).trim();
-      return execFileSync(
-        'git',
-        ['-C', repoRoot, 'diff', `${rootCommit}..HEAD`],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      );
-    } catch {
-      // Fallback: empty diff — let git push decide.
-      return '';
-    }
+  const remoteBranch = `refs/remotes/${remote}/${branch}`;
+  if (gitOutput(repoRoot, 'for-each-ref', remoteBranch).trim() !== '') {
+    return gitOutput(repoRoot, 'diff', '--unified=0', `${remoteBranch}...HEAD`);
   }
+  // Commits the remote lacks, then ("-" prefixed) the commits it holds that they grew from.
+  const unpublished = gitOutput(repoRoot, 'rev-list', '--boundary', 'HEAD', '--not', `--remotes=${remote}`)
+    .split('\n')
+    .filter(Boolean);
+  if (unpublished.length === 0) return '';
+  const published = unpublished.filter((line) => line.startsWith('-')).map((line) => line.slice(1));
+  // With no single point of departure (nothing fetched yet, or merged lines of history), all of it is checked.
+  const [root] = gitOutput(repoRoot, 'rev-list', '--max-parents=0', 'HEAD').split('\n');
+  const base = published.length === 1 ? published[0] : root;
+  return gitOutput(repoRoot, 'diff', '--unified=0', `${base}..HEAD`);
 }
 
 /**
@@ -325,7 +321,13 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         factoryRepoSlug !== undefined &&
         repoSlug === factoryRepoSlug;
       const patterns = isFactoryRepo ? ALWAYS_DANGEROUS_PATTERNS : undefined; // undefined → full set (default)
-      const diff = getDiffForCleanCheck(worktreeRoot, branch, remote);
+      let diff: string;
+      try {
+        diff = getDiffForCleanCheck(worktreeRoot, branch, remote);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return { ok: false, output: `push_branch: could not read the diff to check it: ${msg}` };
+      }
       const cleanResult = scanDiffForProcessLanguage(diff, patterns);
       if (!cleanResult.ok) {
         const lines = cleanResult.offenses.slice(0, 20).join('\n');

@@ -16,8 +16,8 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { Listener } from '../listener/listener.js';
 import type { CommissionInput, FrontDoorStatus } from '../contract/brief.js';
-import type { Budget } from '../contract/goal.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
+import { isValidBudget } from './budget-input.js';
 
 // ── JSON body reader ────────────────────────────────────────────────────────
 
@@ -72,21 +72,6 @@ function sendError(res: ServerResponse, status: number, message: string): void {
 // ── CommissionInput validation ────────────────────────────────────────────────
 
 /**
- * Validate that `v` is a well-formed Budget: an object with finite numeric
- * `attempts`, `tokens`, `toolCalls`, and `wallClockMs` fields.
- */
-function isValidBudget(v: unknown): v is Budget {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
-  const b = v as Record<string, unknown>;
-  return (
-    typeof b['attempts'] === 'number' && isFinite(b['attempts']) &&
-    typeof b['tokens'] === 'number' && isFinite(b['tokens']) &&
-    typeof b['toolCalls'] === 'number' && isFinite(b['toolCalls']) &&
-    typeof b['wallClockMs'] === 'number' && isFinite(b['wallClockMs'])
-  );
-}
-
-/**
  * Validate that `v` is a string[].
  */
 function isStringArray(v: unknown): v is string[] {
@@ -103,6 +88,9 @@ function validateCommissionInput(body: Record<string, unknown>): string | null {
   }
   if (!isValidBudget(body['budget'])) {
     return 'Invalid CommissionInput: "budget" must be an object with finite numeric fields: attempts, tokens, toolCalls, wallClockMs';
+  }
+  if (body['rootType'] !== undefined) {
+    return 'Invalid CommissionInput: "rootType" is set by the factory, not by a caller';
   }
   if (body['declaredScripts'] !== undefined) {
     const problem = declaredScriptsProblem(body['declaredScripts']);

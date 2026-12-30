@@ -352,6 +352,25 @@ describe('FrontDoorServer POST /intents', () => {
     expect((body as { error: string }).error).toContain('smoke');
   });
 
+  it('returns 422 when a caller names the root goal type, which only the factory sets', async () => {
+    const { status, body } = await doRequest({
+      port,
+      method: 'POST',
+      path: '/intents',
+      token: TOKEN,
+      body: {
+        id: 'own-root',
+        title: 'Own root',
+        spec: {},
+        scope: ['src/'],
+        budget: { attempts: 2, tokens: 5_000, toolCalls: 10, wallClockMs: 60_000 },
+        rootType: 'improve-factory',
+      },
+    });
+    expect(status).toBe(422);
+    expect((body as { error: string }).error).toContain('rootType');
+  });
+
   it('returns 422 when declaredCaptures is not an object', async () => {
     const { status, body } = await doRequest({
       port,
