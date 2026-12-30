@@ -38,8 +38,8 @@ import { PgNotifier } from './jobs/notifier.js';
 import { PgJobQueue } from './jobs/pg-job-queue.js';
 import { ReadModel } from './read-model/read-model.js';
 
-/** How often org standings are re-read from GitHub, for hosts its webhooks cannot reach. */
-const INSTALLATION_SYNC_MS = 10 * 60_000;
+/** How often orgs and enabled repos are re-read from GitHub, for hosts its webhooks cannot reach. */
+const GITHUB_SYNC_MS = 10 * 60_000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadDotEnv(resolve(here, '../../../.env'));
@@ -56,11 +56,11 @@ const webDist = resolve(process.env['CONSOLE_WEB_DIST'] ?? resolve(here, '../../
 
 const { source, queue, pool } = await connect();
 const identity = pool ? await identityOrExit(pool) : undefined;
-const model = new ReadModel(source, queue);
+const model = new ReadModel(source, queue, identity?.repos);
 await model.start(pollMs);
 const notifier = pool ? new PgNotifier(pool, () => void model.sync().catch(() => {})) : undefined;
 await notifier?.start();
-if (identity) keepInstallationsCurrent(identity);
+if (identity) keepCurrentWithGitHub(identity);
 
 const server = new Hono().route('/', createApp({ model, token, identity, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
@@ -94,13 +94,13 @@ async function identityOrExit(pool: pg.Pool): Promise<Identity | undefined> {
   }
 }
 
-function keepInstallationsCurrent(identity: Identity): void {
+function keepCurrentWithGitHub(identity: Identity): void {
   const sync = () =>
-    void identity.installations.sync().catch((err: unknown) => {
-      console.error('[console] listing App installations failed:', err instanceof Error ? err.message : 'unknown error');
+    void identity.sync().catch((err: unknown) => {
+      console.error('[console] reading orgs and repos from GitHub failed:', err instanceof Error ? err.message : 'unknown error');
     });
   sync();
-  setInterval(sync, INSTALLATION_SYNC_MS).unref();
+  setInterval(sync, GITHUB_SYNC_MS).unref();
 }
 
 async function connect(): Promise<{ source: EventSource; queue?: JobQueue; pool?: pg.Pool }> {

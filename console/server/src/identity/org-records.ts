@@ -9,12 +9,18 @@
 import { and, eq, lte, ne, notInArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { corelliaOrgs, type OrgStatus } from '../db/schema.js';
+import { corelliaGithubApp, corelliaOrgs, type OrgStatus } from '../db/schema.js';
 import type { Installation } from './github-access.js';
 
 export type Db = Pick<NodePgDatabase, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
-/** Record what GitHub said about an installation, as of `readAt`. */
+/**
+ * Record what GitHub said about an installation, as of `readAt`.
+ *
+ * An org new to the factory may not spend the operator's model key, unless it is
+ * the operator's own: the account that owns the App. Only the first sight of an
+ * org decides this, so a factory admin's later choice is never undone.
+ */
 export async function recordInstallation(db: Db, installation: Installation, readAt: number): Promise<void> {
   const status: OrgStatus = installation.suspended ? 'suspended' : 'active';
   const facts = {
@@ -26,7 +32,7 @@ export async function recordInstallation(db: Db, installation: Installation, rea
   };
   await db
     .insert(corelliaOrgs)
-    .values({ id: installation.orgId, createdAt: readAt, ...facts })
+    .values({ id: installation.orgId, createdAt: readAt, houseKeyAllowed: ownsTheApp(installation.orgId), ...facts })
     .onConflictDoUpdate({
       target: corelliaOrgs.id,
       set: facts,
@@ -34,6 +40,8 @@ export async function recordInstallation(db: Db, installation: Installation, rea
         IS DISTINCT FROM (${facts.login}, ${facts.accountType}, ${facts.installationId}::bigint, ${facts.status})`,
     });
 }
+
+const ownsTheApp = (orgId: string) => sql<boolean>`EXISTS (SELECT 1 FROM ${corelliaGithubApp} WHERE ${corelliaGithubApp.ownerId} = ${orgId})`;
 
 /** Set the standing of the org behind one installation. */
 export async function setInstallationStatus(db: Db, installationId: number, status: OrgStatus, at: number): Promise<void> {

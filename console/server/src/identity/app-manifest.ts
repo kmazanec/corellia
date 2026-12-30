@@ -41,7 +41,7 @@ export function appManifest(origin: string): Record<string, unknown> {
     setup_on_update: true,
     public: true,
     // Installation and authorization events reach every App without a subscription.
-    default_events: ['organization'],
+    default_events: ['organization', 'repository'],
     default_permissions: PERMISSIONS,
   };
 }
@@ -65,7 +65,7 @@ export async function convertManifestCode(code: string, fetchImpl: typeof fetch)
     id: number;
     slug: string;
     name: string;
-    owner: { login?: string; slug?: string } | null;
+    owner: { id?: number; login?: string; slug?: string } | null;
     client_id: string;
     client_secret: string;
     webhook_secret: string | null;
@@ -76,6 +76,7 @@ export async function convertManifestCode(code: string, fetchImpl: typeof fetch)
     slug: created.slug,
     name: created.name,
     ownerLogin: created.owner?.login ?? created.owner?.slug ?? '',
+    ownerId: created.owner?.id === undefined ? null : String(created.owner.id),
     clientId: created.client_id,
     clientSecret: created.client_secret,
     webhookSecret: created.webhook_secret || null,

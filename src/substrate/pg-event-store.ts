@@ -59,6 +59,22 @@ export interface EventContext {
   workerId: string;
 }
 
+/**
+ * Append one event on `c`. Given a client inside a transaction, the event is
+ * recorded, and listeners are told of it, only if the transaction commits.
+ */
+export async function appendEvent(c: pg.Pool | pg.ClientBase, e: FactoryEvent, context: EventContext | null = null): Promise<void> {
+  await c.query(
+    `WITH ins AS (
+       INSERT INTO corellia_events (at, goal_id, type, payload, job_id, worker_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, job_id
+     )
+     SELECT pg_notify('corellia_events', json_build_object('id', id, 'job', job_id)::text) FROM ins`,
+    [e.at, e.goalId, e.type, JSON.stringify(e), context?.jobId ?? null, context?.workerId ?? null],
+  );
+}
+
 export class PgEventStore implements EventStore {
   readonly #pool: pg.Pool;
   readonly #ownsPool: boolean;
@@ -96,16 +112,8 @@ export class PgEventStore implements EventStore {
     this.#context = context;
   }
 
-  async append(e: FactoryEvent): Promise<void> {
-    await this.#pool.query(
-      `WITH ins AS (
-         INSERT INTO corellia_events (at, goal_id, type, payload, job_id, worker_id)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, job_id
-       )
-       SELECT pg_notify('corellia_events', json_build_object('id', id, 'job', job_id)::text) FROM ins`,
-      [e.at, e.goalId, e.type, JSON.stringify(e), this.#context?.jobId ?? null, this.#context?.workerId ?? null],
-    );
+  append(e: FactoryEvent): Promise<void> {
+    return appendEvent(this.#pool, e, this.#context);
   }
 
   async list(filter?: {

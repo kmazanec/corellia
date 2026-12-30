@@ -19,6 +19,7 @@ import { VerificationUnavailable, type OrgMembership, type RepoGrant } from '../
 import { SessionEnded } from '../identity/sessions.js';
 import type { JobView } from '../read-model/job-view.js';
 import type { ReadModel } from '../read-model/read-model.js';
+import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { changesSomething, type ApiEnv } from './auth.js';
 import type { View } from './caller.js';
 
@@ -85,6 +86,29 @@ export async function requireRepoPermission(c: Context<ApiEnv>, repo: string, ne
   if (grant === null) return refuse(404, `no repo ${repo}`);
   if (RANK[grant.permission] < RANK[need]) refuse(403, `you need ${need} access to ${grant.repo} on GitHub`);
   return grant;
+}
+
+/**
+ * Someone who may put a repo to work: an admin of the repo, and of the org whose
+ * model key its jobs will spend. Returns the caller's grant, as for
+ * {@link requireRepoPermission}.
+ */
+export async function requireRepoOwner(c: Context<ApiEnv>, repo: string): Promise<RepoGrant | null> {
+  const grant = await requireRepoPermission(c, repo, 'admin');
+  if (grant !== null) await requireOrgAdmin(c, grant.orgId);
+  return grant;
+}
+
+/**
+ * At least `need` on a repo in the registry. A name can pass from one org to
+ * another, so a repo registered to an org other than the one the caller reaches
+ * it through is not theirs to see.
+ */
+export async function requireRegisteredRepo(c: Context<ApiEnv>, registry: RepoRegistry, slug: string, need: RepoPermission): Promise<RegisteredRepo> {
+  const grant = await requireRepoPermission(c, slug, need);
+  const repo = await registry.find(slug);
+  const theirs = c.get('caller').factoryAdmin || grant?.orgId === repo?.orgId;
+  return repo !== null && theirs ? repo : refuse(404, `${slug} is not enabled`);
 }
 
 /** A job the caller may see. */

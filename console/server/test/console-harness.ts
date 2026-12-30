@@ -14,6 +14,7 @@ import { originResolver } from '../src/identity/public-origin.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import { ReadModel } from '../src/read-model/read-model.js';
 import { APP, FakeGitHub } from './fake-github.js';
+import { FakeModelProviders } from './fake-model-providers.js';
 import { isolatedPool } from './pg-schema.js';
 
 export const DB_URL = process.env['DATABASE_URL'];
@@ -66,6 +67,7 @@ export class Browser {
 export interface ConsoleHarness {
   pool: pg.Pool;
   github: FakeGitHub;
+  providers: FakeModelProviders;
   identity: Identity;
   model: ReadModel;
   link: PgWorkerLink;
@@ -78,6 +80,8 @@ export interface ConsoleHarness {
   operator(path: string, init?: { method?: string; body?: unknown }): Promise<Response>;
   /** Queue a job for an org, as an earlier commission would have. */
   job(id: string, repo: string, orgId: string | null, opts?: { withEvents?: boolean }): Promise<void>;
+  /** Enable a repo and let its org use the operator's model key, so it takes commissions. */
+  ready(repo: string): Promise<void>;
   advance(ms: number): void;
   now(): number;
   close(): Promise<void>;
@@ -93,16 +97,17 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
   let skew = 0;
   const now = () => Date.now() + skew;
   const github = new FakeGitHub(now);
+  const providers = new FakeModelProviders();
   const identity = new Identity({
     pool,
     box: createSecretBox(SECRET_KEY),
     originOf: originResolver(ORIGIN),
     envApp: opts.envApp === undefined ? APP : opts.envApp,
-    fetchImpl: github.fetch,
+    fetchImpl: (input, init) => (providers.answersFor(String(input)) ? providers : github).fetch(input, init),
     now,
   });
   const queue = new PgJobQueue(pool);
-  const model = new ReadModel(new PgEventSource(pool), queue);
+  const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
   const app = createApp({ model, token: TOKEN, queue, identity, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
 
@@ -115,6 +120,7 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
   return {
     pool,
     github,
+    providers,
     identity,
     model,
     link: new PgWorkerLink(pool),
@@ -132,6 +138,12 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
       const input = { id, title: `Job ${id}`, spec: { description: 'x' }, scope: [`src/${id}`], budget: { attempts: 1, tokens: 1, toolCalls: 1, wallClockMs: 1 }, intent: 'production' as const };
       await queue.enqueue(input, repo, orgId === null ? {} : { orgId });
       if (withEvents) for (const e of sampleRun({ jobId: id, title: `Job ${id}`, startAt: 1, outcome: 'running' })) await store.append(e);
+      await model.sync();
+    },
+    ready: async (repo) => {
+      const org = (await identity.installations.covering(repo))!;
+      await identity.modelKeys.allowHouseKey(org.id, true);
+      await identity.repos.enable(org, repo, 'setup');
       await model.sync();
     },
     advance: (ms) => {

@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Org settings and the repo registry** landed as an API (ADR-054). Org admins save
+  model keys, checked with the provider and sealed, and a factory admin grants the
+  house key. Admins enable and configure repos, which follow GitHub's renames and
+  revocations. A commission without an enabled repo and a usable key is refused before
+  it is queued. Screens and the live proof remain.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md).
 - **Observability and replay** landed. A LangSmith trace adapter shares one projection
   with OTLP. `corellia replay` re-runs today's engine over a recorded run and reports
   the first difference. Outcome labels reach the Postgres log and cover the whole tree.

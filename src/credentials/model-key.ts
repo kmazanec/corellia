@@ -11,15 +11,33 @@ import type { ModelCredential } from '../contract/credentials.js';
 import { CredentialRefusal } from './refusal.js';
 import type { OrgModelKey, OrgRecord } from './sealed-store.js';
 
+const PROVIDER_OF_REQUIRED_KEY = Object.keys(MODEL_PROVIDERS).find((name) => MODEL_PROVIDERS[name]!.env === REQUIRED_KEY)!;
+
+/**
+ * Why an org that has stored a key for each of `providers` may not run a job, or
+ * null when it may. The control plane asks before queueing one and the worker
+ * before running it, so the two never disagree about who may spend what.
+ */
+export function modelKeyProblem(org: Pick<OrgRecord, 'login' | 'houseKeyAllowed'>, providers: readonly string[]): string | null {
+  if (providers.includes(PROVIDER_OF_REQUIRED_KEY)) return null;
+  if (providers.length > 0) {
+    return `${org.login} has a model API key, but not the OpenRouter key every job needs: an admin of ${org.login} can add one in the org's settings`;
+  }
+  if (org.houseKeyAllowed) return null;
+  return `${org.login} has no model API key: an admin of ${org.login} can add an OpenRouter key in the org's settings, or a factory admin can let the org use the factory's key`;
+}
+
 export function chooseModelKey(
   org: OrgRecord,
   orgKeys: readonly OrgModelKey[],
   houseKeys: Readonly<Record<string, string>>,
 ): ModelCredential {
-  return orgKeys.length > 0 ? onOrgKeys(org, orgKeys) : onHouseKeys(org, houseKeys);
+  const problem = modelKeyProblem(org, orgKeys.map((k) => k.provider));
+  if (problem !== null) throw new CredentialRefusal(problem);
+  return orgKeys.length > 0 ? onOrgKeys(orgKeys) : onHouseKeys(org, houseKeys);
 }
 
-function onOrgKeys(org: OrgRecord, orgKeys: readonly OrgModelKey[]): ModelCredential {
+function onOrgKeys(orgKeys: readonly OrgModelKey[]): ModelCredential {
   const env: Record<string, string> = {};
   let keyId: string | null = null;
   for (const { provider, keyId: id, key } of orgKeys) {
@@ -28,18 +46,10 @@ function onOrgKeys(org: OrgRecord, orgKeys: readonly OrgModelKey[]): ModelCreden
     env[name] = key;
     if (name === REQUIRED_KEY) keyId = id;
   }
-  if (keyId === null) {
-    throw new CredentialRefusal(`${org.login} has a model API key, but not the OpenRouter key every job needs: add one in the org's settings`);
-  }
   return { source: 'org', keyId, env };
 }
 
 function onHouseKeys(org: OrgRecord, houseKeys: Readonly<Record<string, string>>): ModelCredential {
-  if (!org.houseKeyAllowed) {
-    throw new CredentialRefusal(
-      `${org.login} has no model API key: add an OpenRouter key in the org's settings, or ask a factory admin to let the org use the factory's key`,
-    );
-  }
   if (houseKeys[REQUIRED_KEY] === undefined) {
     throw new CredentialRefusal(
       `${org.login} may use the factory's model key, but the factory has none: set ${REQUIRED_KEY} on the worker's host, or add an OpenRouter key in the org's settings`,

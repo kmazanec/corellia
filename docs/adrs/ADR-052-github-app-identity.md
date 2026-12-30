@@ -130,8 +130,9 @@ proxy to provide TLS.
   browser of someone who already holds the token.
 - **Event numbers are global**, so gaps in one org's sequence hint at how busy the
   whole factory is. They reveal no names.
-- **A renamed repo loses its old jobs** from its readers' view until it is renamed
-  back, because jobs record the name. Factory admins still see them.
+- **A renamed repo loses its old jobs** from its readers' view when it is not in the
+  registry, because jobs record the name. A registered one keeps them: its jobs are
+  renamed with it (ADR-054).
 
 ## Consequences
 
@@ -139,9 +140,8 @@ proxy to provide TLS.
   (`requireRepoPermission`, `requireOrgAdmin`, `requireFactoryAdmin`, and others),
   and every route not explicitly opened refuses anonymous callers.
 - The App is public, so any account can install it. That alone spends nothing: a
-  commission needs a worker that serves the repo. Once workers can take any repo,
-  what stops a stranger spending the operator's model key is
-  [org-model-api-keys](../issues/org-model-api-keys.md), not this decision.
+  commission needs a repo its org has enabled and a model key the org may use, and a
+  new org may not use the operator's ([ADR-054](ADR-054-repo-registry-and-managed-clones.md)).
 - Postgres no longer receives the whole `.env`, since it would then hold the key to
   the secrets it stores.
 - Jobs carry `orgId` and `commissionedBy`, which the per-job credentials and org

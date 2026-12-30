@@ -18,11 +18,24 @@ interface Account {
   type: 'Organization' | 'User';
 }
 
+interface Repo {
+  id: number;
+  full_name: string;
+  default_branch: string;
+  language: string | null;
+}
+
 interface Installation {
   id: number;
   account: Account;
   repos: Set<string>;
   suspended_at: string | null;
+}
+
+/** The repos a token is asked for, by name or by id. */
+interface Scope {
+  repositories?: string[];
+  repository_ids?: number[];
 }
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
@@ -56,6 +69,9 @@ export class FakeGitHub {
   readonly #now: () => number;
   readonly #accounts = new Map<string, Account>();
   readonly #installations = new Map<number, Installation>();
+  readonly #repos = new Map<string, Repo>();
+  /** What each repo-scoped installation token reaches. */
+  readonly #installationTokens = new Map<string, Repo[]>();
   readonly #permissions = new Map<string, Permission>();
   readonly #orgRoles = new Map<string, 'admin' | 'member'>();
   readonly #codes = new Map<string, { userId: number; challenge: string; redirectUri: string }>();
@@ -88,6 +104,38 @@ export class FakeGitHub {
 
   suspend(installationId: number, suspended = true): void {
     this.#installations.get(installationId)!.suspended_at = suspended ? '2026-12-30T00:00:00Z' : null;
+  }
+
+  /** The repo called `fullName`, whose branch and language a test may change. */
+  repo(fullName: string): Repo {
+    const existing = this.#repos.get(fullName);
+    if (existing) return existing;
+    const repo = { id: this.#nextId++, full_name: fullName, default_branch: 'main', language: 'TypeScript' };
+    this.#repos.set(fullName, repo);
+    return repo;
+  }
+
+  /** Rename repos all at once, as GitHub's own state after the fact: everything but the name stays. */
+  rename(names: Record<string, string>): void {
+    const renamed = (name: string) => names[name] ?? name;
+    const repos = [...this.#repos.values()];
+    this.#repos.clear();
+    for (const repo of repos) {
+      repo.full_name = renamed(repo.full_name);
+      this.#repos.set(repo.full_name, repo);
+    }
+    for (const i of this.#installations.values()) i.repos = new Set([...i.repos].map(renamed));
+    const permissions = [...this.#permissions];
+    this.#permissions.clear();
+    for (const [key, permission] of permissions) {
+      const [user, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      this.#permissions.set(`${user}:${renamed(name)}`, permission);
+    }
+  }
+
+  /** Change which repos an installation covers. */
+  select(installationId: number, repos: string[]): void {
+    this.#installations.get(installationId)!.repos = new Set(repos);
   }
 
   allow(user: Account, repo: string, permission: Permission): void {
@@ -138,7 +186,7 @@ export class FakeGitHub {
     this.calls.push(url.pathname);
     if (this.down) throw new TypeError('fetch failed');
     const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
-    const answer = url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : this.#api(url, token);
+    const answer = url.host === 'github.com' ? this.#oauth(new URLSearchParams(String(init?.body))) : this.#api(url, token, init?.body);
     await this.onAnswer?.(url.pathname);
     return answer;
   };
@@ -175,11 +223,15 @@ export class FakeGitHub {
     return json({ access_token: access, refresh_token: refresh, expires_in: 28_800, token_type: 'bearer', scope: '' });
   }
 
-  #api(url: URL, token: string): Response {
+  #api(url: URL, token: string, body: unknown): Response {
     const path = url.pathname;
     const conversion = /^\/app-manifests\/([^/]+)\/conversions$/.exec(path);
     if (conversion) return this.#convert(decodeURIComponent(conversion[1]!));
-    if (path.startsWith('/app/') || path.endsWith('/installation')) return isAppJwt(token) ? this.#asApp(path) : json({ message: 'Bad credentials' }, 401);
+    if (path.startsWith('/app/') || path.endsWith('/installation')) return isAppJwt(token) ? this.#asApp(path, body) : json({ message: 'Bad credentials' }, 401);
+    if (path === '/installation/repositories') {
+      const repositories = this.#installationTokens.get(token);
+      return repositories ? json({ total_count: repositories.length, repositories }) : json({ message: 'Bad credentials' }, 401);
+    }
     const session = this.#access.get(token);
     if (!session || session.expiresAt <= this.#now()) return json({ message: 'Bad credentials' }, 401);
     return this.#asUser(path, url, [...this.#accounts.values()].find((a) => a.id === session.userId)!);
@@ -192,7 +244,9 @@ export class FakeGitHub {
     return json({ id: Number(appId), slug, name: slug, owner, client_id: clientId, client_secret: clientSecret, webhook_secret: webhookSecret, pem: privateKey }, 201);
   }
 
-  #asApp(path: string): Response {
+  #asApp(path: string, body: unknown): Response {
+    const minting = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(path);
+    if (minting) return this.#mint(this.#installations.get(Number(minting[1])), JSON.parse(String(body)) as Scope);
     if (path === '/app/installations') return json([...this.#installations.values()].map(describe));
     const one = /^\/app\/installations\/(\d+)$/.exec(path);
     const repo = /^\/repos\/([^/]+\/[^/]+)\/installation$/.exec(path)?.[1];
@@ -200,6 +254,22 @@ export class FakeGitHub {
       ? this.#installations.get(Number(one[1]))
       : [...this.#installations.values()].find((i) => [...i.repos].some((r) => r.toLowerCase() === repo?.toLowerCase()));
     return found ? json(describe(found)) : json({ message: 'Not Found' }, 404);
+  }
+
+  /** An installation token for the named repos, refused as GitHub refuses one that asks for more than the installation covers. */
+  #mint(installation: Installation | undefined, { repositories = [], repository_ids: ids = [] }: Scope): Response {
+    if (!installation) return json({ message: 'Not Found' }, 404);
+    if (installation.suspended_at) return json({ message: 'This installation has been suspended' }, 403);
+    const covered = [...installation.repos].map((name) => this.repo(name));
+    const asked = [
+      ...repositories.map((name) => covered.find((r) => r.full_name.toLowerCase() === `${installation.account.login}/${name}`.toLowerCase())),
+      ...ids.map((id) => covered.find((r) => r.id === id)),
+    ];
+    const found = asked.filter((r) => r !== undefined);
+    if (found.length < asked.length) return json({ message: 'There is at least one repository that does not exist or is not accessible' }, 422);
+    const token = secret('ghs');
+    this.#installationTokens.set(token, found);
+    return json({ token, expires_at: new Date(this.#now() + 3_600_000).toISOString() }, 201);
   }
 
   #asUser(path: string, url: URL, user: Account): Response {

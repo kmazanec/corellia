@@ -20,7 +20,9 @@ import { fleetRoutes } from './fleet-routes.js';
 import { githubRoutes } from './github-routes.js';
 import { jobsRoutes } from './jobs-routes.js';
 import { meRoutes } from './me-routes.js';
+import { modelKeyRoutes } from './model-key-routes.js';
 import { orgsRoutes } from './orgs-routes.js';
+import { repoRoutes } from './repo-routes.js';
 import { signInRoutes, signOutRoutes } from './session-routes.js';
 import { setupCallbackRoutes, setupRoutes } from './setup-routes.js';
 import { streamRoutes, type StreamOptions } from './streams.js';
@@ -59,6 +61,8 @@ export function createApp({ model, token, queue, identity, now = Date.now, ...st
     .route('/', signOutRoutes(identity))
     .route('/', setupRoutes(identity))
     .route('/', orgsRoutes(identity))
+    .route('/', modelKeyRoutes(identity))
+    .route('/', repoRoutes(model, identity))
     .route('/', jobsRoutes(model))
     .route('/', commandRoutes(model, queue, identity))
     .route('/', fleetRoutes(model, now))

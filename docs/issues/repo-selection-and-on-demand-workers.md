@@ -4,7 +4,7 @@ title: "Repo selection and on-demand workers — pick any granted repo in the co
 description: Workers are welded to one mounted checkout, so the factory can only work on repos baked into its environment. Let an org pick, in the console, which of the repos its GitHub App installation grants the factory works on (a registry in Postgres), and repo-agnostic workers that clone on demand and run each job with that repo's short-lived App token. Builds on github-app-identity-and-grants and org-model-api-keys.
 tags: [operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051]
 timestamp: 2026-09-24
-status: open
+status: partially-fixed
 kind: future-work
 severity: high
 ---
@@ -150,6 +150,29 @@ still served by today's pinned workers, so nothing breaks; (b) revocation sync
 from installation changes; (c) repo-agnostic workers with managed clones,
 token-authenticated fetch, and the slug-keyed event log; (d) the Repos view and
 the commission picker.
+
+## Resolution
+
+**2026-12-30 — partially-fixed: slices (a) and (b), as an API.** The design is
+[ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md), the build
+[iteration 28, slice 11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md).
+
+- The registry: list what the caller could enable, enable, configure (default branch,
+  ceiling, declared scripts and captures), disable, and sync. Each change of standing is
+  a `repo-status-changed` event with its actor.
+- Commissioning an org's repo needs it enabled, not served. `GET /repos` joins the
+  registry with worker liveness. A pinned single-operator fleet works as before.
+- Renames are followed by GitHub's id. Uninstall, suspend, and deselect turn a repo
+  `revoked`, by webhook or within ten minutes, and claims stop.
+- A repo GitHub calls mostly something other than Node carries a warning.
+
+Two choices differ from the direction above. Disabling is its own route
+(`POST /repos/{owner}/{name}/disable`), and there is no `DELETE`, since there is no
+clone to purge yet.
+
+**Remains:** slice (c), repo-agnostic workers with managed clones, along with purging a
+clone and refusing a push to the registered default branch; slice (d), the Repos view
+and the commission picker; and the live proof in the acceptance hint.
 
 ## Non-goals
 

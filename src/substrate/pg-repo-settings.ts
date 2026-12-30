@@ -1,0 +1,67 @@
+/**
+ * What a job needs to know about the repo it runs on, as the repo's admins set
+ * it in the registry (ADR-054).
+ *
+ * Whether a queued job may be claimed is a separate question, asked about many
+ * repos at once under the claim lock (`pg-claim-facts.ts`). This is the whole
+ * row for one repo: the control plane reads it to commission a job, and a worker
+ * can read it to prepare the repo's checkout.
+ */
+
+import type pg from 'pg';
+
+import type { DeclaredCaptures } from '../contract/capture.js';
+import type { DeclaredScripts } from '../library/script-runner.js';
+
+export interface RepoSettings {
+  /** `owner/name` as GitHub spells it: the key jobs use. */
+  slug: string;
+  /** The org whose installation covers the repo. */
+  orgId: string;
+  /** Only a `ready` repo takes jobs. */
+  status: string;
+  /** GitHub's own id, which survives a rename. */
+  githubId: string | null;
+  /** The branch work starts from. */
+  defaultBranch: string;
+  /** The most one job may spend here, in dollars; null for the factory's default. */
+  ceilingUsd: number | null;
+  declaredScripts: DeclaredScripts;
+  declaredCaptures: DeclaredCaptures;
+  /** Why the repo is not `ready`, when something went wrong. */
+  lastError: string | null;
+}
+
+interface Row {
+  slug: string;
+  org_id: string;
+  status: string;
+  github_id: string | null;
+  default_branch: string;
+  ceiling_usd: number | null;
+  declared_scripts: DeclaredScripts;
+  declared_captures: DeclaredCaptures;
+  last_error: string | null;
+}
+
+/** The repo's settings, or null when it is not in the registry. GitHub ignores case in names, so this does too. */
+export async function readRepoSettings(c: pg.Pool | pg.ClientBase, repo: string): Promise<RepoSettings | null> {
+  const { rows } = await c.query<Row>(
+    `SELECT slug, org_id, status, github_id, default_branch, ceiling_usd, declared_scripts, declared_captures, last_error
+     FROM corellia_repos WHERE lower(slug) = lower($1)`,
+    [repo],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    slug: row.slug,
+    orgId: row.org_id,
+    status: row.status,
+    githubId: row.github_id,
+    defaultBranch: row.default_branch,
+    ceilingUsd: row.ceiling_usd,
+    declaredScripts: row.declared_scripts,
+    declaredCaptures: row.declared_captures,
+    lastError: row.last_error,
+  };
+}

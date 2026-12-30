@@ -1,10 +1,11 @@
 /**
- * Who is using the console and what GitHub says they may reach (ADR-052).
+ * Who is using the console and what GitHub says they may reach (ADR-052), and
+ * what their orgs have settled: model keys and enabled repos (ADR-054).
  *
  * This module only assembles the parts: the App, its installations, sessions,
- * the access directory, cookies, and webhooks. It exists when the control plane
- * has a database and a sealing key; until an App is configured, the operator
- * token is still the only way in.
+ * the access directory, cookies, webhooks, and settings. It exists when the
+ * control plane has a database and a sealing key; until an App is configured,
+ * the operator token is still the only way in.
  */
 
 import { eq, sql } from 'drizzle-orm';
@@ -13,6 +14,9 @@ import type pg from 'pg';
 
 import { corelliaGithubApp, corelliaUsers } from '../db/schema.js';
 import { ensureControlPlaneSchema, secretBoxFromEnv, type SecretBox } from '../factory.js';
+import { GitHubRepos } from '../settings/github-repos.js';
+import { ModelKeys } from '../settings/model-keys.js';
+import { RepoRegistry } from '../settings/repo-registry.js';
 import { AccessDirectory } from './access-directory.js';
 import { AppRegistry, appFromEnv, type GitHubApp } from './app-registry.js';
 import { ConsoleCookies } from './cookies.js';
@@ -40,6 +44,8 @@ export class Identity {
   readonly installations: Installations;
   readonly cookies: ConsoleCookies;
   readonly webhooks: WebhookHandler;
+  readonly modelKeys: ModelKeys;
+  readonly repos: RepoRegistry;
   readonly originOf: OriginOf;
   readonly oauth: OAuthDeps;
   readonly #db: NodePgDatabase;
@@ -54,7 +60,15 @@ export class Identity {
     this.access = new AccessDirectory({ db, sessions: this.sessions, fetchImpl, now });
     this.installations = new Installations({ db, apps: this.apps, fetchImpl, now });
     this.cookies = new ConsoleCookies({ box, originOf, now });
-    this.webhooks = new WebhookHandler({ access: this.access, installations: this.installations, sessions: this.sessions });
+    this.modelKeys = new ModelKeys({ db, box, fetchImpl, now });
+    this.repos = new RepoRegistry({ pool, github: new GitHubRepos({ apps: this.apps, fetchImpl, now }), now });
+    this.webhooks = new WebhookHandler({ access: this.access, installations: this.installations, sessions: this.sessions, repos: this.repos });
+  }
+
+  /** Bring every org's standing up to date with GitHub, then every enabled repo's. */
+  async sync(): Promise<void> {
+    await this.installations.sync();
+    await this.repos.syncAll();
   }
 
   /** Record a sign-in. `claimsFactoryAdmin` makes the user a factory admin; nothing here ever takes that away. */

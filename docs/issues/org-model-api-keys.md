@@ -106,13 +106,21 @@ provider refuses mid-run blocks the job, naming the org's key, and never moves i
 to the house key. Tests assert that no key reaches the event log, the job record,
 the transcript, or a child process.
 
+**2026-12-30 — the control plane half landed, as an API**
+([ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md),
+[iteration 28, slice 11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md)).
+An org admin lists, saves, replaces, and removes the org's keys. A key is offered to
+its provider before it is stored, and an outage is not reported as a bad key. A
+factory admin grants or withdraws the house key, which only the App owner's own org
+starts with. A commission, or an answer to a parked job, is refused when the org has
+no key its jobs may run on or its provider says the key is bad, with who can fix it.
+
 Remaining:
 
-- The console half: org settings to add, check, replace, and remove a key;
-  granting the house key; and refusing the commission up front. Until then an org
-  job with no usable key is queued, claimed, and blocked rather than refused.
+- The settings screens in `console/web`.
 - The key's id is resolved with the credential but not recorded on the job.
 - Spend by `org_id` and `key_source`.
+- The live proof in the acceptance hint, against a real provider.
 
 ## Non-goals
 

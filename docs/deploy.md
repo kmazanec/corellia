@@ -312,9 +312,10 @@ profile, so hosts that do not opt in are unchanged.
 
 **Host `.env`** — everything from §4, plus:
 
-- `CORELLIA_WORKER_REPOS` — the repo key(s) the workers serve, as the console
-  will offer them (e.g. `acme/widgets`). Unset, a worker derives the GitHub slug
-  from the mounted repo's `origin` remote.
+- `CORELLIA_WORKER_REPOS` — the repo key(s) the workers serve, spelled as GitHub
+  spells them (e.g. `acme/widgets`). Unset, a worker derives the GitHub slug
+  from the mounted repo's `origin` remote. Without a GitHub App this is also what
+  the console offers; with one, an org's repo must be enabled as well (§10).
 - `CORELLIA_WORKERS` (default 2) — how many worker replicas.
 - `CONSOLE_HOST_PORT` (default 8090) — the loopback port the console is published
   on. §10 puts it on the web.
@@ -332,7 +333,7 @@ profile, so hosts that do not opt in are unchanged.
 **What a job runs on** (ADR-053). A job that belongs to an org gets a GitHub
 token for its own repo, minted when a worker claims it, and the org's model key;
 an org without one may run on the host's `OPENROUTER_API_KEY` if a factory admin
-allows it. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
+allows it. An org with neither cannot commission, and is told who can fix that. A job that belongs to no org runs on the host's `OPENROUTER_API_KEY`
 and `GITHUB_TOKEN`. When a credential is missing or refused the job ends
 `blocked`, and the console shows the reason and who can fix it. Commission it
 again after fixing it. Workers drop their secrets from the environment they pass
@@ -461,21 +462,45 @@ interrupted, present the token again and press **Sign in as factory admin**.
 optionally `GITHUB_APP_WEBHOOK_SECRET`. Give the App these addresses under your
 origin: callback `/api/auth/callback`, setup `/api/github/setup`, webhook
 `/api/github/webhook`. Permissions: Contents and Pull requests read/write; Checks,
-Metadata, and organization Members read. Subscribe to the Organization event, and
-leave user token expiry on.
+Metadata, and organization Members read. Subscribe to the Organization and Repository
+events, and leave user token expiry on.
 
 ### Grant access to repos
 
 **Grant access** in the console leads to the App's install page. Whoever controls
 an account picks its repos there. From then on GitHub decides who sees what:
 people who can read a repo see its jobs, and people who can push to it may
-commission, answer, and cancel. A repo also needs a worker that serves it
+commission, answer, and cancel, once two more things are settled.
+
+**A model key.** An admin of the org saves its OpenRouter key, or a factory admin
+lets the org use the host's. The organization or account that owns the App may use the
+host's from the start; no other org can until you allow it, and none can by default when
+the App came from `GITHUB_APP_*`.
+
+**An enabled repo** ([ADR-054](adrs/ADR-054-repo-registry-and-managed-clones.md)).
+Installing the App only makes a repo reachable. An admin of both the repo and its org
+enables it, and may then set its default branch, what one job may spend, and the scripts
+jobs may run. Those scripts run on your workers, so think of an org's repo admins as people
+who can run code on this host. A commission waits in the queue until a worker serves the repo
 (`CORELLIA_WORKER_REPOS`).
+
+The console has no screens for these yet. With the operator token:
+
+```bash
+api() { curl -sS -H "Authorization: Bearer $FRONT_DOOR_TOKEN" -H 'content-type: application/json' "$@"; }
+api $URL/api/orgs                                                             # find the org's id
+api -X PUT $URL/api/orgs/<id>/house-key -d '{"allowed":true}'                 # let it use the host's key
+api -X POST $URL/api/repos -d '{"repo":"acme/widgets"}'                       # enable a repo
+api -X PATCH $URL/api/repos/acme/widgets -d '{"declaredScripts":{"test":"npm-script:test"}}'
+```
+
+A repo that is renamed on GitHub keeps its jobs and settings. One the App loses access to,
+even for a while, stops taking jobs until an admin enables it again.
 
 When someone loses access on GitHub, they lose it here: at once when GitHub's
 webhook reaches the console, otherwise within 5 minutes for changing anything and
 about an hour for looking. Webhooks are optional, so a host GitHub cannot reach
-still works.
+still works. Enabled repos are checked against GitHub every ten minutes there.
 
 Jobs commissioned with the operator token on a repo no installation covers
 belong to no org, and only factory admins see them.

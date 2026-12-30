@@ -254,7 +254,9 @@ control plane then serves at `/`. The API document is at `/api/openapi.json`.
 Workers each run one whole job at a time from the queue; run as many as the
 machine or the fleet has room for, and commission and answer from the console.
 A job that belongs to an org runs on that org's model key and a GitHub token for
-its one repo ([ADR-053](docs/adrs/ADR-053-per-job-credentials.md)); any other job
+its one repo ([ADR-053](docs/adrs/ADR-053-per-job-credentials.md)), once the org's
+admins have enabled the repo and settled the key
+([ADR-054](docs/adrs/ADR-054-repo-registry-and-managed-clones.md)); any other job
 runs on the worker's own environment.
 
 ```bash
@@ -267,8 +269,8 @@ CORELLIA_WORKER_REPOS=acme/widgets npm run worker        # one per job slot
 **Signing in with GitHub** (ADR-052). By default the console admits whoever holds
 `FRONT_DOOR_TOKEN`. Set `CORELLIA_SECRET_KEY` and it can also create a GitHub App
 for the factory: people then sign in with GitHub, see the jobs of the repos they
-can read, and commission on the ones they can push to. The token keeps working for
-scripts. Setup is in [docs/deploy.md §10](docs/deploy.md). To try it on a
+can read, and commission on the enabled ones they can push to. The token keeps
+working for scripts. Setup is in [docs/deploy.md §10](docs/deploy.md). To try it on a
 development machine, also set `CORELLIA_PUBLIC_URL` to the address in the browser's
 bar: `http://localhost:5173` for the Vite server, `http://localhost:8090` for the
 built console.

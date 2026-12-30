@@ -45,3 +45,4 @@ the slices fan out.
 - [08 — Semantic retrieval](08-semantic-retrieval.md)
 - [09 — Observability and replay](09-observability-and-replay.md)
 - [10 — Memory governance](10-memory-governance.md)
+- [11 — Org settings and the repo registry](11-org-settings-and-repo-registry.md)
