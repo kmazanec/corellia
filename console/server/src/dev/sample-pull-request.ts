@@ -70,6 +70,7 @@ function reviewed(now: number): PullRequestSnapshot {
       { name: 'test', state: 'failed', finishedAt: then, output: FAILED_TEST },
     ],
     failingOnBase: [],
+    unansweredOnBase: [],
     feedback: [
       { ...comment, id: 'comment-9001', githubId: 9001, line: 12, text: '`take` says nothing about what it takes. Could this be `takeToken`?' },
       { ...comment, id: 'comment-9002', githubId: 9002, line: 3, text: 'Does a key start with a full bucket after a restart?\n\nI could not find a test that says so.' },

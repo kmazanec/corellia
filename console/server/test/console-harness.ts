@@ -14,7 +14,7 @@ import { Identity } from '../src/identity/identity.js';
 import { originResolver } from '../src/identity/public-origin.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import type { PgProposalQueue } from '../src/proposals/pg-proposal-queue.js';
-import { lookThrough, PullRequestDirections } from '../src/pull-requests/pull-request-directions.js';
+import { PullRequestDirections } from '../src/pull-requests/pull-request-directions.js';
 import type { PullRequestFollower } from '../src/pull-requests/pull-request-follower.js';
 import { ReadModel } from '../src/read-model/read-model.js';
 import type { FindingChannel } from '../src/signals/finding-channel.js';
@@ -132,7 +132,7 @@ export async function openConsole(
   const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
   const { proposals, findings, github: signals, pullRequests } = openProposals({ pool, identity, now, ...(opts.policy ? { policy: opts.policy } : {}) });
-  const directions = new PullRequestDirections({ pool, queue, lookAgain: lookThrough(pullRequests), now });
+  const directions = new PullRequestDirections({ pool, lookAgain: (url) => pullRequests?.lookAt(url), now });
   const app = createApp({ model, token: TOKEN, queue, identity, proposals, signals, pullRequests, directions, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
 
   const signIn = async (login: string, browser = new Browser(app)) => {

@@ -53,6 +53,7 @@ export const PullRequest = z
     title: z.string().openapi({ description: 'Of the job that opened it' }),
     openedBy: z.string().openapi({ description: 'The job that opened it' }),
     openedAt: at,
+    beingWritten: z.boolean().openapi({ description: 'The job that opened it has not ended yet, and the factory looks at it once it has' }),
     standing: z
       .object({
         is: z.enum(['settling', 'revising', 'ready', 'stuck', 'stopped']),
@@ -81,10 +82,10 @@ export const PullRequest = z
         leftUsd: z.number(),
       })
       .openapi('PullRequestMoney'),
-    followed: z
-      .boolean()
+    unwatched: z
+      .enum(['repo-not-enabled', 'not-followed'])
       .nullable()
-      .openapi({ description: 'Whether its repo takes jobs and is set to have its pull requests followed; null for a job that did not come through the queue' }),
+      .openapi({ description: 'Why the factory does nothing about it: its repo is not enabled, or is set to have its pull requests left alone. Null while the factory follows it' }),
   })
   .openapi('PullRequest');
 

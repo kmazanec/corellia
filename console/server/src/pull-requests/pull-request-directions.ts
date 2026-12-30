@@ -3,17 +3,18 @@
  * (ADR-066): to leave it alone, or to go on, with more dollars if they say so.
  *
  * It is recorded under the job that opened the pull request, where the watch finds
- * it. A look that was being made meanwhile starts over once it sees the new word,
- * and a revision queued in the same moment is taken back by the look that follows.
+ * it. A look that is being made meanwhile starts over when it sees the new word, and
+ * a revision queued in the same moment is taken back by the look that follows.
  */
 
+import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
-import { appendEvent, parsePullRequestUrl, readPullRequests, type FactoryEvent, type JobQueue, type PullRequestRecord } from '../factory.js';
+import { appendEvent, readPullRequests, type FactoryEvent, type PullRequestRecord } from '../factory.js';
 import { underRepoTerms } from '../settings/job-terms.js';
 import { unfundable } from '../settings/spend-caps.js';
 import { readKnown } from './known-pull-request.js';
-import type { PullRequestFollower } from './pull-request-follower.js';
+import { withdrawRevision } from './revision-job.js';
 
 export type Told = { ok: true } | { ok: false; error: 'not-found' | 'ended' | 'refused'; message: string };
 
@@ -27,19 +28,16 @@ export interface Resuming {
 
 export class PullRequestDirections {
   readonly #pool: pg.Pool;
-  readonly #queue: Pick<JobQueue, 'cancel'>;
   readonly #lookAgain: (url: string) => void;
   readonly #now: () => number;
 
   constructor(deps: {
     pool: pg.Pool;
-    queue: Pick<JobQueue, 'cancel'>;
     /** Have the watch look at a pull request soon, without waiting for it. */
     lookAgain: (url: string) => void;
     now?: () => number;
   }) {
     this.#pool = deps.pool;
-    this.#queue = deps.queue;
     this.#lookAgain = deps.lookAgain;
     this.#now = deps.now ?? Date.now;
   }
@@ -48,9 +46,16 @@ export class PullRequestDirections {
   async stop(url: string, by: string): Promise<Told> {
     const record = await this.#open(url);
     if ('ok' in record) return record;
-    await this.#record(record, { action: 'stop', by });
-    const last = record.revisions.at(-1);
-    if (last !== undefined) await this.#queue.cancel(last.jobId);
+    const client = await this.#pool.connect();
+    try {
+      await drizzle(client).transaction(async () => {
+        const last = (await readKnown(client, url))?.last;
+        if (last) await withdrawRevision(client, last, `${by} told the factory to leave the pull request alone`, this.#now());
+        await this.#record(client, record, { action: 'stop', by });
+      });
+    } finally {
+      client.release();
+    }
     this.#lookAgain(url);
     return { ok: true };
   }
@@ -61,7 +66,7 @@ export class PullRequestDirections {
     if ('ok' in record) return record;
     const problem = await this.#whyNotResume(url, allowUsd, seesSpend);
     if (problem !== null) return { ok: false, error: 'refused', message: problem };
-    await this.#record(record, { action: 'resume', by, ...(allowUsd === undefined ? {} : { allowUsd }) });
+    await this.#record(this.#pool, record, { action: 'resume', by, ...(allowUsd === undefined ? {} : { allowUsd }) });
     this.#lookAgain(url);
     return { ok: true };
   }
@@ -75,7 +80,7 @@ export class PullRequestDirections {
 
   async #whyNotResume(url: string, allowUsd: number | undefined, seesSpend: boolean): Promise<string | null> {
     const known = await readKnown(this.#pool, url);
-    if (known === null) return 'its repo takes no jobs now: an admin of the repo and its org can enable it again';
+    if (known === null) return 'its repo is not enabled, so the factory does nothing on it: an admin of the repo and its org can enable it again';
     const { repo, origin } = known;
     if (!repo.followPullRequests) return `the factory is not set to follow pull requests on ${repo.repo}: an admin can turn that on in the repo's settings`;
     if (allowUsd === undefined) return null;
@@ -85,17 +90,7 @@ export class PullRequestDirections {
     return orgId === null ? null : unfundable(this.#pool, { orgId, commissionedBy, commissionedById, input: job.input, seesSpend }, this.#now());
   }
 
-  async #record({ pullRequest: { url, openedBy } }: PullRequestRecord, direction: Pick<Extract<FactoryEvent, { type: 'pr-directed' }>, 'action' | 'by' | 'allowUsd'>): Promise<void> {
-    await appendEvent(this.#pool, { type: 'pr-directed', at: this.#now(), goalId: openedBy, url, ...direction }, { jobId: openedBy, workerId: null });
+  async #record(c: pg.Pool | pg.PoolClient, { pullRequest: { url, openedBy } }: PullRequestRecord, direction: Pick<Extract<FactoryEvent, { type: 'pr-directed' }>, 'action' | 'by' | 'allowUsd'>): Promise<void> {
+    await appendEvent(c, { type: 'pr-directed', at: this.#now(), goalId: openedBy, url, ...direction }, { jobId: openedBy, workerId: null });
   }
-}
-
-/** Looks through the watch that GitHub's deliveries go to, as one about the pull request would. Without a watch, nothing looks. */
-export function lookThrough(follower: PullRequestFollower | undefined): (url: string) => void {
-  return (url) => {
-    const place = parsePullRequestUrl(url);
-    if (place === null) return;
-    // One that fails is made up for by the next look at every open pull request.
-    void follower?.handle('pull_request', { repository: { full_name: place.repo }, pull_request: { number: place.number } }).catch(() => {});
-  };
 }

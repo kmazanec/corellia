@@ -17,7 +17,7 @@ const MOST_USD = 1000;
 export function Directions({ pullRequest }: { pullRequest: PullRequest }) {
   const { writes } = repoStanding(useViewer(), useFleet().data?.repos.find((row) => row.repo === pullRequest.repo)?.permission);
   const { turn, label } = saidOf(pullRequest);
-  if (!writes || turn === 'over' || pullRequest.followed === false) return null;
+  if (!writes || turn === 'over' || pullRequest.unwatched !== null) return null;
   const waits = turn === 'nobody' || label === 'Stuck';
   return (
     <div className="flex flex-wrap items-center gap-2">

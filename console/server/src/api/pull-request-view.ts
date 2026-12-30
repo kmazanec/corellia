@@ -3,7 +3,7 @@
 import type { z } from '@hono/zod-openapi';
 
 import { DEFAULT_SPEND_CEILING_USD, parsePullRequestUrl, quotedText, type PullRequestRecord, type ReviewItem } from '../factory.js';
-import type { JobView } from '../read-model/job-view.js';
+import type { JobStatus, JobView } from '../read-model/job-view.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import type { PullRequest, RevisionInFull } from './pull-request-schemas.js';
 
@@ -14,6 +14,8 @@ type Item = z.infer<typeof RevisionInFull>['items'][number];
 const TEXT_CHARS = 10_000;
 const ANSWER_CHARS = 2_000;
 const LINE_CHARS = 500;
+
+const UNDER_WAY: ReadonlySet<JobStatus> = new Set(['queued', 'running', 'parked']);
 
 export function pullRequestView(record: PullRequestRecord, model: ReadModel): Shown {
   const { openedBy, url, number, branch } = record.pullRequest;
@@ -27,6 +29,7 @@ export function pullRequestView(record: PullRequestRecord, model: ReadModel): Sh
     title: line(origin?.title ?? openedBy),
     openedBy,
     openedAt,
+    beingWritten: origin !== undefined && UNDER_WAY.has(origin.status),
     standing: standing === null || conclusion !== null ? null : { is: standing.is, reason: line(standing.reason), since: standing.since },
     ended: conclusion === null ? null : { as: conclusion.is, by: conclusion.by, at: conclusion.at, reason: conclusion.reason === null ? null : line(conclusion.reason) },
     revisions: record.revisions.map((revision) => {
@@ -37,7 +40,7 @@ export function pullRequestView(record: PullRequestRecord, model: ReadModel): Sh
     }),
     directed: directed === null ? null : { ...directed, by: line(directed.by) },
     money: money(record, model),
-    followed: isFollowed(origin, model),
+    unwatched: whyUnwatched(origin, model),
   };
 }
 
@@ -78,11 +81,13 @@ function money({ pullRequest: { openedBy }, revisions, allowedUsd: added }: Pull
   return { allowedUsd, spentUsd, leftUsd: Math.max(0, allowedUsd - spentUsd) };
 }
 
-function isFollowed(origin: JobView | undefined, model: ReadModel): boolean | null {
+/** A log read without its database says nothing of the repo. */
+function whyUnwatched(origin: JobView | undefined, model: ReadModel): Shown['unwatched'] {
   const queue = origin?.queue;
   if (!queue) return null;
   const repo = model.repos().find((r) => r.githubId === queue.repoId && (queue.orgId === null || r.orgId === queue.orgId));
-  return repo !== undefined && repo.status === 'ready' && repo.followPullRequests;
+  if (repo?.status !== 'ready') return 'repo-not-enabled';
+  return repo.followPullRequests ? null : 'not-followed';
 }
 
 const line = (text: string): string => cut(text, LINE_CHARS);

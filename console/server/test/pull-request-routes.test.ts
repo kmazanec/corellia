@@ -103,7 +103,8 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
       revisions: [{ jobId, round: 1, status: 'queued', items: [{ id: item, kind: 'comment', by: 'ana', check: null, outcome: null }] }],
       directed: null,
       money: { allowedUsd: 10, leftUsd: 10 },
-      followed: true,
+      beingWritten: false,
+      unwatched: null,
     });
     expect(shown[1]!.ended).toMatchObject({ by: 'ben' });
     expect((await list(ana, '?repo=Acme/Widgets')).map((p) => p.number)).toEqual([7, 8]);
@@ -181,7 +182,7 @@ describe.skipIf(!DB_URL)('the pull request API', () => {
 
   it('directs nothing that has ended, and does not promise to go on where pull requests are not followed', async () => {
     await h.console.identity.repos.configure(REPO, { followPullRequests: false }, 'ada');
-    expect((await only()).followed).toBe(false);
+    expect((await only()).unwatched).toBe('not-followed');
     expect(await (await resume(ana)).json()).toEqual({ error: expect.stringContaining('not set to follow pull requests on acme/widgets') });
 
     pull.merge('ben');

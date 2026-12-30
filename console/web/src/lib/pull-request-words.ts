@@ -33,13 +33,21 @@ const ENDINGS: Record<NonNullable<PullRequest['ended']>['as'], Pick<Said, 'tone'
   reverted: { tone: 'bad', label: 'Reverted' },
 };
 
-export function saidOf({ repo, standing, ended, directed, followed }: PullRequest): Said {
+const UNWATCHED: Record<NonNullable<PullRequest['unwatched']>, (repo: string) => string> = {
+  'repo-not-enabled': (repo) => `${repo} is not enabled, so the factory does nothing about its pull requests.`,
+  'not-followed': (repo) => `The factory is set to leave pull requests on ${repo} alone.`,
+};
+
+export function saidOf({ repo, standing, ended, directed, unwatched, beingWritten }: PullRequest): Said {
   if (ended !== null) return { turn: 'over', ...ENDINGS[ended.as], sentence: howItEnded(ended) };
-  if (followed === false) return { ...STANDINGS.stopped, sentence: `The factory does not follow pull requests on ${repo} now.` };
+  if (unwatched !== null) return { ...STANDINGS.stopped, sentence: UNWATCHED[unwatched](repo) };
   // A direction is on record a moment before the look that acts on it.
   const told = directed !== null && directed.at >= (standing?.since ?? 0) ? directed : null;
   if (told?.action === 'stop') return { ...STANDINGS.stopped, sentence: `${told.by} told the factory to leave this pull request alone.` };
-  if (standing === null) return { ...STANDINGS.settling, sentence: 'The factory has not looked at it yet.' };
+  if (standing === null) {
+    const sentence = beingWritten ? 'The job that opened it is still at work. The factory looks at it once that job has ended.' : 'The factory has not looked at it yet.';
+    return { ...STANDINGS.settling, sentence };
+  }
   if (told !== null && standing.is === 'stopped') return { ...STANDINGS.settling, sentence: `${told.by} told the factory to go on, and it is about to look again.` };
   return { ...STANDINGS[standing.is], sentence: standing.reason };
 }
