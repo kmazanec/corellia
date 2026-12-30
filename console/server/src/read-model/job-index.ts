@@ -50,7 +50,10 @@ export interface GoalDetail {
 
 interface Job {
   jobId: string;
+  /** In the log's order, by `seq`. */
   events: StoredEvent[];
+  /** The same events in the order they were ingested. */
+  arrivals: StoredEvent[];
   goalIds: Set<string>;
   summary?: JobSummary;
   tree?: GoalTreeNode;
@@ -67,12 +70,13 @@ export class JobIndex {
     if (jobId === null) return null;
     let job = this.#jobs.get(jobId);
     if (!job) {
-      job = { jobId, events: [], goalIds: new Set() };
+      job = { jobId, events: [], arrivals: [], goalIds: new Set() };
       this.#jobs.set(jobId, job);
     }
     let at = job.events.length;
     while (at > 0 && job.events[at - 1]!.seq > stored.seq) at--;
     job.events.splice(at, 0, stored);
+    job.arrivals.push(stored);
     if (stored.event.type === 'goal-received') job.goalIds.add(stored.event.goalId);
     delete job.summary;
     delete job.tree;
@@ -116,6 +120,20 @@ export class JobIndex {
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /**
+   * A job's events in the order they got here, one that is late among those that
+   * came just before it. The list only grows, so a reader needs no queue of its
+   * own to follow the job, only how far down the list it is.
+   */
+  arrivals(jobId: string): readonly StoredEvent[] {
+    return this.#jobs.get(jobId)?.arrivals ?? [];
+  }
+
+  /** The event at `seq`, when it is one of this job's. */
+  event(jobId: string, seq: number): StoredEvent | undefined {
+    return this.#jobs.get(jobId)?.events.find((s) => s.seq === seq);
   }
 
   /** One goal in a job: its spec, tree node, spend, and every event about it. */

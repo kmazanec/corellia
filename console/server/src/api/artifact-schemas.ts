@@ -7,6 +7,7 @@
 import { z } from '@hono/zod-openapi';
 
 import type { CappedList as CappedListShape, CappedText as CappedTextShape } from '../read-model/artifacts/capped.js';
+import type { FileDiffText } from '../read-model/artifacts/diffs.js';
 import type { JobArtifacts as JobArtifactsShape } from '../read-model/artifacts/job-artifacts.js';
 import { GoalState } from './schemas.js';
 
@@ -44,9 +45,14 @@ const Branch = z.object({
 
 const ChangedFile = z.object({
   path: z.string(),
+  from: z.string().nullable().openapi({ description: 'Where the file was before a rename' }),
   change: z.object({ status: z.enum(['added', 'modified', 'deleted', 'renamed']), additions: z.number().int(), deletions: z.number().int() }).nullable(),
   inScope: z.boolean(),
   goalId: z.string().nullable().openapi({ description: "The goal whose artifact holds the file's content" }),
+  diff: z
+    .enum(['whole', 'cut', 'binary', 'credential-file', 'file-too-large', 'record-full', 'unreadable'])
+    .nullable()
+    .openapi({ description: '`whole` or `cut`: its changed lines can be read. Otherwise why they cannot, or null when the job recorded none' }),
 });
 
 const Changes = z.object({
@@ -125,3 +131,10 @@ export const JobArtifacts: z.ZodType<JobArtifactsShape> = z
 export const ArtifactBody: z.ZodType<CappedTextShape> = z
   .object({ text: z.string(), bytes: z.number().int().openapi({ description: 'Size of the whole body' }), truncated: z.boolean() })
   .openapi('ArtifactBody');
+
+export const FileDiff: z.ZodType<FileDiffText> = z
+  .object({
+    patch: z.string().openapi({ description: 'The hunks of a unified diff, without file headers. A line that may hold a credential says so in place of its text' }),
+    cut: z.boolean().openapi({ description: '`patch` stops before the end of the change' }),
+  })
+  .openapi('FileDiff');

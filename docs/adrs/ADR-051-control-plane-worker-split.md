@@ -81,6 +81,18 @@ is its own statement or comes a few before its transaction commits, so a thousan
 events is far more than others can write meanwhile. A browser that reconnects is replayed
 the 1,000 ids before its last one too; it drops what it has and orders the rest by id.
 
+An event can hold whole files or a transcript. One over 16 KiB of JSON is sent, by the
+streams and by every route that lists events, with its long strings cut, and its long
+lists too when that is not enough. It says so, with its real size and the real length of
+each list. Ids, numbers, and the events themselves are never left out, so the tree,
+states, and spend a browser works out are the same. `GET /jobs/{id}/events/{seq}`
+serves one event whole, behind the same visibility check. The control plane's own
+read-model works from whole events and holds the log in memory.
+
+A stream keeps no queue for its reader. It remembers how far down the job's list of
+arrivals the reader is, and makes a message only when the last one has been taken. A
+reader that takes nothing for 30 seconds is disconnected, and resumes by its last id.
+
 ### Budget
 
 Each job row carries its own envelope. The worker's engine enforces it exactly

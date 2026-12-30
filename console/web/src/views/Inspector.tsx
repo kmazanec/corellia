@@ -5,25 +5,25 @@
 
 import { useMemo } from 'react';
 
-import type { StoredEvent } from '../api/live';
 import { Panel } from '../components/Frame';
 import { StateMark } from '../components/StateMark';
 import { Trace } from '../components/Trace';
-import { costSummary, type GoalTreeNode } from '../factory';
+import { costSummary, type GoalTreeNode, type WireEvent } from '../factory';
 import { clock, count, duration, usd } from '../lib/format';
 
 export interface InspectorProps {
   jobId: string;
   goalId: string | undefined;
   tree: GoalTreeNode;
-  events: StoredEvent[];
+  events: WireEvent[];
   caughtUpAt: number;
 }
 
-export function Inspector({ goalId, tree, events, caughtUpAt }: InspectorProps) {
+export function Inspector({ jobId, goalId, tree, events, caughtUpAt }: InspectorProps) {
   const node = goalId ? find(tree, goalId) : undefined;
   const own = useMemo(() => (goalId ? events.filter((s) => s.event.goalId === goalId) : []), [events, goalId]);
-  const received = own.find((s) => s.event.type === 'goal-received')?.event;
+  const arrival = own.find((s) => s.event.type === 'goal-received');
+  const received = arrival?.event;
   const usage = useMemo(() => (goalId ? costSummary(own.map((s) => s.event)).byGoal[goalId] : undefined), [own, goalId]);
 
   if (!node || received?.type !== 'goal-received') {
@@ -35,6 +35,7 @@ export function Inspector({ goalId, tree, events, caughtUpAt }: InspectorProps) 
   }
 
   const goal = received.goal;
+  const scopeLeftOut = (arrival?.shortened?.lists['goal.scope'] ?? goal.scope.length) - goal.scope.length;
   const calls = own.filter((s) => s.event.type === 'tool-call').length;
 
   return (
@@ -61,11 +62,12 @@ export function Inspector({ goalId, tree, events, caughtUpAt }: InspectorProps) 
             {s}
           </li>
         ))}
+        {scopeLeftOut > 0 ? <li className="font-mono text-[10.5px] text-line-soft">and {count(scopeLeftOut)} more</li> : null}
       </ul>
 
       <div className="ruleline my-4" />
       <p className="annot mb-2">This goal's events · {own.length}</p>
-      <Trace events={own} caughtUpAt={caughtUpAt} showGoal={false} maxHeight={320} />
+      <Trace jobId={jobId} events={own} caughtUpAt={caughtUpAt} showGoal={false} maxHeight={320} />
     </Panel>
   );
 }

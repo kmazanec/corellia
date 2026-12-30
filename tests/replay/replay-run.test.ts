@@ -81,6 +81,14 @@ describe('an unchanged engine', () => {
     expect((await replay(log)).outcome).toEqual({ kind: 'reproduced' });
   });
 
+  it('takes no notice of the diff a sandboxed run leaves', async () => {
+    const log = await record();
+    const file = { path: 'src/a.ts', status: 'added' as const, additions: 1, deletions: 0, inScope: true, patch: '@@ -0,0 +1 @@\n+a' };
+    const result = await replay([...log, { type: 'diff-recorded', at: 9, goalId: ROOT.id, treeId: ROOT.id, diff: { files: [file], total: 1 } }]);
+
+    expect(result.outcome).toEqual({ kind: 'reproduced' });
+  });
+
   it('reproduces a log that stops partway, up to where it stops', async () => {
     const log = await record();
     const cut = log.slice(0, log.findIndex((e) => e.type === 'repair-applied') + 1);

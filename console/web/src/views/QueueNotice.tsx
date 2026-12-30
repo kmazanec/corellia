@@ -8,8 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, Form, Label, TextArea, TextField } from 'react-aria-components';
 
 import { useAnswer, useCancel } from '../api/commands';
-import type { StoredEvent } from '../api/live';
-import type { GoalTreeNode, Job } from '../factory';
+import type { GoalTreeNode, Job, WireEvent } from '../factory';
 import { duration, when } from '../lib/format';
 
 export interface Brief {
@@ -35,7 +34,7 @@ export function QueueNotice({ jobId, job, status, brief, now }: { jobId: string;
 }
 
 /** The brief the job is parked on, if its root is parked. */
-export function latestBrief(events: StoredEvent[], tree: GoalTreeNode | null): Brief | null {
+export function latestBrief(events: WireEvent[], tree: GoalTreeNode | null): Brief | null {
   if (tree?.state !== 'parked') return null;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!.event;

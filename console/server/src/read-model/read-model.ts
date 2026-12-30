@@ -2,28 +2,21 @@
  * The live read-model: the event log folded into a {@link JobIndex}, joined
  * with the job queue's rows and the repo registry, kept current by pulling.
  *
- * Two kinds of subscriber:
- * - {@link ReadModel.subscribe}: every indexed event, with its job, as it
- *   arrives, which is not always in `seq` order.
- * - {@link ReadModel.subscribeJobs}: the id of every job whose view changed,
- *   from a new event, a changed queue row, or a new reason to wait.
+ * {@link ReadModel.subscribeJobs} gives the id of every job whose view changed,
+ * from a new event, a changed queue row, or a new reason to wait. A subscriber is
+ * told that a job moved, and reads what it wants of it from the model.
  *
  * Pulling works against any source. Where Postgres notifications arrive
  * (`corellia_events`, `corellia_jobs`), they only call {@link ReadModel.sync}
  * early; the log and the rows stay the single source of progress.
  */
 
-import type { EventSource, StoredEvent } from '../events/event-source.js';
+import type { EventSource } from '../events/event-source.js';
 import type { HoldReporter, JobHold, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
 import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { JobIndex } from './job-index.js';
 import { jobView, type JobView } from './job-view.js';
 
-export interface IndexedEvent extends StoredEvent {
-  jobId: string;
-}
-
-export type Subscriber = (e: IndexedEvent) => void;
 export type JobSubscriber = (jobId: string) => void;
 
 const PAGE = 1000;
@@ -33,7 +26,6 @@ export class ReadModel {
   readonly #source: EventSource;
   readonly #queue: (JobQueue & HoldReporter) | undefined;
   readonly #registry: Pick<RepoRegistry, 'list'> | undefined;
-  readonly #subscribers = new Set<Subscriber>();
   readonly #jobSubscribers = new Set<JobSubscriber>();
   #records = new Map<string, JobRecord>();
   #holds = new Map<string, JobHold>();
@@ -96,11 +88,6 @@ export class ReadModel {
     return this.#syncing;
   }
 
-  subscribe(fn: Subscriber): () => void {
-    this.#subscribers.add(fn);
-    return () => this.#subscribers.delete(fn);
-  }
-
   subscribeJobs(fn: JobSubscriber): () => void {
     this.#jobSubscribers.add(fn);
     return () => this.#jobSubscribers.delete(fn);
@@ -130,9 +117,7 @@ export class ReadModel {
       for (const stored of page) {
         this.#cursor = Math.max(this.#cursor, stored.seq);
         const jobId = this.index.ingest(stored);
-        if (jobId === null) continue;
-        changed.add(jobId);
-        this.#emit(this.#subscribers, { ...stored, jobId });
+        if (jobId !== null) changed.add(jobId);
       }
     }
     if (this.#queue) {
@@ -146,7 +131,7 @@ export class ReadModel {
       for (const jobId of await this.#pullHolds(this.#queue)) changed.add(jobId);
     }
     if (this.#registry) this.#repos = await this.#registry.list();
-    for (const jobId of changed) this.#emit(this.#jobSubscribers, jobId);
+    for (const jobId of changed) this.#tell(jobId);
   }
 
   /** Ask why queued jobs are waiting. Returns the jobs whose reason changed. */
@@ -158,10 +143,10 @@ export class ReadModel {
     return queued.filter((id) => before.get(id)?.reason !== holds.get(id)?.reason);
   }
 
-  #emit<T>(subscribers: Set<(v: T) => void>, value: T): void {
-    for (const fn of subscribers) {
+  #tell(jobId: string): void {
+    for (const fn of this.#jobSubscribers) {
       try {
-        fn(value);
+        fn(jobId);
       } catch (err) {
         console.error('[console] subscriber failed:', err);
       }

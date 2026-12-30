@@ -5,7 +5,7 @@
  * git diff mode understands, renames included, without touching the real index.
  */
 
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runGit } from './repo-git.js';
@@ -21,13 +21,24 @@ export function snapshotWorkingTree(root: string): string {
   try {
     const indexFile = join(scratch, 'index');
     const realIndex = resolve(root, runGit(root, ['rev-parse', '--git-path', 'index']).trim());
-    // Starting from a copy keeps git's stat cache, so unchanged files are not re-read.
-    if (existsSync(realIndex)) copyFileSync(realIndex, indexFile);
+    if (existsSync(realIndex)) copyIndex(realIndex, indexFile);
     runGit(root, ['add', '--all'], { indexFile });
     return runGit(root, ['write-tree'], { indexFile }).trim();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/**
+ * Starting from a copy keeps git's stat cache, so unchanged files are not re-read.
+ * Git re-reads a file whose times are no older than the index's own, since it may
+ * have been edited just after it was added. The copy keeps the index's time, or such
+ * an edit would pass for no change.
+ */
+function copyIndex(from: string, to: string): void {
+  const { atime, mtime } = statSync(from);
+  copyFileSync(from, to);
+  utimesSync(to, atime, mtime);
 }
 
 /** Diff flags that keep the output independent of the repo's own git settings. */

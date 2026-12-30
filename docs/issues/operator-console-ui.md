@@ -4,7 +4,7 @@ title: "Operator console — a first-party web UI as the human entrypoint into t
 description: Build Corellia's operator console — a co-equal commission-and-observe web app (live job tree fanout, log stream, artifact browser, repo registry, tracing-style debugger) backed by a new read-model/API layer over the event log.
 tags: [ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door]
 timestamp: 2026-06-26
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -223,6 +223,14 @@ The disqualifier: if seeing a run still requires `tail -f out/events.jsonl` or
 - An org's model keys, spend caps, and billing; a factory admin's markup and unbilled usage;
   and the proposals the factory makes, with accepting, editing, and rejecting them.
 
-Remaining: a cap on the size of the events the console streams, a per-file diff (the
-log holds each file's content and line counts, not a patch), and a live proof
-against a real run.
+**2026-12-30 — fixed-pending-live-proof: bounded events and per-file diffs landed**
+([28.21](../iterations/2026-12-30-02-roadmap-wave/21-bounded-events-and-diffs.md)).
+- An event over 16 KiB is streamed and listed shortened, and says so. The trace line
+  opens to the whole event. A browser that stops reading is disconnected, and nothing
+  is kept for it.
+- Each changed file opens to the lines that changed (rest of req. 7). The engine records
+  them when a run ends, pushed or not, with anything that may be a credential withheld.
+
+Remaining proof: one job run by a worker with a real model, followed in a browser from
+commission to end. Its tree and trace move without a reload, a shortened event opens
+whole, and its files show the same changed lines as the branch it pushed.

@@ -75,6 +75,7 @@ function closing(goalId: string, at: number, branch: string, met: boolean): Fact
     { type: 'files-touched', at, goalId, scope: SCOPE, files: MODULE_FILES.flat().map(({ path }) => ({ path, inScope: true })) },
     { type: 'worktree-collected', at, goalId, treeId: goalId, branch, commits: BRANCH_COMMITS },
     { type: 'review-manifest', at, goalId, treeId: goalId, manifest: MANIFEST },
+    { type: 'diff-recorded', at, goalId, treeId: goalId, diff: DIFF },
     { type: 'branch-pushed', at, goalId, treeId: goalId, branch, remote: 'origin' },
     { type: 'pr-opened', at, goalId, treeId: goalId, branch, url: 'https://github.com/acme/widgets/pull/42' },
   ];
@@ -103,11 +104,21 @@ function closing(goalId: string, at: number, branch: string, met: boolean): Fact
       outcome: met ? 'done' : 'halt-no-progress',
       diffDigest: unmet,
     },
-    ...(met ? collected : [{ type: 'worktree-preserved', at, goalId, treeId: goalId, branch, path: `/srv/corellia/worktrees/${goalId}`, reason: 'tree blocked: an acceptance criterion is not met' } as const]),
+    ...(met
+      ? collected
+      : [
+          { type: 'diff-recorded', at, goalId, treeId: goalId, diff: DIFF } as const,
+          { type: 'worktree-preserved', at, goalId, treeId: goalId, branch, path: `/srv/corellia/worktrees/${goalId}`, reason: 'tree blocked: an acceptance criterion is not met' } as const,
+        ]),
   ];
 }
 
-const MODULE_FILES = [
+interface ModuleFile {
+  path: string;
+  content: string;
+}
+
+const MODULE_FILES: ModuleFile[][] = [
   [
     {
       path: 'src/ingress/rate-limit.ts',
@@ -128,15 +139,47 @@ const LEARNED = [
   'The clock is injected, so the tests run a minute of traffic in a few milliseconds.',
 ];
 
+const [LIMITER, SERVER, LIMITER_TEST, README] = MODULE_FILES.flat() as [ModuleFile, ModuleFile, ModuleFile, ModuleFile];
+
+const CHANGED = [
+  { path: LIMITER.path, status: 'added' as const, additions: 6, deletions: 0, inScope: true, patch: addedWhole(LIMITER.content) },
+  {
+    path: SERVER.path,
+    status: 'modified' as const,
+    additions: 5,
+    deletions: 2,
+    inScope: true,
+    patch: `@@ -39,7 +39,10 @@
+ export async function accept(request: Request): Promise<Response> {
+   const body = await request.text();
+-  if (!verify(body, request.headers)) return refuse();
+-  await queue.put(body);
++  const key = verify(body, request.headers);
++  if (key === null) return refuse();
++  if (!take(bucketFor(key))) {
++    return new Response('<h1>Too many requests</h1>', { status: 429, headers: { 'Retry-After': '60' } });
++  }
+   return new Response(null, { status: 202 });
+ }
+ `,
+  },
+  { path: LIMITER_TEST.path, status: 'added' as const, additions: 4, deletions: 0, inScope: true, patch: addedWhole(LIMITER_TEST.content) },
+  {
+    path: README.path,
+    status: 'modified' as const,
+    additions: 1,
+    deletions: 1,
+    inScope: true,
+    patch: `@@ -18,3 +18,3 @@\n ## Settings\n \n-Every webhook with a good signature is accepted.\n+${README.content.trimEnd()}`,
+  },
+];
+
+const DIFF = { files: CHANGED, total: CHANGED.length };
+
 const MANIFEST = {
   scope: SCOPE,
   scopeConforms: true,
-  files: [
-    { path: 'src/ingress/rate-limit.ts', status: 'added' as const, additions: 48, deletions: 0, inScope: true },
-    { path: 'src/ingress/server.ts', status: 'modified' as const, additions: 9, deletions: 2, inScope: true },
-    { path: 'tests/ingress/rate-limit.test.ts', status: 'added' as const, additions: 61, deletions: 0, inScope: true },
-    { path: 'README.md', status: 'modified' as const, additions: 3, deletions: 1, inScope: true },
-  ],
+  files: CHANGED.map(({ patch: _patch, ...file }) => file),
   symbols: [{ path: 'src/ingress/rate-limit.ts', added: ['bucketFor'], removed: [], changed: [] }],
   contracts: ['src/ingress/server.ts'],
   tests: { files: ['tests/ingress/rate-limit.test.ts'], casesAdded: 4, casesRemoved: 0 },
@@ -150,6 +193,12 @@ const ROOT_REPORT: Partial<Report> = {
 function moduleReport(index: number): Partial<Report> {
   const files = MODULE_FILES[index % MODULE_FILES.length]!;
   return { artifact: { kind: 'files', files }, proof: ['npm run test: passed'], learned: LEARNED[index % LEARNED.length]! };
+}
+
+/** The diff of a file that was not there before. */
+function addedWhole(content: string): string {
+  const lines = content.trimEnd().split('\n');
+  return [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`)].join('\n');
 }
 
 function report(parts: Partial<Report>): Report {

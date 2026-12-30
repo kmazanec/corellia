@@ -5,6 +5,7 @@
 
 import type { FactoryEvent } from '../../factory.js';
 import { capLine, capLines, capList, type CappedList } from './capped.js';
+import { diffState, recordedDiffs, type DiffState } from './diffs.js';
 import { carriers } from './emissions.js';
 import { reviewOf } from './payloads.js';
 
@@ -27,11 +28,15 @@ export interface Branch {
 
 export interface ChangedFile {
   path: string;
+  /** Where the file was before a rename. */
+  from: string | null;
   /** Null when the job recorded only which files it touched. */
   change: { status: 'added' | 'modified' | 'deleted' | 'renamed'; additions: number; deletions: number } | null;
   inScope: boolean;
   /** The goal whose artifact holds the file's content, when one does. */
   goalId: string | null;
+  /** Whether its changed lines can be read, or why not. Null when the job recorded no lines at all. */
+  diff: DiffState | null;
 }
 
 export interface Changes {
@@ -40,6 +45,9 @@ export interface Changes {
   contracts: string[];
   tests: { casesAdded: number; casesRemoved: number; removedCases: string[] } | null;
 }
+
+/** A changed file as any of the accounts of it has it. */
+type Listed = Pick<ChangedFile, 'path' | 'inScope'> & (NonNullable<ChangedFile['change']> | { status?: undefined });
 
 export function branches(events: readonly FactoryEvent[]): CappedList<Branch> {
   const byName = new Map<string, Branch>();
@@ -73,20 +81,37 @@ export function branches(events: readonly FactoryEvent[]): CappedList<Branch> {
   return capList([...byName.values()], MAX_BRANCHES, (branch) => ({ ...branch, name: capLine(branch.name), pullRequests: branch.pullRequests.slice(0, MAX_PULL_REQUESTS) }));
 }
 
-/** What the job changed, from its review manifest or, without one, the list of files it touched. */
+/**
+ * What the job changed, from the fullest account there is: the review manifest of
+ * work that was gathered, the diff of work that was not, or the list of files touched.
+ */
 export function changes(events: readonly FactoryEvent[]): Changes | null {
   const manifest = events.filter((e) => e.type === 'review-manifest').at(-1);
   const touched = events.filter((e) => e.type === 'files-touched').at(-1);
-  if (manifest === undefined && touched === undefined) return null;
+  const diffs = recordedDiffs(events);
+  if (manifest === undefined && diffs === null && touched === undefined) return null;
+  const review = manifest && reviewOf(manifest);
+  const files: Listed[] = review?.files ?? diffs?.files ?? touched!.files;
   const holder = carriers(events);
-  const line = (path: string, inScope: boolean, change: ChangedFile['change']): ChangedFile => ({ path: capLine(path), change, inScope, goalId: holder.get(path) ?? null });
-  if (manifest === undefined) {
-    return { files: capList(touched!.files, MAX_CHANGED, (f) => line(f.path, f.inScope, null)), contracts: [], tests: null };
-  }
-  const { files, contracts, tests } = reviewOf(manifest);
+  const diffByPath = new Map(diffs?.files.map((file) => [file.path, file]));
+  const line = (file: Listed): ChangedFile => {
+    const diff = diffByPath.get(file.path);
+    return {
+      path: capLine(file.path),
+      from: diff?.from === undefined ? null : capLine(diff.from),
+      change: file.status === undefined ? null : { status: file.status, additions: file.additions, deletions: file.deletions },
+      inScope: file.inScope,
+      goalId: holder.get(file.path) ?? null,
+      // A very large change lists only its first files' lines.
+      diff: diff ? diffState(diff) : diffs && diffs.total > diffs.files.length ? 'record-full' : null,
+    };
+  };
+  const list = capList(files, MAX_CHANGED, line);
   return {
-    files: capList(files, MAX_CHANGED, ({ path, inScope, status, additions, deletions }) => line(path, inScope, { status, additions, deletions })),
-    contracts: capLines(contracts),
-    tests: tests && { casesAdded: tests.casesAdded, casesRemoved: tests.casesRemoved, removedCases: capLines(tests.removedCases.map((c) => `${c.path}: ${c.name}`)) },
+    files: review || !diffs ? list : { ...list, total: diffs.total },
+    contracts: review ? capLines(review.contracts) : [],
+    tests: review?.tests
+      ? { casesAdded: review.tests.casesAdded, casesRemoved: review.tests.casesRemoved, removedCases: capLines(review.tests.removedCases.map((c) => `${c.path}: ${c.name}`)) }
+      : null,
   };
 }

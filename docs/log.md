@@ -16,6 +16,10 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Bounded events and per-file diffs** landed in the console. Large events go out
+  shortened, with the whole one on demand, and each changed file opens to its changed
+  lines, credentials withheld. `operator-console-ui` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/21-bounded-events-and-diffs.md).
 - **A job names its model key, and a repo can be removed.** Org admins see which stored key
   a job ran on. Removing a repo ends its waiting jobs, and workers delete their clones of it.
   `org-model-api-keys` and `repo-selection-and-on-demand-workers` → fixed-pending-live-proof.

@@ -4,8 +4,8 @@
  * - {@link useFloor}: every job and the fleet, seeded by the dashboard
  *   stream's snapshot and patched by its `job` and `fleet` messages. Jobs sit
  *   in the Query cache, so a command's response and the stream update one place.
- * - {@link useJobEvents}: one job's full event history, replayed and then
- *   followed, plus its queue view. The goal tree and spend are folded from the
+ * - {@link useJobEvents}: one job's event history, replayed and then followed,
+ *   plus its queue view. A large event comes shortened. The goal tree and spend are folded from the
  *   events in the browser with the factory's own projections, so the tree
  *   moves the instant an event lands.
  */
@@ -13,17 +13,12 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
-import { costSummary, projectGoalTree, type FactoryEvent, type Fleet, type GoalTreeNode, type Job } from '../factory';
+import { costSummary, projectGoalTree, type Fleet, type GoalTreeNode, type Job, type WireEvent } from '../factory';
 import { api, json } from './client';
 import { openStream, type LinkState } from './sse';
 
 export const JOBS_KEY = ['jobs'] as const;
 export const FLEET_KEY = ['fleet'] as const;
-
-export interface StoredEvent {
-  seq: number;
-  event: FactoryEvent;
-}
 
 const byActivity = (a: Job, b: Job) => b.lastEventAt - a.lastEventAt || b.lastSeq - a.lastSeq || a.jobId.localeCompare(b.jobId);
 
@@ -71,7 +66,7 @@ export function useFloor(): { jobs: Job[] | undefined; fleet: Fleet | undefined;
 export interface JobLive {
   /** The job as the control plane sees it; undefined until the stream says. */
   job: Job | undefined;
-  events: StoredEvent[];
+  events: WireEvent[];
   /** Events with a seq above this arrived live, after the replay caught up. */
   caughtUpAt: number;
   tree: GoalTreeNode | null;
@@ -82,7 +77,7 @@ export interface JobLive {
 
 export function useJobEvents(jobId: string): JobLive {
   const queryClient = useQueryClient();
-  const [events, setEvents] = useState<StoredEvent[]>([]);
+  const [events, setEvents] = useState<WireEvent[]>([]);
   const [job, setJob] = useState<Job | undefined>(() => queryClient.getQueryData<Job[]>(JOBS_KEY)?.find((j) => j.jobId === jobId));
   const [caughtUpAt, setCaughtUpAt] = useState(Number.POSITIVE_INFINITY);
   const [link, setLink] = useState<LinkState>('connecting');
@@ -92,7 +87,7 @@ export function useJobEvents(jobId: string): JobLive {
     setEvents([]);
     setCaughtUpAt(Number.POSITIVE_INFINITY);
     setMissing(false);
-    let buffer: StoredEvent[] = [];
+    let buffer: WireEvent[] = [];
     // A stream that reconnects repeats a few events, and one may come after others with a higher seq.
     const seen = new Set<number>();
     const flush = window.setInterval(() => {
@@ -106,7 +101,7 @@ export function useJobEvents(jobId: string): JobLive {
       onMissing: () => setMissing(true),
       onMessage: (msg) => {
         if (msg.event === 'event') {
-          const stored = JSON.parse(msg.data) as StoredEvent;
+          const stored = JSON.parse(msg.data) as WireEvent;
           if (seen.has(stored.seq)) return;
           seen.add(stored.seq);
           buffer.push(stored);

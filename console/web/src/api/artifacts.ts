@@ -1,4 +1,4 @@
-/** What a job produced, and the bodies of single files, fetched when they are opened. */
+/** What a job produced, and the bodies and diffs of single files, fetched when they are opened. */
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
@@ -35,5 +35,13 @@ export function useArtifactBody(jobId: string, goalId: string, path: string | un
   return useQuery({
     queryKey: ['artifact-body', jobId, goalId, path, version],
     queryFn: async () => json(await api.jobs[':jobId'].artifacts.body.$get({ param: { jobId }, query: path === undefined ? { goalId } : { goalId, path } })),
+  });
+}
+
+/** The lines the job changed in one file. `version` changes when the job has news. */
+export function useFileDiff(jobId: string, path: string, version: number | string) {
+  return useQuery({
+    queryKey: ['artifact-diff', jobId, path, version],
+    queryFn: async () => json(await api.jobs[':jobId'].artifacts.diff.$get({ param: { jobId }, query: { path } })),
   });
 }

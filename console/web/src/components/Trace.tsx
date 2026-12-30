@@ -6,13 +6,14 @@
 
 import { useLayoutEffect, useRef } from 'react';
 
-import type { StoredEvent } from '../api/live';
+import type { WireEvent } from '../factory';
 import { describeEvent } from '../lib/describe-event';
 import { clock } from '../lib/format';
+import { WholeEvent } from './WholeEvent';
 
 const SHOWN = 600;
 
-export function Trace({ events, caughtUpAt, showGoal, maxHeight = 460 }: { events: StoredEvent[]; caughtUpAt: number; showGoal: boolean; maxHeight?: number }) {
+export function Trace({ jobId, events, caughtUpAt, showGoal, maxHeight = 460 }: { jobId: string; events: WireEvent[]; caughtUpAt: number; showGoal: boolean; maxHeight?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const shown = events.length > SHOWN ? events.slice(-SHOWN) : events;
@@ -39,16 +40,17 @@ export function Trace({ events, caughtUpAt, showGoal, maxHeight = 460 }: { event
       {events.length > SHOWN ? (
         <p className="annot pb-1">{events.length - SHOWN} earlier events not shown</p>
       ) : null}
-      {shown.map(({ seq, event }) => {
-        const d = describeEvent(event);
+      {shown.map(({ seq, event, shortened }) => {
+        const d = describeEvent(event, shortened?.lists);
         return (
           <div key={seq} className={`trace-line ${seq > caughtUpAt ? 'fresh' : ''}`} data-tone={d.tone}>
             <span className="t-time">{clock(event.at)}</span>
-            <span className="t-text">
+            <div className="t-text">
               <span className="t-kind">{d.kind}</span>
               {showGoal ? <span className="mr-2 text-line-soft/70">{event.goalId}</span> : null}
               {d.text}
-            </span>
+              {shortened ? <WholeEvent jobId={jobId} seq={seq} size={shortened.bytes} /> : null}
+            </div>
           </div>
         );
       })}

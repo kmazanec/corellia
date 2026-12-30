@@ -58,14 +58,20 @@ const RegionFacts = z.object({
   facts: z.array(z.object({ claim: z.string(), confidence: z.string(), anchors: z.array(z.object({ path: z.string(), line: z.number() })) })),
 });
 
-const ReviewFiles = z.array(
-  z.object({ path: z.string(), status: z.enum(['added', 'modified', 'deleted', 'renamed']), additions: z.number(), deletions: z.number(), inScope: z.boolean() }),
-);
+const ReviewFile = z.object({ path: z.string(), status: z.enum(['added', 'modified', 'deleted', 'renamed']), additions: z.number(), deletions: z.number(), inScope: z.boolean() });
+const ReviewFiles = z.array(ReviewFile);
+const FileDiff = ReviewFile.extend({
+  from: z.string().optional().catch(undefined),
+  patch: z.string().optional().catch(undefined),
+  cut: z.boolean().optional().catch(undefined),
+  omitted: z.enum(['binary', 'credential-file', 'file-too-large', 'record-full', 'unreadable']).optional().catch(undefined),
+});
 const TestDelta = z.object({ casesAdded: z.number(), casesRemoved: z.number(), removedCases: z.array(z.object({ path: z.string(), name: z.string() })).catch([]) });
 
 export type ReportPayload = z.infer<typeof Report>;
 export type ArtifactPayload = z.infer<typeof Artifact>;
 export type CriterionPayload = z.infer<typeof Criterion>;
+export type FileDiffPayload = z.infer<typeof FileDiff>;
 
 type Of<T extends FactoryEvent['type']> = Extract<FactoryEvent, { type: T }>;
 
@@ -85,3 +91,4 @@ export const reviewOf = (e: Of<'review-manifest'>) => ({
   contracts: e.manifest.contracts,
   tests: TestDelta.safeParse(e.manifest.tests).data ?? null,
 });
+export const diffOf = (e: Of<'diff-recorded'>): FileDiffPayload[] => e.diff.files.flatMap((file) => FileDiff.safeParse(file).data ?? []);
