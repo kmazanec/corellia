@@ -18,7 +18,7 @@ import { isSource } from '../library/file-kinds.js';
 import { PLAIN_DIFF, snapshotWorkingTree } from '../library/git-snapshot.js';
 import { runGit } from '../library/repo-git.js';
 import { scanOptionsFor } from '../library/secret-diff.js';
-import { credentialSpans, isWithheldPath } from '../library/semantic-search/withheld.js';
+import { credentialLines, isWithheldPath, WITHHELD_LINE } from '../library/semantic-search/withheld.js';
 import { readHunks, type DiffLine } from '../library/unified-diff.js';
 import { reviewFile } from './review-manifest.js';
 
@@ -30,8 +30,6 @@ const TREE_MAX = 256 * 1024;
 const MAX_FILES = 200;
 /** The largest file, on either side, that is read. */
 const READ_MAX_BYTES = 2 * 1024 * 1024;
-
-const WITHHELD = '[withheld: this line may hold a credential]';
 
 type Recorded = Pick<FileDiff, 'patch' | 'cut'> | { omitted: DiffOmission };
 
@@ -95,12 +93,12 @@ function linesOf(root: string, { base, head }: { base: string; head: string }, f
   } catch {
     return { omitted: 'unreadable' };
   }
-  const secretBefore = credentialLines(before, file.basePath);
-  const secretAfter = credentialLines(after, file.path);
+  const secretBefore = credentialLines(before, scanOptionsFor(file.basePath));
+  const secretAfter = credentialLines(after, scanOptionsFor(file.path));
   const mayBeSecret = (line: DiffLine) => secretBefore.has(line.before ?? 0) || secretAfter.has(line.after ?? 0);
   const lines = readHunks(diff).flatMap((hunk) => [
     hunk.header,
-    ...hunk.lines.map((line) => (line.sign === '\\' ? `\\ ${line.text}` : `${line.sign}${mayBeSecret(line) ? WITHHELD : shortLine(line.text)}`)),
+    ...hunk.lines.map((line) => (line.sign === '\\' ? `\\ ${line.text}` : `${line.sign}${mayBeSecret(line) ? WITHHELD_LINE : shortLine(line.text)}`)),
   ]);
   return fitting(lines, max);
 }
@@ -117,15 +115,6 @@ function fitting(lines: readonly string[], max: number): Recorded {
 
 function shortLine(text: string): string {
   return text.length <= LINE_MAX ? text : `${text.slice(0, LINE_MAX)}… [${text.length - LINE_MAX} more characters]`;
-}
-
-/** The numbers of the lines that hold any part of something shaped like a credential. */
-function credentialLines(content: string, path: string): Set<number> {
-  const lines = new Set<number>();
-  for (const { startLine, endLine } of credentialSpans(content, scanOptionsFor(path))) {
-    for (let line = startLine; line <= endLine; line++) lines.add(line);
-  }
-  return lines;
 }
 
 /** The size of every blob the files name. One git cannot find, or that is not a file's content, is left out. */

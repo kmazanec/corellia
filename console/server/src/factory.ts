@@ -76,12 +76,33 @@ export {
   type Triage,
   type TriagePolicy,
 } from '../../../src/triage/triage.js';
+export type { ItemOutcome, PrConclusion, PrStanding, PullRequestRef, ReviewItem, RevisePrSpec } from '../../../src/contract/pull-request.js';
+export {
+  conclude,
+  criteriaOf,
+  decide,
+  nextRound,
+  parsePullRequestUrl,
+  REVERT_WINDOW_MS,
+  revertsIn,
+  revisionCommission,
+  type CheckSnapshot,
+  type Direction,
+  type Feedback,
+  type LandedCommit,
+  type PrDecision,
+  type PullRequestRecord,
+  type PullRequestSnapshot,
+  type Revert,
+  type RevisionTerms,
+} from '../../../src/pull-requests/index.js';
 export { ANY_REPO, TERMINAL_JOB_STATES } from '../../../src/contract/jobs.js';
 export { MemoryJobQueue } from '../../../src/substrate/memory-job-queue.js';
 export { ensureJobSchema } from '../../../src/substrate/job-schema.js';
 export { insertJob } from '../../../src/substrate/pg-enqueue.js';
 export { openPool } from '../../../src/substrate/pg-pool.js';
 export { proposalChanges, readProposals, type ProposalFilter } from '../../../src/substrate/pg-proposal-log.js';
+export { readPullRequests, type PullRequestFilter } from '../../../src/substrate/pg-pull-requests.js';
 export { pgText } from '../../../src/substrate/pg-text.js';
 export { PgWorkerLink } from '../../../src/substrate/pg-worker-link.js';
 export { ensureControlPlaneSchema } from '../../../src/substrate/control-plane-schema.js';

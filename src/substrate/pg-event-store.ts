@@ -29,6 +29,7 @@ import { parseFactoryEvent } from '../contract/event-parser.js';
 import { applySchema } from './apply-schema.js';
 import { openPool } from './pg-pool.js';
 import { PROPOSAL_LOG_DDL } from './pg-proposal-log.js';
+import { PULL_REQUEST_LOG_DDL } from './pg-pull-requests.js';
 import { withinScope, type ReadScope } from './pg-read-scope.js';
 import { pgJson, pgText } from './pg-text.js';
 
@@ -47,6 +48,7 @@ const EVENTS_DDL = [
      ADD COLUMN IF NOT EXISTS worker_id text`,
   `CREATE INDEX IF NOT EXISTS corellia_events_job_id ON corellia_events (job_id)`,
   ...PROPOSAL_LOG_DDL,
+  ...PULL_REQUEST_LOG_DDL,
 ];
 
 /** Create the log's table and its indexes. Idempotent; every process may run it at start, at the same time. */
