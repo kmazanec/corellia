@@ -106,6 +106,15 @@ describe('secret-value gate on push', () => {
     expect(secretValueRefusal(tree)).toContain('src/client.ts:1');
   });
 
+  it('reads a repo that ignores its installed dependencies, and leaves them unread', () => {
+    const tree = repoWith({ '.gitignore': 'node_modules\n', 'package.json': '{}\n' });
+    write(tree.root, 'node_modules/dep/index.js', LEAK);
+    expect(secretValueRefusal(tree)).toBeNull();
+
+    write(tree.root, 'src/client.ts', LEAK);
+    expect(secretValueRefusal(tree)).toContain('src/client.ts:1');
+  });
+
   it('refuses when git cannot produce the diff', () => {
     const tree = repoWith({ 'README.md': '# app\n' });
     expect(secretValueRefusal({ root: tree.root, baseSha: 'f'.repeat(40) })).toContain('could not read the diff');

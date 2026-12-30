@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Greenfield and the deploy kit** landed (ADR-059). `greenfield: true` takes an
+  empty directory to a scaffolded, test-green branch; `prepare-deploy` writes a
+  config, a script, and a checklist that a human runs. `greenfield-bootstrap` →
+  fixed-pending-live-proof; `deployment-to-live-url` → partially-fixed (a provider
+  adapter remains). [Detail](iterations/2026-12-30-02-roadmap-wave/06-greenfield-and-deploy-kit.md).
 - **Four deterministic gates** landed (live proof pending): a secret-value scan on
   build leaves, pushes, and emission; risk matching by path segment; a review
   manifest in the log and the PR body; and grounded criterion anchors that may move

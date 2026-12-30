@@ -133,6 +133,11 @@ Artifacts land in `out/live/`; the full event log at `out/live/events.jsonl`.
 The script also runs a smoke test of the produced CLI and prints a brain-call
 summary (decide / produce / judge / repair counts).
 
+**Starting a new project** — a commission with `greenfield: true` takes an empty
+directory to a branch with a scaffolded, tested project
+([commissions/README.md](commissions/README.md#starting-from-an-empty-directory),
+[ADR-059](docs/adrs/ADR-059-first-commit-and-last-mile.md)).
+
 A small tree like this typically issues 10–20 model calls. `corellia logs --cost`
 prints what a run spent.
 

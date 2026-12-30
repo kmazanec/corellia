@@ -12,6 +12,7 @@ import {
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
 import { normalizeSplit, validateSplit } from '../split-validation.js';
+import { sequenceScaffoldFirst } from './scaffold-first.js';
 import {
   mustDecomposeCorrectionContext,
   rejectedSplitSatisfyReport,
@@ -45,6 +46,8 @@ export async function acceptSplitDecision(params: {
   now: () => number;
   repoRoot?: string;
   knowledge?: KnowledgeCoverageGateway;
+  /** The target repo has no project yet, so the split must scaffold one first. */
+  emptyTarget?: boolean;
   goldenCapture: boolean;
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
@@ -67,11 +70,13 @@ export async function acceptSplitDecision(params: {
     params.registry.has(type) ? params.registry.get(type) : undefined;
 
   while (decision.kind === 'split') {
-    // Mend what is mechanically repairable before validating: judge children, and
+    // Mend what is mechanically repairable before validating: judge children,
     // budgetShares given as relative weights (five children at 1.0 each) rather
-    // than fractions of the whole. Neither is worth a re-decide.
-    decision = { ...decision, children: normalizeSplit(decision.children, resolveType) };
-    const structErr = validateSplit(decision.children, resolveType);
+    // than fractions of the whole, and missing waits on a new project's scaffold.
+    // None is worth a re-decide.
+    const sequenced = sequenceScaffoldFirst(normalizeSplit(decision.children, resolveType), params);
+    decision = { ...decision, children: sequenced.children };
+    const structErr = sequenced.problem ?? validateSplit(decision.children, resolveType);
     if (structErr !== null) {
       budget = await debitAttempt({
         budget,

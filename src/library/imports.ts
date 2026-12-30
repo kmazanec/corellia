@@ -450,7 +450,7 @@ export function scanImports(root: string, opts: ScanOptions = {}): ImportGraph {
  * convention: contains .test. or .spec., or lives under a test directory
  * (tests/, test/, __tests__/, spec/).
  */
-function isTestFile(relPath: string): boolean {
+export function isTestFile(relPath: string): boolean {
   const lower = relPath.toLowerCase();
   if (lower.includes('.test.') || lower.includes('.spec.')) return true;
   const parts = lower.split('/');

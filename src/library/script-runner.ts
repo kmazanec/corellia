@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { access } from 'node:fs/promises';
 import type { ScriptResult } from '../contract/tool.js';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
+import { CONFIRM_FLAG } from './deploy-kit/spec.js';
 import {
   instantScriptFailure,
   runCapturedProcess,
@@ -188,6 +189,8 @@ const NETWORK_COMMAND_PATTERNS: ReadonlyArray<RegExp> = [
   /\bgo\s+(get|install)\b/,
   /\bbrew\s+install\b/,
   /\bapt(-get)?\s+install\b/,
+  // A deploy script's confirmation is a human's to give.
+  new RegExp(`${CONFIRM_FLAG}\\b`),
 ];
 
 /** Returns the matched blocked verb if the command reaches the network, else null. */

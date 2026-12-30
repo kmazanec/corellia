@@ -156,6 +156,20 @@ function ensureGitignored(repoRoot: string): void {
 // openTreeWorktree
 // ---------------------------------------------------------------------------
 
+function headSha(repoRoot: string): string {
+  try {
+    return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', 'HEAD'], {
+      stdio: 'pipe', encoding: 'utf-8',
+    }).trim();
+  } catch (err) {
+    const reason = (err as { stderr?: string }).stderr?.trim() || String(err);
+    throw new Error(
+      `Cannot open a tree in "${repoRoot}": it has no commit to branch from (${reason}). ` +
+        'To start a project in an empty directory, commission it with "greenfield": true.',
+    );
+  }
+}
+
 /**
  * Create a git worktree on a fresh branch under <repoRoot>/.corellia/worktrees/<treeId>/,
  * ensure .corellia/worktrees is gitignored via .git/info/exclude (never touches a
@@ -163,6 +177,9 @@ function ensureGitignored(repoRoot: string): void {
  *
  * Returns { treeId, branch, root } where root is the absolute worktree path a
  * future broker will bind to as its sandbox root.
+ *
+ * @throws When `repoRoot` has no commit to branch from. Nothing is written in
+ *   that case, so a mistyped path never gains a `.git` directory.
  */
 export async function openTreeWorktree(
   repoRoot: string,
@@ -170,24 +187,17 @@ export async function openTreeWorktree(
   store: EventStore,
   deadlineMs?: number,
 ): Promise<{ treeId: string; branch: string; root: string; baseSha: string }> {
+  // The commit the new branch will fork from = the repo's current HEAD. Captured
+  // so the hollow-emit gate can diff against it rather than the moving HEAD (which
+  // milestone round commits advance).
+  const baseSha = headSha(repoRoot);
+
   const treeId = nextAttemptName(repoRoot, sanitizeTreeId(rootGoalId));
   const branch = `tree/${treeId}`;
   const root = join(repoRoot, '.corellia', 'worktrees', treeId);
 
   // Ensure .corellia/worktrees is gitignored before creating the directory.
   ensureGitignored(repoRoot);
-
-  // The commit the new branch will fork from = the repo's current HEAD. Captured
-  // so the hollow-emit gate can diff against it rather than the moving HEAD (which
-  // milestone round commits advance). Empty string if the repo has no commits yet.
-  let baseSha = '';
-  try {
-    baseSha = execFileSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], {
-      stdio: 'pipe', encoding: 'utf-8',
-    }).trim();
-  } catch {
-    baseSha = '';
-  }
 
   // Create the worktree on a new branch.
   // execFileSync with args-array (no shell string).

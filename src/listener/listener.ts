@@ -36,6 +36,7 @@ import { externalNeedsProblem } from '../library/external-needs.js';
 import { treeSpendUsd } from '../eventlog/tree-spend.js';
 import type { CommissionInput, StandingEnvelope } from '../contract/brief.js';
 import { improvementCommission, isImprovementCommission, recordRoutedBlockers } from './improvement-commission.js';
+import { bootstrapTarget, declaredScriptsFor } from './greenfield.js';
 import { scopesOverlap } from './scope-overlap.js';
 
 // ── Public input types ────────────────────────────────────────────────────────
@@ -190,6 +191,9 @@ export class Listener {
    * every declared entry point exists on disk. A missing entry bounces
    * immediately with zero subtree spend.
    *
+   * A `greenfield` input gives its empty target repo a first commit before
+   * admission; a target that is not plainly empty bounces the same way.
+   *
    * Returns a promise that resolves when the tree completes (or parks — parked
    * intents resolve immediately with the blocked report so the caller knows the
    * human question, and the intent surfaces in status().parked).
@@ -203,27 +207,21 @@ export class Listener {
       const problem = externalNeedsProblem(input.external);
       if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
     }
+    if (input.greenfield === true) {
+      // The tree creates its declared scripts, so there is no entry point to verify.
+      return Promise.resolve().then(() => {
+        bootstrapTarget(input, this.repoRoot);
+        return this.admit(input);
+      });
+    }
     const repoRoot = input.repoRoot ?? this.repoRoot;
     if (input.declaredScripts !== undefined && repoRoot !== undefined) {
       const { declaredScripts } = input;
-      return verifyEntryPoints(repoRoot, declaredScripts).then((check) => {
-        if (!check.ok) {
-          return Promise.reject(new Error(check.reason));
-        }
-        if (!this.hasConflict(input.scope)) {
-          return this.runIntent(input, []);
-        }
-        return new Promise<Report>((resolve, reject) => {
-          this.waitQueue.push({ input, extraMemories: [], resolve, reject });
-        });
-      });
+      return verifyEntryPoints(repoRoot, declaredScripts).then((check) =>
+        check.ok ? this.admit(input) : Promise.reject(new Error(check.reason)),
+      );
     }
-    if (!this.hasConflict(input.scope)) {
-      return this.runIntent(input, []);
-    }
-    return new Promise<Report>((resolve, reject) => {
-      this.waitQueue.push({ input, extraMemories: [], resolve, reject });
-    });
+    return this.admit(input);
   }
 
   // ── answer ────────────────────────────────────────────────────────────────
@@ -401,6 +399,14 @@ export class Listener {
 
   // ── internals ────────────────────────────────────────────────────────────
 
+  /** Run a commission now, or queue it behind the reservation it overlaps. */
+  private admit(input: CommissionInput): Promise<Report> {
+    if (!this.hasConflict(input.scope)) return this.runIntent(input, []);
+    return new Promise<Report>((resolve, reject) => {
+      this.waitQueue.push({ input, extraMemories: [], resolve, reject });
+    });
+  }
+
   /** True if any active reservation overlaps the given scope. */
   private hasConflict(scope: string[]): boolean {
     for (const reserved of this.reservations.values()) {
@@ -427,6 +433,7 @@ export class Listener {
   ): Promise<Report> {
     this.reservations.set(input.id, input);
 
+    const declaredScripts = declaredScriptsFor(input);
     const rootGoal = {
       id: input.id,
       type: input.rootType ?? 'deliver-intent',
@@ -444,7 +451,7 @@ export class Listener {
         : {}),
       // The commission's own check vocabulary rides the root goal; the engine
       // layers it over its default sandbox for this tree only.
-      ...(input.declaredScripts !== undefined ? { declaredScripts: input.declaredScripts } : {}),
+      ...(declaredScripts !== undefined ? { declaredScripts } : {}),
       ...(input.declaredCaptures !== undefined ? { declaredCaptures: input.declaredCaptures } : {}),
       ...(input.external !== undefined ? { external: input.external } : {}),
     };

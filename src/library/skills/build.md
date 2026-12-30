@@ -1,4 +1,4 @@
-The build family turns a spec into a verifiable artifact. Three members, one
+The build family turns a spec into a verifiable artifact. Four members, one
 rhythm: work in chunks (build-and-test slices), each chunk ending in one
 tickable item that names its impacted test targets. Within each chunk the
 batched rhythm is: write → run once → fix all failures → run once. Aim for
@@ -23,6 +23,37 @@ maintains, the tradeoff it embodies, the edge case it guards. Never transcribe
 the code into prose. Run the timeless-comment grep before declaring done: if a
 comment references a goal ID, an iteration name, or factory-internal language,
 delete it.
+
+## scaffold-project
+
+The repo is empty. You write its first project files: the least that installs,
+typechecks, and tests green around one contract. Everything after you builds on
+this, so plain beats clever and nothing speculative goes in.
+
+Write, in this order:
+
+1. The manifest, defining every script named in the spec's `scripts`. Each value
+   there is a declared script name, normally the `package.json` script of the same
+   name; if `run_script` reports a missing script, define the one it asks for. The
+   `install` script fetches dependencies and must work in a fresh clone.
+2. The compiler or linter config, strict from the start.
+3. The contract file at `contract.path`, exporting every name in
+   `contract.exports`: types and signatures, with the least behavior that makes
+   them usable. Later goals import from here and do not redefine it.
+4. One test that uses a contract export and would fail if the contract were wrong.
+
+Then run them with `run_script`, in the order install, typecheck, test. The gate
+runs the same scripts in the same order and reads their exit codes. An install can
+outlast the tool's time limit; if it does, finish the files and emit, because the
+gate allows it longer and reports what it finds.
+
+Scripts must be able to fail. A `test` that only echoes, or a typecheck that
+checks no files, is rejected. Pin dependency versions, and add none that the
+skeleton does not use.
+
+The repo already ignores dependencies, build output, and local env files; add to
+`.gitignore` only if it is in your scope and the stack needs more. No feature
+code: if you are implementing the intent, you have gone too far.
 
 ## freeze-contract
 

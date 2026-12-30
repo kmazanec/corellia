@@ -10,9 +10,6 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-/** Dependency links the worktree lifecycle adds. They are never deliverable. */
-const NOT_DELIVERABLE = [':(exclude)node_modules', ':(exclude).venv'];
-
 /** Large enough for any reviewable diff. A larger one throws, it is not cut short. */
 const MAX_GIT_OUTPUT_BYTES = 256 * 1024 * 1024;
 
@@ -38,7 +35,12 @@ export function readGit(root: string, args: string[], indexFile?: string): strin
   });
 }
 
-/** Write the working tree, untracked files included, as a tree object; return its id. */
+/**
+ * Write the working tree, untracked files included, as a tree object; return its id.
+ * It stages what collecting the tree stages, by the same ignore rules, so a gate sees
+ * exactly what would ship. The dependency links a worktree is given are ignored by
+ * those rules.
+ */
 export function snapshotWorkingTree(root: string): string {
   const scratch = mkdtempSync(join(tmpdir(), 'corellia-index-'));
   try {
@@ -46,7 +48,7 @@ export function snapshotWorkingTree(root: string): string {
     const realIndex = resolve(root, readGit(root, ['rev-parse', '--git-path', 'index']).trim());
     // Starting from a copy keeps git's stat cache, so unchanged files are not re-read.
     if (existsSync(realIndex)) copyFileSync(realIndex, indexFile);
-    readGit(root, ['add', '--all', '--', '.', ...NOT_DELIVERABLE], indexFile);
+    readGit(root, ['add', '--all'], indexFile);
     return readGit(root, ['write-tree'], indexFile).trim();
   } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -651,7 +651,7 @@ const ENV_VAR_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
  * the text is clean. An inventory has no use for sample values, so a recognisably
  * fake one counts too.
  */
-function scanForSecretValue(text: string): string | null {
+export function scanForSecretValue(text: string): string | null {
   return findSecretValues(text)[0]?.kind ?? null;
 }
 

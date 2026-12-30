@@ -74,7 +74,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [collect-review-manifest](collect-review-manifest.md) | idea | fixed-pending-live-proof | scope-safety, collect, review |
 | [critique-ui-capture-tool](critique-ui-capture-tool.md) | future-work | fixed-pending-live-proof | engine, broker, tool, critique-ui, capture, vision |
 | [daemon-declared-scripts](daemon-declared-scripts.md) | bug | fixed-pending-live-proof | daemon, acceptance-criteria, declared-scripts, milestone-loop, front-door |
-| [deployment-to-live-url](deployment-to-live-url.md) | future-work | open | structural, deploy |
+| [deployment-to-live-url](deployment-to-live-url.md) | future-work | partially-fixed | structural, deploy |
 | [design-arch-empty-artifact-block](design-arch-empty-artifact-block.md) | bug | fixed-pending-live-proof | engine, brain, design-arch, robustness, partial-delivery |
 | [earned-autonomy](earned-autonomy.md) | idea | open | constitution, risk, authority, human-gate, calibration, autonomy |
 | [event-log-conformance-check](event-log-conformance-check.md) | idea | fixed-pending-live-proof | eventlog, constitution, eval, replay, projections |
@@ -84,7 +84,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [factory-manages-issues](factory-manages-issues.md) | future-work | fixed-pending-live-proof | factory, issues, library, engine, self-hosting |
 | [fleet-compose-deploy](fleet-compose-deploy.md) | future-work | fixed-pending-live-proof | deploy, compose, operator-console, worker, adr-045, adr-051 |
 | [frozen-anchor-criteria-guess-identifiers](frozen-anchor-criteria-guess-identifiers.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032 |
-| [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | open | structural, scaffold |
+| [greenfield-bootstrap](greenfield-bootstrap.md) | future-work | fixed-pending-live-proof | structural, scaffold |
 | [groom-backlog-into-proposals](groom-backlog-into-proposals.md) | future-work | open | listener, admission, triage, issues, prioritization |
 | [ground-fact-external-knowledge](ground-fact-external-knowledge.md) | future-work | fixed-pending-live-proof | structural, knowledge, grounding |
 | [improvement-loop-on-the-queue](improvement-loop-on-the-queue.md) | future-work | partially-fixed | listener, improvement-loop, jobs, worker, adr-027, adr-051 |

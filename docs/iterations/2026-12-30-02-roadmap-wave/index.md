@@ -40,4 +40,5 @@ the slices fan out.
 - [03 — The improvement loop on the job queue](03-improvement-loop-on-the-queue.md)
 - [04 — Four deterministic gates](04-gates.md)
 - [05 — The outside world](05-external-world.md)
+- [06 — Greenfield scaffold and deploy kit](06-greenfield-and-deploy-kit.md)
 - [07 — The factory runs its own backlog](07-factory-runs-its-own-backlog.md)

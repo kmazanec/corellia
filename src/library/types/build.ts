@@ -3,9 +3,43 @@ import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
 import { declaredAssetsVendored, declaredFactsCited } from '../declared-needs-checks.js';
 import { specWithExternalFacts, specWithExternalNeeds } from '../external-needs.js';
 import { noSecretValues } from '../secret-diff.js';
+import {
+  scaffoldContractExported,
+  scaffoldContractTested,
+  scaffoldScriptsGreen,
+} from '../scaffold-checks.js';
+import { SCAFFOLD_PROJECT, SCAFFOLD_SPEC_SCHEMA, scaffoldSpecInput } from '../scaffold-spec.js';
 
 export function buildTypes(): GoalTypeDef[] {
   return [
+    {
+      // The first project files in a repo that has none: a skeleton that
+      // typechecks and tests green around one frozen contract file. Everything
+      // else in a greenfield tree builds on it.
+      name: SCAFFOLD_PROJECT,
+      kind: 'make',
+      family: 'build',
+      leafOnly: true,
+      // The spec names the stack, the contract, and the scripts, and the gate runs
+      // them, so the work is determined. The climb is a second attempt that has
+      // seen what the first one's scripts printed.
+      tier: { default: 'mid', ladder: ['mid', 'high'] },
+      deterministic: [
+        artifactPresent,
+        filesWithinScope,
+        processClean,
+        noSecretValues,
+        scaffoldContractExported,
+        scaffoldContractTested,
+        scaffoldScriptsGreen,
+      ],
+      judgeType: 'critique-code',
+      grants: ['fs.read', 'fs.write', 'test.run_scoped', 'repo.command'],
+      requiresScope: true,
+      inputSchema: SCAFFOLD_SPEC_SCHEMA,
+      validateInput: scaffoldSpecInput,
+    },
+
     {
       name: 'freeze-contract',
       kind: 'make',
