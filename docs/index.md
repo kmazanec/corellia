@@ -30,6 +30,8 @@ own design intent lives in the repo-root `DESIGN.md` and `GOAL-TYPES.md`.
 
 ## Open work
 
+- [autonomy.md](autonomy.md) — a ranked plan for what would make the factory run
+  itself, with each item filed as an issue.
 - [issues/](issues/index.md) — ephemeral backlog of ideas, bugs, and future work,
   each with a lifecycle status (`open` → `partially-fixed` →
   `fixed-pending-live-proof`). Issues are destroyed once implemented and proven
