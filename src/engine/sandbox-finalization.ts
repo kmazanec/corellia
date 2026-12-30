@@ -7,6 +7,7 @@ import {
 } from './collect-commit-message.js';
 import { createIterationRecord, deleteProvenanceIssue } from './iteration-tools.js';
 import { decidePartialDelivery, renderBlockedModules } from './partial-delivery.js';
+import { buildReviewManifest } from './review-manifest.js';
 import {
   collectTree,
   preserveTree,
@@ -74,15 +75,14 @@ async function collectGreenSubtree(params: {
 
   integrateDeliveredIntent(params.goal, params.worktree.root, params.now);
   await recordFilesTouched(params);
+  await recordReviewManifest(params);
   const contributing = await gatherContributingGoals(params.store, params.goal.id);
   const commitMessage = deriveCollectCommitMessage(params.goal, contributing);
-  const finalMessage = isPartial
-    ? {
-        subject: commitMessage.subject,
-        body: `${commitMessage.body}\n\n${renderBlockedModules(params.report)}`,
-      }
-    : commitMessage;
-  await collectTree(params.worktree, params.store, finalMessage);
+  const body = [
+    commitMessage.body,
+    isPartial ? renderBlockedModules(params.report) : '',
+  ].filter((section) => section !== '');
+  await collectTree(params.worktree, params.store, { subject: commitMessage.subject, body: body.join('\n\n') });
 }
 
 /**
@@ -110,6 +110,29 @@ async function recordFilesTouched(params: {
     scope: params.goal.scope,
     files,
   });
+}
+
+/**
+ * Record what the tree changed as a review manifest, while the worktree still exists.
+ * The work is already accepted at this point, so a manifest that cannot be built is
+ * reported and does not lose it.
+ */
+async function recordReviewManifest(params: {
+  goal: Goal;
+  worktree: TreeWorktree;
+  store: EventStore;
+  now: () => number;
+}): Promise<void> {
+  const { goal, worktree, store, now } = params;
+  try {
+    const manifest = buildReviewManifest({ worktree, scope: goal.scope });
+    if (manifest.files.length === 0) return;
+    await store.append({ type: 'review-manifest', at: now(), goalId: goal.id, treeId: worktree.treeId, manifest });
+  } catch (err) {
+    console.warn(
+      `[corellia] review manifest failed for ${goal.id}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /**

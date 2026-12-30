@@ -119,7 +119,7 @@ eval:
     - compile, lint, typecheck
     - impacted test slice green
     - diff ⊆ scope
-    - vault-ref scan (no secret values)
+    - vault-ref scan (no secret values in added lines; references to one pass)
     - process-reference grep (no goal IDs or factory language in code/comments)
   judge: critique-code                 # delegated; intent modulates the bar
   calibration: golden pairs pinned at the SHA they shipped against

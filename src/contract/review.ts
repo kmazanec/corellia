@@ -27,6 +27,8 @@ export interface TestDelta {
   /** Test cases added and removed across them. */
   casesAdded: number;
   casesRemoved: number;
+  /** The removed cases by file and name. A case that is now skipped counts as removed. */
+  removedCases?: { path: string; name: string }[];
 }
 
 export interface ReviewManifest {

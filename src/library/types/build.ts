@@ -1,5 +1,6 @@
 import type { GoalTypeDef } from '../../contract/goal-type.js';
 import { artifactPresent, filesWithinScope, processClean } from '../checks.js';
+import { noSecretValues } from '../secret-diff.js';
 
 export function buildTypes(): GoalTypeDef[] {
   return [
@@ -9,7 +10,7 @@ export function buildTypes(): GoalTypeDef[] {
       family: 'build',
       leafOnly: true,
       tier: { default: 'high', ladder: ['high'] },
-      deterministic: [artifactPresent, filesWithinScope, processClean],
+      deterministic: [artifactPresent, filesWithinScope, processClean, noSecretValues],
       judgeType: 'critique-code',
       grants: ['fs.read', 'fs.write', 'test.run_scoped', 'repo.command'],
       // Region-anchored producing leaf — scope is the region it writes within (ADR-039).
@@ -22,7 +23,7 @@ export function buildTypes(): GoalTypeDef[] {
       family: 'build',
       leafOnly: true,
       tier: { default: 'mid', ladder: ['mid', 'high'] },
-      deterministic: [artifactPresent, filesWithinScope, processClean],
+      deterministic: [artifactPresent, filesWithinScope, processClean, noSecretValues],
       judgeType: 'critique-code',
       grants: [
         'fs.read',
@@ -45,7 +46,7 @@ export function buildTypes(): GoalTypeDef[] {
       family: 'build',
       leafOnly: true,
       tier: { default: 'mid', ladder: ['mid', 'high'] },
-      deterministic: [artifactPresent, filesWithinScope],
+      deterministic: [artifactPresent, filesWithinScope, noSecretValues],
       judgeType: 'critique-code',
       // Characterize writes only to test directories; no production-code writes.
       grants: ['fs.read', 'fs.write_test_dirs', 'test.run_impacted', 'repo.command'],

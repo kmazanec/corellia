@@ -3,6 +3,7 @@ import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
 import type { Report } from '../contract/report.js';
 import { blockedReport } from './reports.js';
+import { secretValueRefusal } from './secret-gate.js';
 import { treeDiffWithinScope } from './worktree.js';
 
 export async function applyRootEmissionGate(params: {
@@ -13,7 +14,7 @@ export async function applyRootEmissionGate(params: {
   store: EventStore;
   now: () => number;
 }): Promise<Report> {
-  if (params.report.blockers.length > 0) return params.report;
+  if (params.report.blockers.length > 0) return withholdPartialDelivery(params);
 
   const diff = treeDiffWithinScope(
     params.worktree.root,
@@ -51,7 +52,36 @@ export async function applyRootEmissionGate(params: {
     });
   }
 
+  const secretRefusal = secretValueRefusal(params.worktree);
+  if (secretRefusal !== null) {
+    return blockRootEmission({
+      goal: params.goal,
+      store: params.store,
+      now: params.now,
+      reason: `Tree emission refused: ${secretRefusal}`,
+    });
+  }
+
   return params.report;
+}
+
+/**
+ * A blocked tree may still ship the part that is green. A secret value in it becomes
+ * a root-level blocker, which holds the whole tree back as salvage.
+ */
+async function withholdPartialDelivery(params: {
+  goal: Goal;
+  report: Report;
+  worktree: { root: string; baseSha: string };
+  store: EventStore;
+  now: () => number;
+}): Promise<Report> {
+  if (params.report.partialDelivery === undefined) return params.report;
+  const secretRefusal = secretValueRefusal(params.worktree);
+  if (secretRefusal === null) return params.report;
+  const reason = `Tree emission refused: ${secretRefusal}`;
+  await blockRootEmission({ goal: params.goal, store: params.store, now: params.now, reason });
+  return { ...params.report, blockers: [reason, ...params.report.blockers] };
 }
 
 async function blockRootEmission(params: {

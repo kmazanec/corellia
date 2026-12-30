@@ -793,6 +793,18 @@ describe('credentialsCheck', () => {
     expect(r.detail).toContain('value-shaped secret');
   });
 
+  it('fails when a pointer path is itself a value, without repeating the value', async () => {
+    const value = 'sk-abcdef1234567890ABCDEF';
+    const artifact = knowledgeArtifact({
+      category: 'credentials',
+      pointers: [{ path: value, note: 'the embeddings key' }],
+    });
+    const r = await credentialsCheck().run(baseGoal, textArt(JSON.stringify(artifact)), { sandboxRoot: makeTmp() });
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain('value-shaped secret');
+    expect(r.detail).not.toContain(value);
+  });
+
   it('fails when a referenced FILE does not exist at the SHA (dangling reference)', async () => {
     const repoRoot = makeTmp();
     const artifact = knowledgeArtifact({

@@ -26,6 +26,7 @@ import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, RegionFacts } from '../contract/knowledge.js';
 import { runScriptCheck } from './checks.js';
+import { findSecretValues } from './secret-values.js';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -637,35 +638,6 @@ export function depsCheck(): DeterministicCheck {
 // ---------------------------------------------------------------------------
 
 /**
- * Patterns that identify a *value-shaped* secret — an actual token/key/password,
- * as opposed to a reference to where one lives. A credentials artifact must
- * carry references only (DESIGN.md: "vault references only, never values"), so
- * any value-shaped string in a pointer note or the summary fails the artifact.
- *
- * These are deliberately high-signal shapes (provider-prefixed keys, JWTs, PEM
- * blocks, long base64/hex blobs, `key=value` secret assignments). An env-var
- * name (`DATABASE_URL`) or a file path (`.env`) is a reference, not a value, and
- * must NOT match — the check's whole job is to distinguish the two.
- */
-const SECRET_VALUE_PATTERNS: { name: string; re: RegExp }[] = [
-  // Provider-prefixed API keys: sk-..., AKIA..., ghp_..., xoxb-..., AIza...
-  { name: 'provider-prefixed key', re: /\b(?:sk|pk|rk)-[A-Za-z0-9]{16,}\b/ },
-  { name: 'AWS access key id', re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/ },
-  { name: 'GitHub token', re: /\bgh[posru]_[A-Za-z0-9]{20,}\b/ },
-  { name: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
-  { name: 'Google API key', re: /\bAIza[A-Za-z0-9_-]{30,}\b/ },
-  // JWT: three base64url segments separated by dots.
-  { name: 'JWT', re: /\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
-  // PEM private key block.
-  { name: 'PEM private key', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/ },
-  // A secret-looking assignment: password/secret/token/apikey = <non-trivial value>.
-  {
-    name: 'secret assignment',
-    re: /\b(?:pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\b\s*[:=]\s*["']?[A-Za-z0-9/+_.-]{8,}["']?/i,
-  },
-];
-
-/**
  * A reference is an env-var name or a file path — the two forms a credentials
  * pointer legitimately carries. A pointer `path` naming one of these is a
  * location to check for existence, not a value. Env-var references are matched
@@ -675,14 +647,12 @@ const SECRET_VALUE_PATTERNS: { name: string; re: RegExp }[] = [
 const ENV_VAR_NAME_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
 /**
- * Scan a blob of artifact-authored text for any value-shaped secret. Returns the
- * name of the first pattern that matched, or null when the text is clean.
+ * The kind of the first value-shaped secret in artifact-authored text, or null when
+ * the text is clean. An inventory has no use for sample values, so a recognisably
+ * fake one counts too.
  */
 function scanForSecretValue(text: string): string | null {
-  for (const { name, re } of SECRET_VALUE_PATTERNS) {
-    if (re.test(text)) return name;
-  }
-  return null;
+  return findSecretValues(text)[0]?.kind ?? null;
 }
 
 /**
@@ -735,19 +705,19 @@ export function credentialsCheck(): DeterministicCheck {
         };
       }
       for (const pointer of ka.pointers) {
+        // The path goes first: later messages quote it, so it must not be a value.
+        const pathHit = scanForSecretValue(pointer.path);
+        if (pathHit !== null) {
+          return {
+            ok: false,
+            detail: `A credentials pointer path is itself a value-shaped secret (${pathHit}); the path must reference a location, not a value.`,
+          };
+        }
         const noteHit = scanForSecretValue(pointer.note);
         if (noteHit !== null) {
           return {
             ok: false,
             detail: `Credentials pointer note for "${pointer.path}" carries a value-shaped secret (${noteHit}); credentials must be references only, never values.`,
-          };
-        }
-        // A value-shaped secret sitting in the `path` field itself is also a leak.
-        const pathHit = scanForSecretValue(pointer.path);
-        if (pathHit !== null) {
-          return {
-            ok: false,
-            detail: `Credentials pointer path "${pointer.path}" is a value-shaped secret (${pathHit}); the path must reference a location, not a value.`,
           };
         }
       }

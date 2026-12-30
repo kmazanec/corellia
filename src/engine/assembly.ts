@@ -65,6 +65,8 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
 import { scopeWatchedTool } from './scope-watch.js';
+import { secretGatedPush } from './secret-gate.js';
+import { reviewablePr } from './reviewable-pr.js';
 
 /**
  * The optional sandbox/assembly configuration the engine accepts. When present
@@ -314,28 +316,34 @@ export async function openSandboxAssembly(
   // pre-derived from the origin URL at config time (operator-supplied).
   const prTools: ToolImpl[] = config.prBoundary
     ? [
-        pushBranchTool({
-          worktreeRoot: root,
-          branch,
-          treeId,
-          store,
-          repoSlug: config.prBoundary.repoSlug,
-          ...(config.prBoundary.factoryRepoSlug !== undefined
-            ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
-            : {}),
-          ...(config.prBoundary.remote !== undefined
-            ? { remote: config.prBoundary.remote }
-            : {}),
-        }),
-        openPrTool({
-          branch,
-          treeId,
-          repoSlug: config.prBoundary.repoSlug,
-          store,
-          ...(config.prBoundary.fetchTransport !== undefined
-            ? { fetchTransport: config.prBoundary.fetchTransport }
-            : {}),
-        }),
+        secretGatedPush(
+          pushBranchTool({
+            worktreeRoot: root,
+            branch,
+            treeId,
+            store,
+            repoSlug: config.prBoundary.repoSlug,
+            ...(config.prBoundary.factoryRepoSlug !== undefined
+              ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
+              : {}),
+            ...(config.prBoundary.remote !== undefined
+              ? { remote: config.prBoundary.remote }
+              : {}),
+          }),
+          worktree,
+        ),
+        reviewablePr(
+          openPrTool({
+            branch,
+            treeId,
+            repoSlug: config.prBoundary.repoSlug,
+            store,
+            ...(config.prBoundary.fetchTransport !== undefined
+              ? { fetchTransport: config.prBoundary.fetchTransport }
+              : {}),
+          }),
+          { worktree, rootGoalId, store },
+        ),
       ]
     : [];
 

@@ -50,6 +50,8 @@
  * regex-escape pitfalls.
  */
 
+import { maskSecretValues } from '../library/secret-values.js';
+
 /**
  * Patterns that are always dangerous — wrong on every push target, foreign or
  * factory-own. Blocks goal-id leakage (via the `tree/` branch-name prefix that
@@ -118,7 +120,8 @@ export const PROCESS_CLEAN_PATTERNS: readonly string[] = [
  * removed lines (prefixed with `-`) are ignored since they are leaving the tree.
  *
  * Returns `{ ok: true }` when the diff is clean, or
- * `{ ok: false, offenses }` where each offense is `"<file>:<line>: <text>"`.
+ * `{ ok: false, offenses }` where each offense is `"<file>:<line>: <text>"`, with
+ * any secret value in the text masked.
  *
  * `file` is extracted from the `+++ b/<file>` header lines; `line` is the
  * 1-based line number within the diff output (not the source file's line
@@ -164,7 +167,7 @@ export function scanDiffForProcessLanguage(
 
     for (const pat of patterns) {
       if (lower.includes(pat.toLowerCase())) {
-        offenses.push(`${currentFile}:${lineNo}: ${raw.trimEnd()}`);
+        offenses.push(`${currentFile}:${lineNo}: ${maskSecretValues(raw.trimEnd())}`);
         break; // One offense per line — don't double-count multiple pattern hits.
       }
     }
