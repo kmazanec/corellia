@@ -53,6 +53,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [github-app-identity-and-grants](github-app-identity-and-grants.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051 |
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
 | [greenfield-criteria-grounding](greenfield-criteria-grounding.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, greenfield, anchors, explore-economy, deliver-intent |
+| [isolate-jobs-on-a-worker](isolate-jobs-on-a-worker.md) | future-work | open | worker, security, tenancy, isolation, deploy, adr-064 |
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
 | [lessons-never-produced](lessons-never-produced.md) | bug | fixed-pending-live-proof | engine, memory, lessons, retrieval |
@@ -119,6 +120,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [improvement-envelope-dollar-accounting](improvement-envelope-dollar-accounting.md) | bug | fixed-pending-live-proof | listener, budget, improvement-loop, cost |
 | [memory-contradiction-and-consolidation](memory-contradiction-and-consolidation.md) | future-work | fixed-pending-live-proof | engine, memory, governance, consolidation |
 | [metered-billing-house-key](metered-billing-house-key.md) | idea | fixed-pending-live-proof | operator-console, control-plane, billing, budgets, tenancy, orgs, cost |
+| [remote-workers-over-http](remote-workers-over-http.md) | future-work | open | worker, control-plane, jobs, credentials, security, adr-051 |
 | [repl-wire-or-remove](repl-wire-or-remove.md) | idea | fixed-pending-live-proof | daemon, repl, front-door, dead-code |
 | [ride-along-items](ride-along-items.md) | future-work | fixed-pending-live-proof | ride-along, future-work, roadmap |
 | [roadmap-non-goals](roadmap-non-goals.md) | idea | open | roadmap, non-goals, deferred |

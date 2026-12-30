@@ -8,27 +8,30 @@ timestamp: 2026-12-30
 
 # What would make Corellia run itself
 
-**Corellia already runs a tree on its own. It does not yet learn from the tree,
-or choose the next one.** Inside one tree the control loop is real: evals at
-every edge, repair, escalation, honest blocking, spend and time ceilings.
-Between trees almost nothing is connected. The factory opens a pull request and
-never hears what happened to it, so nothing downstream can improve.
+**Corellia runs a tree on its own, and now learns from it. It does not yet know
+which of its work was good, or choose what to do next.** Inside one tree the
+control loop is real: evals at every edge, repair, escalation to a person, spend
+and time ceilings. Between trees, lessons, structures, and improvement jobs carry
+over. But the factory opens a pull request and never hears what became of it, so
+everything it learns is judged by its own judges.
 
-The design already asks for most of what is missing. This plan comes from
-comparing each claim in `DESIGN.md` with the code that would carry it out. It
-ranks the gaps by how much else depends on them. Each item is filed as an issue;
-none is a commitment to build.
+This plan comes from comparing each claim in `DESIGN.md` with the code that would
+carry it out. It ranks the gaps by how much else depends on them. Each is filed
+as an issue; none is a commitment to build.
 
 ## The loops, and where each one stops
+
+"Closed in code" means tests drive the whole loop and no live run has yet.
 
 | Loop | What should happen | Where it stops today |
 |---|---|---|
 | Outcome | A merged, rejected, or reverted PR labels the work that produced it | At opening the PR |
-| Lessons | A child reports a lesson, its parent promotes it, a later goal is handed it | At the report: every report says `lessons: []` |
-| Structure | A split that keeps working becomes the default shape | Closed in code: a split that delivered is shown to the next goal of its shape, and a person signs the ones that keep working. Not yet seen live |
-| Improvement | A blocker becomes a fix to the factory itself | At admission, and the job would lack the tools it needs |
 | Work | A finding, signal, or backlog item becomes proposed work | At the backlog: findings and GitHub signals wait as proposals ([ADR-055](adrs/ADR-055-listener-channels-and-triage.md)), issues do not |
-| Escalation | A question the tree cannot answer reaches a person | At the brief: it denies itself in the same instant |
+| Upkeep | Memory, patterns, and calibration are tended on a schedule | At the commands: each works, and a person has to run it |
+| Escalation | A question the tree cannot answer reaches a person, and the answer resumes the work | Closed in code |
+| Lessons | A goal states what it learned, and a later goal is handed it | Closed in code ([ADR-060](adrs/ADR-060-memory-governance.md)) |
+| Structure | A split that keeps working becomes the default shape | Closed in code ([ADR-011](adrs/ADR-011-flywheel-trust-mechanics.md)); a person signs the ones that keep working |
+| Improvement | A blocker becomes a fix to the factory, or a lesson kept with its repo | Closed in code ([ADR-056](adrs/ADR-056-improvement-loop-on-the-queue.md)) |
 
 ## Ranked by leverage
 
@@ -46,31 +49,25 @@ of judges must end outside the system, in merged PRs and human verdicts.
    follow-up goals. This is where a person feels the difference most: a
    delivered intent becomes a merged one without a second commission.
 
-### 2. Repair the loops that look finished
+### 2. Prove the loops that are closed only in code
 
-These are cheaper than new features, and the documents already claim they work.
+These cost a run each, not a feature. Until then each is a claim.
 
-3. **[Let escalations reach a person](issues/escalations-deny-themselves.md).**
-   Autonomy means asking when it matters. Today the factory fails instead.
+3. **[A question reaches a person and its answer resumes the work](issues/escalations-deny-themselves.md).**
 4. **[Plan with fresh repo knowledge in deployment](issues/knowledge-gate-off-in-deployment.md).**
-   The coverage gate runs only from the example scripts.
-5. **[Produce lessons, and find them again](issues/lessons-never-produced.md).**
-   Memory has a store, a promotion loop, decay, and layers, but no input.
-6. **[Turn the structure flywheel](issues/structure-flywheel-barely-turns.md).**
-   Built, awaiting live proof: matching reads structure instead of titles, only a
-   delivered tree speaks for its split, and `corellia patterns` shows a person what
-   is ready to sign.
-7. **[Charge a tree only for what it broke](issues/baseline-red-checks.md).** A
-   script that was already failing cannot be a criterion the tree must fix.
-8. **[Resume interrupted work](issues/resume-interrupted-jobs.md).** A deploy
-   should not need a person to recommission what was running.
+5. **[Lessons are produced and found again](issues/lessons-never-produced.md).**
+6. **[A structure that keeps working is offered](issues/structure-flywheel-barely-turns.md).**
+7. **[A failed job improves the factory](issues/improvement-loop-on-the-queue.md).**
+
+One part is still to build: **[resume interrupted work](issues/resume-interrupted-jobs.md)**,
+so a deploy does not need a person to recommission what was running.
 
 ### 3. Let it organize its own time
 
-9. **[Keep a maintenance schedule](issues/maintenance-schedule.md).** Memory
+8. **[Keep a maintenance schedule](issues/maintenance-schedule.md).** Memory
    consolidation, pattern proposals, knowledge refresh, and golden replay all
    have goal types and no one to start them.
-10. **[Propose the next work, ranked](issues/groom-backlog-into-proposals.md).**
+9. **[Propose the next work, ranked](issues/groom-backlog-into-proposals.md).**
     Read the backlog, findings, and outcomes; propose what to do next and why.
     A person still approves: the factory never fills its own queue.
 
@@ -78,30 +75,39 @@ These are cheaper than new features, and the documents already claim they work.
 
 These act on evidence, so they are unsafe before group 1 supplies it.
 
-11. **[Tune tiers and scans from traces](issues/tune-policy-from-traces.md).** A
+10. **[Tune tiers and scans from traces](issues/tune-policy-from-traces.md).** A
     type that never fails at `mid` should be tried at `low`, and the change
     should arrive as a reviewed PR with replay results attached.
-12. **[Notice when the factory itself is sick](issues/factory-health-monitor.md).**
+11. **[Notice when the factory itself is sick](issues/factory-health-monitor.md).**
     Ten trees failing in one way is a factory defect. Stop spending, say so,
     and open one improvement goal rather than ten retries.
-13. **[Earn autonomy by track record](issues/earned-autonomy.md).** Widen what a
+12. **[Earn autonomy by track record](issues/earned-autonomy.md).** Widen what a
     goal type may do in a repo only on measured outcomes and one human
     signature, and narrow it automatically.
-14. **[Notice a missing kind of work](issues/detect-missing-goal-types.md).**
+13. **[Notice a missing kind of work](issues/detect-missing-goal-types.md).**
     Repeated refusals and mismatched types show that the library lacks a type.
     Propose one, through the improvement loop.
 
 ### 5. Widen the unit of work
 
-15. **[Run programs that span repositories](issues/cross-repo-programs.md).** One
+14. **[Run programs that span repositories](issues/cross-repo-programs.md).** One
     intent, several repos, a contract frozen between them, and an ordered merge.
+
+### 6. Open it to people who do not trust each other
+
+15. **[Give each job its own sandbox](issues/isolate-jobs-on-a-worker.md).** A
+    repo's scripts run as the worker's user, so orgs that share a worker must
+    trust each other. This comes before any public sign-up.
+16. **[Run workers on other machines](issues/remote-workers-over-http.md)**, so an
+    org can keep its code on its own hardware.
 
 ## Order
 
-Do group 1 first, with items 3 and 4 alongside. Then 5 to 8, then group 3.
-Group 4 waits until PR outcomes have labelled enough work to trust a trend.
-Starting with tuning would optimize toward the factory's own judges, which is
-the regress the design forbids.
+Do group 1 first: it is what the rest is measured against. Prove group 2
+alongside, since each proof is one run. Then group 3. Group 4 waits until PR
+outcomes have labelled enough work to trust a trend. Starting with tuning would
+optimize toward the factory's own judges, which is the regress the design
+forbids. Item 15 waits for nothing if strangers are to use the factory.
 
 ## What stays human
 
