@@ -176,3 +176,35 @@ Drift in the lifecycle is not a style lapse; it is the backlog saying something
 false about the code. The check is mechanical (field values, one heading, table
 agreement), not a judgment of content quality, so it stays inside the "enforce
 the checkable" line this ADR draws.
+
+## Amendment (2026-12-30): routing is data, and the reserved files are checked
+
+**Trigger.** The routing rule was still prose in three places, and nothing read
+the catalogs or the log. The first run of the new check found an ADR missing from
+its catalog, three documents missing from `docs/index.md`, and log entries that
+point at no record.
+
+**Decision.**
+
+- **Routing** is a table, `FINDING_ROUTES` in `src/library/doc-routing.ts`: for
+  each kind of finding, the document type, the place, and the sections that make
+  a document that kind. The lint fails when they disagree: an ADR with no
+  `## Decision`, an issue with one, an `adr` outside `docs/adrs/`. Whether a
+  finding *should* have been an ADR is still a judgment and still not gated;
+  alternative (A) stays rejected. What is gated is a document contradicting
+  itself. The table replaces the routing statement this ADR first placed in
+  `src/library/constitution.ts`, which holds rules about goal types.
+- **A catalog** (`index.md`) must list every document beside it and every catalog
+  one level below, and nothing in its directory that is gone
+  (`src/library/doc-catalogs.ts`). Both are errors. The message gives the link
+  to add, so whoever owns the catalog can always clear it by editing that one
+  file. A link out of the directory is not an entry: an iteration record may name
+  an issue that has since been resolved and deleted.
+- **The log** must have only date headings, newest first
+  (`src/library/doc-log.ts`). An entry that points at no iteration, ADR, issue,
+  commit, or pull request is a warning, because the sentence may still be true
+  and the history should not be rewritten to satisfy a lint.
+
+The factory's own writers hold to these rules: `file_issue`, `update_issue`, and
+delivery (ADR-034) update the catalogs and the log in the same change, and a test
+runs the lint over what delivery writes.

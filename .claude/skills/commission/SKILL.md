@@ -119,11 +119,11 @@ This skill accepts intent from three sources. Pick by what the user gives you:
 
    **On issue lifecycle:** issues are *ephemeral* — destroyed once implemented. You
    are producing a plan, not building, so **do NOT change the issue now.** Instead,
-   note in the commission artifact (a comment) which issue it came from
-   (`// from docs/issues/<slug>.md`). On a successful factory delivery the engine
-   deletes that issue and its catalog row itself (`deleteProvenanceIssue`). If the
-   work instead lands partially, or is hand-built, whoever lands it moves the issue
-   along its lifecycle in the same change
+   note in the commission artifact which issue it came from
+   (`// from docs/issues/<slug>.md`) in the spec's `provenance` field. On delivery
+   the engine moves that issue itself: deleted when all of the work landed,
+   `partially-fixed` when some of it blocked. If the work is hand-built, whoever
+   lands it moves the issue along its lifecycle in the same change
    ([docs/issues/index.md § Lifecycle](../../docs/issues/index.md)). Capture → plan
    → build → move/delete.
 

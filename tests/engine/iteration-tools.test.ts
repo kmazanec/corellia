@@ -20,9 +20,9 @@ afterEach(() => {
 const DIR = '2026-06-26-20-add-a-greeting-command';
 
 const FILES: Record<string, string> = {
-  'docs/log.md': '---\ntype: log\n---\n\n# Log\n\nNewest first.\n\n## 2026-06-01\n\n- **Iteration 1** ([old](iterations/old/index.md)).\n',
-  'docs/iterations/index.md': '# Iterations\n\n| Dir | Iteration | Status |\n|---|---|---|\n| [old](old/index.md) | Old | shipped |\n\nMore below.\n',
-  'docs/iterations/old/index.md': '---\ntype: iteration\n---\n',
+  'docs/log.md': '---\ntype: log\n---\n\n# Log\n\nNewest first.\n\n## 2026-06-01\n\n- **Iteration 1** ([old](iterations/2026-06-01-00-old/index.md)).\n',
+  'docs/iterations/index.md': '# Iterations\n\n| Dir | Iteration | Status |\n|---|---|---|\n| [old](2026-06-01-00-old/index.md) | Old | shipped |\n\nMore below.\n',
+  'docs/iterations/2026-06-01-00-old/index.md': '---\ntype: iteration\n---\n',
   'docs/adrs/index.md': '# ADRs\n\n- [ADR-001 — First](ADR-001-first.md) — why.\n',
   'docs/adrs/ADR-001-first.md': '---\ntype: adr\n---\n\n# ADR-001: First\n\n## Decision\n\nYes.\n',
   'docs/adrs/ADR-002-greet.md': '---\ntype: adr\n---\n\n# ADR-002: Greet politely\n\n## Decision\n\nYes.\n',
@@ -95,7 +95,7 @@ describe('recordDelivery', () => {
     recordDelivery(root, delivery());
 
     expect(read(root, 'docs/iterations/index.md')).toContain(
-      `| [old](old/index.md) | Old | shipped |\n| [${DIR}](${DIR}/index.md) | Add a greeting command | delivered |\n\nMore below.`,
+      `| [old](2026-06-01-00-old/index.md) | Old | shipped |\n| [${DIR}](${DIR}/index.md) | Add a greeting command | delivered |\n\nMore below.`,
     );
     expect(read(root, 'docs/adrs/index.md').match(/ADR-002-greet\.md/g)).toHaveLength(1);
     expect(read(root, 'docs/log.md')).toContain(
