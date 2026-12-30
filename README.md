@@ -46,7 +46,13 @@ summary.
 | `src/flywheel/` | The structure flywheel: the shape of a goal, the key of a split memo, which split is offered or ready to sign, and counting splits when a tree ends (ADR-011). Operated with `corellia patterns` and `corellia trust`. |
 | `src/library/` | The starter set of goal-type definitions (`starterTypes()`), the deterministic check library (`checks.ts`), and `createRegistry()`. |
 | `src/brains/` | `ScriptedBrain` (deterministic, for tests and demos) and `LlmBrain` (any OpenAI-compatible endpoint). |
-| `src/substrate/` | Durable store implementations: `PgEventStore`, `PgPatternStore`, and `InMemoryPatternStore`. |
+| `src/substrate/` | Durable stores on PostgreSQL (events, patterns, vectors) and the job queue workers claim from (ADR-051, ADR-056). |
+| `src/listener/` | The front door: admits commissions, issues, and answers, and commissions improvement jobs. |
+| `src/daemon/` | The two processes that run the factory: the single-repo daemon and the queue worker. |
+| `src/workspace/` | The clones a worker keeps of the repos it serves: fetch, install, evict (ADR-064). |
+| `src/credentials/` | Each job's GitHub token and model key, sealed at rest (ADR-053). |
+| `src/triage/` | Findings, merges, failing CI, and issues turned into proposals a person decides on (ADR-055). |
+| `src/replay/` | `corellia replay`: runs a recorded log through today's engine and reports where it differs. |
 | `console/server/` | The control plane (ADR-050/051): a read-model over the event log served as a typed REST + SSE API. Its own npm workspace; the factory never imports it. |
 | `console/web/` | The operator console SPA (React + Vite) in the Plate aesthetic: live job ledger, goal tree, trace, inspector, artifacts, and goal-type stats. |
 

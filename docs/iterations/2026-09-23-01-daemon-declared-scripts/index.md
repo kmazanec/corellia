@@ -11,7 +11,7 @@ status: landed; live proof pending
 
 ## Source
 
-[daemon-declared-scripts](../../issues/daemon-declared-scripts.md), filed by
+daemon-declared-scripts, filed by
 [iteration 22](../2026-09-23-00-greenfield-criteria-grounding/index.md): the
 daemon built its one live engine with `declaredScripts: {}`, so every
 daemon-commissioned tree could mint only `{ file, anchor? }` criteria. A
@@ -76,4 +76,4 @@ lint, and the full suite run before landing.
   touches the check. A shell call can still modify it mid-run and sway a
   round's assessment before that gate. Iteration 24 surfaces such an escape
   to the leaf and the log, but does not revert it. See
-  [out-of-scope-edit-enforcement](../../issues/out-of-scope-edit-enforcement.md).
+  out-of-scope-edit-enforcement.

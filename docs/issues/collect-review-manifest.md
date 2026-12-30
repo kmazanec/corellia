@@ -49,4 +49,5 @@ are counted only for those, Python, and Go. The manifest names the files it coul
 analyse. A change to a class member or a constant's value is not reported as a signature
 change. A test case moved to another file counts as one removed and one added.
 
-Remaining: a live run whose pull request carries the manifest.
+Two live runs (5 and 8 of [28.00](../iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md))
+recorded the event at collection. Remaining: a live run whose pull request carries it.

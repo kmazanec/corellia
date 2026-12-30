@@ -43,4 +43,6 @@ commission offers a script without binding it by naming it in `optionalChecks`.
 `tests/integration/commission-checks.test.ts` runs a commission end to end with a red
 `smoke` that no criterion mentions, and it does not deliver.
 
-Live proof: the word-count commission reports `smoke` among its criteria.
+Remaining: a live run where the author does not cite the declared check and it still
+counts. In [run 8](../iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md)
+the author cited `smoke` itself.

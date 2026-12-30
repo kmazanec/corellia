@@ -17,8 +17,9 @@ live run.
 
 ## Runs
 
-All runs used `npm run commission:run` with real models: a small model at the
-low band, a larger one at mid and high.
+Runs 1 to 7 used `npm run commission:run`; run 8 was posted to a running daemon. All
+used real models: a small model at the low band, a larger one at mid and high, except
+that runs 6 and 7 built with the small one.
 
 | Run | Commission | Result | Cost |
 |---|---|---|---|
@@ -28,7 +29,8 @@ low band, a larger one at mid and high.
 | 4 | [honest partial](../../../commissions/example-honest-partial.ts) | **Halted honestly.** 4 of 4 mechanical criteria passed and the acceptance judge still refused. | $0.75 |
 | 5 | word count | **Delivered**, on the engine with retrieval, gates, greenfield, and memory merged. One round, 2 of 2 criteria; the smoke check passes 5 of 5. | $0.09 |
 | 6 | [cron next-run](../../../commissions/example-cron-next.ts), built by a small model | **Halted honestly** at its 15-minute limit, 2 of 3 criteria. The integration judge had caught a real bug and sent it to repair, and the repair broke the file. | $0.44 |
-| 7 | cron next-run, with the two leaf gates from run 6 | **Stopped by hand** after six minutes. The repo map had split six levels deep and nothing was built. | $0.59 |
+| 7 | cron next-run, with the two leaf gates from run 6 | **Stopped by hand** after six minutes. The repo map had split six levels deep and nothing was built. | $0.62 |
+| 8 | word count, **through the daemon** | **Delivered** in 65 seconds. One round, 7 of 7 criteria, six of them the operator's own check. | $0.08 |
 
 Runs 3 and 5 also replayed: `corellia replay` reached the same decisions from their
 logs, over 33 and 41 events. Since [slice 14](14-the-loop-tells-the-truth.md) it stops
@@ -87,6 +89,18 @@ than half the money. The skill text already forbade this; nothing enforced it.
 Applied to run 7's recorded plans, the first rule stops the map at its first split and
 the second drops `package.json`. Run 6 replays unchanged over all 301 events.
 
+## What run 8 showed
+
+The daemon ran against a throwaway clone with no GitHub remote and no token, so it
+could not push. The criteria leaf wrote seven checks without reading a file, and six
+cite the `smoke` script the commission declares. The delivery wrote its own iteration
+record, catalog row, and log line. Its log conforms and replays event for event, and
+its spend, $0.0799, matches what a metering proxy counted between the factory and the
+provider.
+
+Because the author cited `smoke` itself, this run does not show that an uncited
+operator check binds.
+
 ## Defects found and fixed
 
 - A split could name judges as children. They saw no work and reported a refusal
@@ -113,4 +127,3 @@ the second drops `package.json`. Run 6 replays unchanged over all 301 events.
   [baseline-red-checks](../../issues/baseline-red-checks.md), which these runs
   exposed, are built in [slice 14](14-the-loop-tells-the-truth.md). Each still needs
   a run that shows it.
-- No run went through the daemon.

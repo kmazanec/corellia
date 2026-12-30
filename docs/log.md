@@ -16,6 +16,13 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Four issues proven by a run through the daemon**, and deleted
+  ([28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md), run 8).
+  `greenfield-criteria-grounding`: criteria for an empty directory froze without one
+  read. `daemon-declared-scripts`: they cite the commission's own `smoke` script, which
+  ran against the round's worktree. `factory-authors-iterations`: the delivery wrote its
+  record, catalog row, and log line. `out-of-scope-edit-enforcement`: the delivery listed
+  each file its goals touched against the scope; run 6 had shown writes outside it refused.
 - **Three issues closed**, two of them by the live runs in
   [28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
   `event-log-conformance-check`: `corellia conform` passes on five real logs.
@@ -186,7 +193,7 @@ standalone roadmap — it lives as open issues.
   write files it had no tool for, never shown the declared check names the gate
   enforces, and never told its scope didn't exist. All three fixed in the step
   loop; live proof pending. Filed
-  [daemon-declared-scripts](issues/daemon-declared-scripts.md) (daemon trees can
+  daemon-declared-scripts (daemon trees can
   mint only `{ file }` criteria). Detail:
   [iteration 22](iterations/2026-09-23-00-greenfield-criteria-grounding/index.md).
 

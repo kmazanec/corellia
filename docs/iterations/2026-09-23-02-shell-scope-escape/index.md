@@ -11,7 +11,7 @@ status: landed; live proof pending
 
 ## Source
 
-[out-of-scope-edit-enforcement](../../issues/out-of-scope-edit-enforcement.md)
+out-of-scope-edit-enforcement
 (C1, severity high). It was marked fixed-pending-live-proof: the file tools
 (`write_file`, `edit_file`, `delete_file`, `file_issue`) refuse out-of-scope
 paths, the root emission gate blocks an escaping tree diff, and collection

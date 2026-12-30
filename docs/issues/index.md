@@ -52,7 +52,6 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [follow-pr-through-review](follow-pr-through-review.md) | future-work | open | listener, github, pull-request, review, autonomous-seam |
 | [github-app-identity-and-grants](github-app-identity-and-grants.md) | future-work | fixed-pending-live-proof | operator-console, control-plane, github, github-app, identity, auth, tenancy, orgs, credentials, security, caddy, adr-050, adr-051 |
 | [golden-outcome-labels](golden-outcome-labels.md) | bug | fixed-pending-live-proof | engine, eventlog, golden, calibration, judge |
-| [greenfield-criteria-grounding](greenfield-criteria-grounding.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, greenfield, anchors, explore-economy, deliver-intent |
 | [isolate-jobs-on-a-worker](isolate-jobs-on-a-worker.md) | future-work | open | worker, security, tenancy, isolation, deploy, adr-064 |
 | [judge-calibration-replay](judge-calibration-replay.md) | future-work | fixed-pending-live-proof | engine, eval, golden, calibration, judge, replay |
 | [knowledge-gate-off-in-deployment](knowledge-gate-off-in-deployment.md) | bug | open | daemon, worker, knowledge, comprehend, coverage-gate |
@@ -61,7 +60,6 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [observe-pr-outcomes](observe-pr-outcomes.md) | future-work | open | listener, github, golden, calibration, autonomous-seam, outcomes |
 | [operator-console-ui](operator-console-ui.md) | future-work | partially-fixed | ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door |
 | [org-model-api-keys](org-model-api-keys.md) | future-work | partially-fixed | operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs |
-| [out-of-scope-edit-enforcement](out-of-scope-edit-enforcement.md) | bug | fixed-pending-live-proof | scope-safety, engine, broker |
 | [repo-selection-and-on-demand-workers](repo-selection-and-on-demand-workers.md) | future-work | partially-fixed | operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051 |
 | [web-fetch-tool](web-fetch-tool.md) | bug | fixed-pending-live-proof | engine, broker, tool, research, web |
 | [worktree-work-invisible-to-artifact-judges](worktree-work-invisible-to-artifact-judges.md) | bug | fixed-pending-live-proof | engine, artifact, worktree, salvage, judge, acceptance, milestone-loop, integrate-merge |
@@ -74,12 +72,10 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [baseline-red-checks](baseline-red-checks.md) | bug | fixed-pending-live-proof | engine, acceptance-criteria, milestone-loop, declared-scripts |
 | [collect-review-manifest](collect-review-manifest.md) | idea | fixed-pending-live-proof | scope-safety, collect, review |
 | [critique-ui-capture-tool](critique-ui-capture-tool.md) | future-work | fixed-pending-live-proof | engine, broker, tool, critique-ui, capture, vision |
-| [daemon-declared-scripts](daemon-declared-scripts.md) | bug | fixed-pending-live-proof | daemon, acceptance-criteria, declared-scripts, milestone-loop, front-door |
 | [deployment-to-live-url](deployment-to-live-url.md) | future-work | partially-fixed | structural, deploy |
 | [design-arch-empty-artifact-block](design-arch-empty-artifact-block.md) | bug | fixed-pending-live-proof | engine, brain, design-arch, robustness, partial-delivery |
 | [earned-autonomy](earned-autonomy.md) | idea | open | constitution, risk, authority, human-gate, calibration, autonomy |
 | [external-asset-acquisition](external-asset-acquisition.md) | future-work | fixed-pending-live-proof | structural, asset, tool |
-| [factory-authors-iterations](factory-authors-iterations.md) | future-work | fixed-pending-live-proof | factory, iterations, docs, self-hosting |
 | [factory-health-monitor](factory-health-monitor.md) | idea | open | listener, observability, circuit-breaker, improvement-loop, autonomy |
 | [factory-manages-issues](factory-manages-issues.md) | future-work | fixed-pending-live-proof | factory, issues, library, engine, self-hosting |
 | [fleet-compose-deploy](fleet-compose-deploy.md) | future-work | fixed-pending-live-proof | deploy, compose, operator-console, worker, adr-045, adr-051 |

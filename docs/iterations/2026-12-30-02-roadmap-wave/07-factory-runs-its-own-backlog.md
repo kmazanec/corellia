@@ -10,7 +10,7 @@ status: fixed pending live proof
 # 28.07 — The factory runs its own backlog and writes its own history
 
 Issues: [factory-manages-issues](../../issues/factory-manages-issues.md),
-[factory-authors-iterations](../../issues/factory-authors-iterations.md),
+factory-authors-iterations,
 [factory-okf-discipline](../../issues/factory-okf-discipline.md),
 tier-band-semantics.
 

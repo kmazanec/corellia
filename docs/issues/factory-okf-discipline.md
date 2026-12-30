@@ -34,7 +34,7 @@ Two halves:
 The 2026-06-25 reorg ([docs/log.md](../log.md)) established the model and the
 `create-issue` / `commission` skills. Depends on
 [factory-manages-issues](factory-manages-issues.md) and
-[factory-authors-iterations](factory-authors-iterations.md) for the create/delete
+factory-authors-iterations for the create/delete
 mechanics this would police.
 
 ## Proposed direction
