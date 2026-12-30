@@ -28,7 +28,9 @@ import type { JobCredentials, ModelKeySource } from './credentials.js';
  * - `parked`      — waiting on an operator answer to a decision brief.
  * - `done`        — finished clean.
  * - `failed`      — finished with blockers, or the run threw.
- * - `blocked`     — a parked brief went unanswered past its deadline (bounced).
+ * - `blocked`     — an operator has to act before this work can go on: a parked
+ *                   brief went unanswered past its deadline (bounced), or the job
+ *                   had no usable credentials.
  * - `interrupted` — the worker shut down mid-run and preserved its worktree.
  * - `cancelled`   — withdrawn by the operator before a worker took it.
  */
@@ -120,7 +122,7 @@ export interface ClaimedJob {
   credentials?: JobCredentials;
 }
 
-export type JobOutcome = 'done' | 'failed' | 'interrupted';
+export type JobOutcome = 'done' | 'failed' | 'blocked' | 'interrupted';
 
 /** The worker's side of the queue. One job at a time per worker. */
 export interface WorkerLink {

@@ -49,6 +49,12 @@ export interface LlmBrainConfig {
   /** The API key to pass as a Bearer token. */
   apiKey: string;
   /**
+   * Where a catalog model's `endpoint.apiKeyEnv` is looked up, and the only
+   * place: a name missing here is an error, never read from `process.env`, so a
+   * brain built on one job's keys cannot reach any other (ADR-053).
+   */
+  env?: Readonly<Record<string, string | undefined>>;
+  /**
    * The capability/cost-tagged model catalog (ADR-044). When present, every call
    * resolves `(tier, needs) → ModelSpec` against it via {@link resolveModel}:
    * the resolved spec's `id` is the model, and its optional `endpoint`, `provider`,
@@ -1074,12 +1080,7 @@ export class LlmBrain implements Brain {
   private resolve(tier: Tier, needs: ModelNeeds | undefined): ResolvedModel {
     const spec = this.pickSpec(tier, needs);
     const baseUrl = spec.endpoint?.baseUrl ?? this.config.baseUrl;
-    // A per-model endpoint may carry its own key env var (a local model usually
-    // needs none). Fall back to the brain's default key for the default endpoint.
-    const apiKey =
-      spec.endpoint !== undefined
-        ? (spec.endpoint.apiKeyEnv !== undefined ? process.env[spec.endpoint.apiKeyEnv] ?? '' : '')
-        : this.config.apiKey;
+    const apiKey = spec.endpoint !== undefined ? this.endpointKey(spec.id, spec.endpoint.apiKeyEnv) : this.config.apiKey;
     const provider = spec.provider ?? this.config.providerByTier?.[tier];
     const requestTimeoutMs = spec.requestTimeoutMs ?? requestTimeoutMsForTier(this.config, tier);
     // The spec's `wire` selects the provider dialect: 'anthropic' → the Messages
@@ -1088,6 +1089,16 @@ export class LlmBrain implements Brain {
     // codec seam existed (openAiWire, byte-identical requests).
     const wire = spec.wire === 'anthropic' ? anthropicWire : openAiWire;
     return { model: spec.id, baseUrl, apiKey, provider, requestTimeoutMs, wire };
+  }
+
+  /** The key for a model with its own endpoint. A local model usually names none. */
+  private endpointKey(modelId: string, name: string | undefined): string {
+    if (name === undefined) return '';
+    const key = this.config.env?.[name];
+    if (key === undefined || key === '') {
+      throw new Error(`Model ${modelId} needs ${name}, which is not among the keys this run was given`);
+    }
+    return key;
   }
 
   /**

@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Listener } from '../../src/listener/listener.js';
 import { Engine } from '../../src/engine/engine.js';
+import type { DecisionBrief } from '../../src/contract/decision.js';
 import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
 import type { Goal, MemoryPointer } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
@@ -941,5 +942,30 @@ describe('per-commission spend ceiling', () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0]!.spendCeilingUsd).toBeUndefined();
+  });
+});
+
+describe('Listener — a run that fails after raising a brief', () => {
+  it('does not park the next run of the same intent on that brief', async () => {
+    const store = new MemStore();
+    let onBrief: ((brief: DecisionBrief) => Promise<unknown>) | undefined;
+    let runs = 0;
+    const engine = {
+      _setActiveOnBrief: (handler: typeof onBrief) => {
+        onBrief = handler;
+      },
+      run: async (goal: Goal): Promise<Report> => {
+        runs += 1;
+        if (runs > 1) return successReport(goal.id);
+        await onBrief!({ question: 'Which way?', options: ['a', 'b'], links: [goal.id], deadlineMs: 0, onTimeout: 'park' });
+        throw new Error('the run could not go on');
+      },
+    } as unknown as Engine;
+    const listener = new Listener({ engine, store });
+    const input = makeInput('again', ['src/again']);
+
+    await expect(listener.commission(input)).rejects.toThrow('could not go on');
+    await listener.commission(input);
+    expect(listener.status().parked).toEqual([]);
   });
 });

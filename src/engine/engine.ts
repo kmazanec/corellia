@@ -36,11 +36,11 @@ import {
 } from './tree-spend.js';
 import { repoShapeHint as buildRepoShapeHint } from './repo-shape-hint.js';
 import { runRootGoal } from './root-runner.js';
-import type { EngineOptions } from './options.js';
+import type { EngineOptions, JobBinding } from './options.js';
 import { createRecursiveRunner } from './recursive-runner.js';
 
 export { WORST_CASE_PRICE_PER_TOKEN };
-export type { EngineOptions, EngineKnowledge } from './options.js';
+export type { EngineOptions, EngineKnowledge, JobBinding } from './options.js';
 
 export class Engine {
   private readonly registry: Registry;
@@ -124,6 +124,18 @@ export class Engine {
     this._activeOnBrief = handler;
   }
 
+  /** What the job being run brings; empty when the engine runs on its own brain and sandbox. */
+  private job: JobBinding = {};
+
+  /**
+   * Run the trees that follow for one job, until called again; null unbinds it,
+   * and with it the job's keys. Bind between runs only: like the rest of this
+   * instance, a binding serves one tree at a time.
+   */
+  bindJob(job: JobBinding | null): void {
+    this.job = job ?? {};
+  }
+
   /** Resolve the effective brief handler: per-run override beats constructor-level. */
   private get effectiveOnBrief() {
     return this._activeOnBrief ?? this.onBrief;
@@ -164,21 +176,32 @@ export class Engine {
   async run(goal: Goal): Promise<Report> {
     return runRootGoal({
       goal,
-      sandbox: this.sandbox,
+      sandbox: this.job.sandbox ?? this.sandbox,
       registry: this.registry,
       store: this.store,
       now: this.now,
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;
       },
-      runTree: (treeState) => this._run(goal, treeState),
+      runTree: (treeState) => this.runJobTree(goal, treeState),
     });
+  }
+
+  /** Run the root goal, and reject when it failed because the job's credentials were refused. */
+  private async runJobTree(goal: Goal, treeState: TreeState): Promise<Report> {
+    const refusal = () => this.job.refusal?.() ?? null;
+    const report = await this._run(goal, treeState).catch((err: unknown) => {
+      throw refusal() ?? err;
+    });
+    const refused = report.blockers.length > 0 ? refusal() : null;
+    if (refused !== null) throw refused;
+    return report;
   }
 
   private async _run(goal: Goal, treeState: TreeState): Promise<Report> {
     return createRecursiveRunner({
       registry: this.registry,
-      brain: this.brain,
+      brain: this.job.brain ?? this.brain,
       store: this.store,
       sharedStore: this.sharedStore,
       memory: this.memory,

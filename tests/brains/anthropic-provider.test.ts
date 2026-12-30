@@ -188,11 +188,8 @@ describe('openRouterConfig + LlmBrain: Anthropic-direct routing', () => {
       ANTHROPIC_API_KEY: 'sk-ant-secret',
       CORELLIA_MODEL_HIGH: 'anthropic/claude-opus-4.8',
     });
-    // The endpoint's apiKeyEnv is read from process.env at the fetch site.
-    process.env['ANTHROPIC_API_KEY'] = 'sk-ant-secret';
     const brain = new LlmBrain({ ...cfg, fetchImpl: fetch });
     await brain.produce(baseGoal, ctxHigh);
-    delete process.env['ANTHROPIC_API_KEY'];
 
     expect(calls[0]!.url).toBe('https://api.anthropic.com/v1/messages');
     const headers = calls[0]!.options.headers as Record<string, string>;

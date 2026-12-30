@@ -123,6 +123,23 @@ export interface EngineOptions {
   knowledge?: EngineKnowledge;
 }
 
+/**
+ * What one job brings to an engine that outlives it (ADR-053): a brain built on
+ * the job's own model keys, and a sandbox naming its repo and its GitHub token.
+ * A member left out falls back to the engine's own.
+ */
+export interface JobBinding {
+  brain?: Brain;
+  sandbox?: SandboxConfig;
+  /**
+   * Asked when a tree throws or ends with blockers: the refused credential
+   * behind it, or null when the fault is the tree's own. A tree stopped by its
+   * credentials is preserved, and {@link Engine.run} rejects with this error, so
+   * nothing downstream reads its blockers as findings about the work.
+   */
+  refusal?: () => Error | null;
+}
+
 export interface EngineKnowledge {
   /**
    * Query the latest knowledge artifacts for a repo and its region facts, plus

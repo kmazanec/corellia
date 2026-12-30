@@ -30,7 +30,9 @@ import {
   type ScriptRunner,
   type DeclaredScripts,
 } from '../library/script-runner.js';
+import type { GitTokenSource } from './git-token.js';
 import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
+import { scrubEnv } from './scrub-env.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
 import { webTools } from './web-tools.js';
 import { execFileSync } from 'node:child_process';
@@ -65,6 +67,8 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
 import { scopeWatchedTool } from './scope-watch.js';
+
+export { scrubEnv };
 
 /**
  * The optional sandbox/assembly configuration the engine accepts. When present
@@ -126,6 +130,12 @@ export interface SandboxConfig {
     remote?: string;
     /** Injectable fetch transport for tests; omit for live runs (global fetch). */
     fetchTransport?: FetchTransport;
+    /**
+     * Where the PR tools get their GitHub token. A job with its own credential
+     * supplies a source scoped to its repo (ADR-053); absent, the tools use the
+     * process's `GITHUB_TOKEN`.
+     */
+    gitToken?: GitTokenSource;
   };
   /**
    * Optional runtime/visual captures declared up front (ADR-042), parallel to
@@ -135,56 +145,6 @@ export interface SandboxConfig {
    * Absent → no capture context; a `{ capture }` criterion fails safe.
    */
   declaredCaptures?: DeclaredCaptures;
-}
-
-/**
- * Build a child-process environment with the factory's secrets removed. Starts
- * from the current process env and deletes every key that names an LLM provider
- * credential or a database connection, plus anything prefixed OPENROUTER_,
- * POSTGRES_, GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, AWS_, GOOGLE_, or STRIPE_, and
- * any key whose suffix matches _KEY, _SECRET, _TOKEN, _PASSWORD, or _CREDENTIALS
- * (case-insensitive). Benign entries (PATH, HOME, TMPDIR, LANG, TERM, …) are
- * preserved so the toolchain still resolves.
- */
-export function scrubEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...source };
-
-  // Exact names that must always be removed.
-  const exactDeletes = [
-    'DATABASE_URL',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'GH_TOKEN',
-    'GITHUB_TOKEN',
-    'NPM_TOKEN',
-  ];
-  for (const key of exactDeletes) {
-    delete env[key];
-  }
-
-  // Suffix pattern: any key ending with these strings (case-insensitive) is a secret.
-  const secretSuffixPattern = /(_KEY|_SECRET|_TOKEN|_PASSWORD|_CREDENTIALS?)$/i;
-
-  // Prefix patterns: any key whose name starts with these prefixes is a secret.
-  const secretPrefixes = [
-    'OPENROUTER_',
-    'POSTGRES_',
-    'AWS_',
-    'GOOGLE_',
-    'STRIPE_',
-  ];
-
-  for (const key of Object.keys(env)) {
-    if (secretSuffixPattern.test(key)) {
-      delete env[key];
-      continue;
-    }
-    if (secretPrefixes.some((p) => key.startsWith(p))) {
-      delete env[key];
-    }
-  }
-
-  return env;
 }
 
 /**
@@ -326,6 +286,9 @@ export async function openSandboxAssembly(
           ...(config.prBoundary.remote !== undefined
             ? { remote: config.prBoundary.remote }
             : {}),
+          ...(config.prBoundary.gitToken !== undefined
+            ? { gitToken: config.prBoundary.gitToken }
+            : {}),
         }),
         openPrTool({
           branch,
@@ -334,6 +297,9 @@ export async function openSandboxAssembly(
           store,
           ...(config.prBoundary.fetchTransport !== undefined
             ? { fetchTransport: config.prBoundary.fetchTransport }
+            : {}),
+          ...(config.prBoundary.gitToken !== undefined
+            ? { gitToken: config.prBoundary.gitToken }
             : {}),
         }),
       ]
