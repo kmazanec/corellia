@@ -6,6 +6,9 @@
 
 import { z } from '@hono/zod-openapi';
 
+import { externalNeedsProblem } from '../factory.js';
+import type { JobWait as JobWaitShape } from '../read-model/job-wait.js';
+
 export const GoalState = z
   .enum(['done', 'failed', 'blocked', 'parked', 'running'])
   .openapi('GoalState');
@@ -18,6 +21,14 @@ export const JobBrief = z
   .object({ question: z.string(), options: z.array(z.string()), deadline: z.number().int() })
   .openapi('JobBrief');
 
+export const JobWait: z.ZodType<JobWaitShape> = z
+  .object({
+    reason: z.enum(['repo-not-ready', 'no-worker', 'waiting-on-product', 'envelope-empty', 'scope-busy', 'deferred', 'next-free-worker']),
+    explanation: z.string().openapi({ description: 'What it is waiting for, in plain words' }),
+    remedy: z.string().openapi({ description: 'Who can move it along, or that nobody needs to' }),
+  })
+  .openapi('JobWait');
+
 export const JobQueueView = z
   .object({
     repo: z.string(),
@@ -29,6 +40,7 @@ export const JobQueueView = z
     brief: JobBrief.nullable(),
     answer: z.string().nullable(),
     detail: z.string().nullable(),
+    waiting: JobWait.nullable().openapi({ description: 'Why a queued job has not started; null in any other state' }),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })
@@ -94,6 +106,18 @@ export const Budget = z
   })
   .openapi('Budget');
 
+/** What the product needs from outside the repo. The members give the document its shape; {@link CommissionRequest} holds them to the factory's rule. */
+export const ExternalNeeds = z
+  .looseObject({
+    hosts: z.array(z.string()).optional().openapi({ description: 'Exact host names files may be downloaded from; the host of each asset is allowed already' }),
+    assets: z.array(z.looseObject({ url: z.string(), path: z.string(), sha256: z.string().optional() })).optional().openapi({ description: 'Files to download, each to a repo-relative path' }),
+    facts: z
+      .array(z.looseObject({ id: z.string(), question: z.string(), sources: z.array(z.string()).optional() }))
+      .optional()
+      .openapi({ description: 'Values to look up and cite rather than recall' }),
+  })
+  .openapi('ExternalNeeds');
+
 export const CommissionRequest = z
   .object({
     id: z
@@ -109,10 +133,17 @@ export const CommissionRequest = z
     intent: z.enum(['production', 'spike', 'characterization']).default('production'),
     spendCeilingUsd: z.number().positive().max(1000).optional(),
     budget: Budget.optional(),
+    external: ExternalNeeds.optional(),
+    greenfield: z.boolean().optional().openapi({ description: 'The repo has no code yet: start it from an empty first commit. Refused by the worker when it does have some' }),
     simulate: z
       .enum(['done', 'failed', 'parked'])
       .optional()
       .openapi({ description: 'Outcome for workers running the simulated engine; ignored by a live engine' }),
+  })
+  // The factory's own rule, so a commission this API takes is one every other front door takes.
+  .superRefine(({ external }, ctx) => {
+    const problem = external === undefined ? null : externalNeedsProblem(external);
+    if (problem !== null) ctx.addIssue({ code: 'custom', message: problem });
   })
   .openapi('CommissionRequest');
 

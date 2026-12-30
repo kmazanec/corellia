@@ -102,7 +102,7 @@ PRD lists deploying as out of scope.
   one.
 - The daemon answers 202 before admission finishes, so a refused greenfield
   commission over HTTP is not reported to the caller, as with a missing declared
-  script today. `commission:run` reports it. The console's form does not offer
-  the flag.
+  script today. `commission:run` reports it. A job commissioned from the console
+  is refused by the worker that takes it, and the job's page says why.
 - Not built: a provider adapter that performs a deploy. That needs a deploy grant,
   and so a change to the constitution and the PRD.

@@ -6,7 +6,7 @@
  * Two kinds of subscriber:
  * - {@link ReadModel.subscribe}: every indexed event, with its job.
  * - {@link ReadModel.subscribeJobs}: the id of every job whose view changed,
- *   from a new event or a changed queue row.
+ *   from a new event, a changed queue row, or a new reason to wait.
  *
  * Pulling works against any source. Where Postgres notifications arrive
  * (`corellia_events`, `corellia_jobs`), they only call {@link ReadModel.sync}
@@ -14,7 +14,7 @@
  */
 
 import type { EventSource, StoredEvent } from '../events/event-source.js';
-import type { JobQueue, JobRecord, WorkerRecord } from '../factory.js';
+import type { HoldReporter, JobHold, JobQueue, JobRecord, WorkerRecord } from '../factory.js';
 import type { RegisteredRepo, RepoRegistry } from '../settings/repo-registry.js';
 import { JobIndex } from './job-index.js';
 import { jobView, type JobView } from './job-view.js';
@@ -31,11 +31,12 @@ const PAGE = 1000;
 export class ReadModel {
   readonly index = new JobIndex();
   readonly #source: EventSource;
-  readonly #queue: JobQueue | undefined;
+  readonly #queue: (JobQueue & HoldReporter) | undefined;
   readonly #registry: Pick<RepoRegistry, 'list'> | undefined;
   readonly #subscribers = new Set<Subscriber>();
   readonly #jobSubscribers = new Set<JobSubscriber>();
   #records = new Map<string, JobRecord>();
+  #holds = new Map<string, JobHold>();
   #workers: WorkerRecord[] = [];
   #repos: RegisteredRepo[] = [];
   #cursor = 0;
@@ -43,7 +44,7 @@ export class ReadModel {
   #again = false;
   #timer: NodeJS.Timeout | null = null;
 
-  constructor(source: EventSource, queue?: JobQueue, registry?: Pick<RepoRegistry, 'list'>) {
+  constructor(source: EventSource, queue?: JobQueue & HoldReporter, registry?: Pick<RepoRegistry, 'list'>) {
     this.#source = source;
     this.#queue = queue;
     this.#registry = registry;
@@ -63,7 +64,7 @@ export class ReadModel {
   }
 
   job(jobId: string): JobView | undefined {
-    return jobView(this.index.job(jobId), this.#records.get(jobId));
+    return jobView(this.index.job(jobId), this.#records.get(jobId), this.#holds.get(jobId));
   }
 
   workers(): WorkerRecord[] {
@@ -144,9 +145,19 @@ export class ReadModel {
       }
       this.#records = next;
       this.#workers = workers;
+      for (const jobId of await this.#pullHolds(this.#queue)) changed.add(jobId);
     }
     if (this.#registry) this.#repos = await this.#registry.list();
     for (const jobId of changed) this.#emit(this.#jobSubscribers, jobId);
+  }
+
+  /** Ask why queued jobs are waiting. Returns the jobs whose reason changed. */
+  async #pullHolds(queue: HoldReporter): Promise<string[]> {
+    const queued = [...this.#records.values()].filter((r) => r.state === 'queued').map((r) => r.id);
+    const holds = new Map(queued.length === 0 ? [] : (await queue.holds()).map((h) => [h.jobId, h]));
+    const before = this.#holds;
+    this.#holds = holds;
+    return queued.filter((id) => before.get(id)?.reason !== holds.get(id)?.reason);
   }
 
   #emit<T>(subscribers: Set<(v: T) => void>, value: T): void {

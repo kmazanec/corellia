@@ -11,5 +11,7 @@ export { projectGoalTree, type GoalState, type GoalTreeNode } from '../../../src
 export { costSummary, type UsageTotals } from '../../../src/eventlog/projections.js';
 export type { AppType } from '../../server/src/api/app.js';
 export type { JobStatus, JobView as Job } from '../../server/src/read-model/job-view.js';
-export type { WorkerRecord } from '../../../src/contract/jobs.js';
+export type { JobArtifacts } from '../../server/src/read-model/artifacts/job-artifacts.js';
+export type { GoalTypeRecord } from '../../../src/eventlog/goal-runs.js';
+export { ANY_REPO, type WorkerRecord } from '../../../src/contract/jobs.js';
 export type Fleet = ReturnType<typeof import('../../server/src/api/fleet-routes.js').fleetView>;

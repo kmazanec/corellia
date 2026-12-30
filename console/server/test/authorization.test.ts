@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { authenticate, identifier, type ApiEnv } from '../src/api/auth.js';
 import { requireFactoryAdmin, requireOrgAdmin, requireOrgMember, requireRepoPermission } from '../src/api/authorization.js';
+import { PgEventStore } from '../src/factory.js';
 import { DB_URL, MINUTE, openConsole, TOKEN, type Browser, type ConsoleHarness } from './console-harness.js';
 
 interface Listed {
@@ -59,6 +60,8 @@ describe.skipIf(!DB_URL)('authorization', () => {
     ['GET', `/api/jobs/${id}`],
     ['GET', `/api/jobs/${id}/events`],
     ['GET', `/api/jobs/${id}/goals/${id}`],
+    ['GET', `/api/jobs/${id}/artifacts`],
+    ['GET', `/api/jobs/${id}/artifacts/body?goalId=${id}.1&path=notes.md`],
     ['GET', `/api/jobs/${id}/stream`],
     ['POST', `/api/jobs/${id}/answer`, { answer: 'yes' }],
     ['POST', `/api/jobs/${id}/cancel`],
@@ -84,6 +87,7 @@ describe.skipIf(!DB_URL)('authorization', () => {
     expect(await sid.json('/api/workers')).toEqual({ workers: [] });
     expect(await sid.json('/api/repos')).toEqual({ repos: [] });
     expect(await sid.json('/api/orgs')).toEqual({ orgs: [] });
+    expect(await sid.json('/api/stats/goal-types?window=all')).toEqual({ window: 'all', jobs: 0, types: [] });
     expect((await post(sid, '/api/jobs', { ...commission, repo: 'acme/widgets' })).status).toBe(404);
   });
 
@@ -188,6 +192,29 @@ describe.skipIf(!DB_URL)('authorization', () => {
     });
     expect(await ada.json('/api/health')).toEqual({ ok: true, queue: true });
     await link.deregister('w1');
+  });
+
+  it('counts goal-type stats over the jobs the caller may see and no others', async () => {
+    const statsFor = (browser: Browser) => browser.json<{ jobs: number; types: { goalType: string; runs: number }[] }>('/api/stats/goal-types?window=all');
+    const oneJob = { jobs: 1, types: [{ goalType: 'implement', runs: 3 }, { goalType: 'feature', runs: 1 }] };
+    expect(await statsFor(await console_.signIn('ada'))).toMatchObject(oneJob);
+    expect(await statsFor(await console_.signIn('gus'))).toMatchObject(oneJob);
+    expect(await statsFor(await console_.signIn('olaf'))).toEqual({ window: 'all', jobs: 0, types: [] });
+    const all = await (await console_.operator('/api/stats/goal-types?window=all')).json();
+    expect(all).toMatchObject({ jobs: 3, types: [{ runs: 9 }, { runs: 3 }] });
+  });
+
+  it('serves a reader the artifacts of a job they can see, and never another job\'s through it', async () => {
+    const { model, pool } = console_;
+    const report = { artifact: { kind: 'files', files: [{ path: 'notes.md', content: 'ours alone' }] }, proof: [], lessons: [], memoriesUsed: [], blockers: [], findings: [], learned: '' };
+    for (const id of ['widget-job', 'secret-job']) await new PgEventStore(pool).append({ type: 'emitted', at: 2, goalId: `${id}.1`, report: report as never });
+    await model.sync();
+    const rita = await console_.signIn('rita');
+    const body = (job: string, goal: string) => rita.request(`/api/jobs/${job}/artifacts/body?goalId=${goal}&path=notes.md`);
+    expect(await (await body('widget-job', 'widget-job.1')).json()).toMatchObject({ text: 'ours alone' });
+    expect(await rita.json('/api/jobs/widget-job/artifacts')).toMatchObject({ emissions: { total: expect.any(Number) } });
+    expect((await body('widget-job', 'secret-job.1')).status).toBe(404);
+    expect((await body('secret-job', 'secret-job.1')).status).toBe(404);
   });
 
   it('acts on a removed member within the windows, without any webhook', async () => {

@@ -16,6 +16,11 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **Console work views** landed (live proof pending). Each job has an artifacts page
+  built from its events, goal types have stats limited to the jobs the reader may see,
+  queued jobs say why they wait, and the commission form takes outside needs and
+  greenfield. `operator-console-ui` stays partially-fixed.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/15-console-work-views.md).
 - **Listener channels and triage** landed (ADR-055, live proof pending). Findings of
   finished jobs, merges, failing CI, and labelled issues wait as proposals; approving
   one queues one job on the terms a commission would run on. A merge proposes a refresh

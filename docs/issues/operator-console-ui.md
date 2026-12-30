@@ -202,7 +202,21 @@ The disqualifier: if seeing a run still requires `tail -f out/events.jsonl` or
   UI; a fleet panel of workers and the repos they serve (the live half of
   req. 8).
 
-Remaining: the artifact browser (req. 7), a repo registry beyond what workers
-report (rest of req. 8), goal-type stats panels (rest of req. 9), deploying
-the fleet ([fleet-compose-deploy](fleet-compose-deploy.md)), and a live proof
-against a real run.
+**2026-12-30 — the views for looking at and starting work landed**
+([28.15](../iterations/2026-12-30-02-roadmap-wave/15-console-work-views.md)).
+- The artifact browser (req. 7): a page per job, running or finished, with its
+  branches, commits, and pull requests; the files it changed; its acceptance
+  criteria and their results; what each goal emitted; and the knowledge and
+  lookups it relied on. It reads the event log alone.
+- Goal-type stats (rest of req. 9): runs, first-try rate, attempts, escalations,
+  blocks, and spend for each goal type over a day, a week, 30 days, or all time,
+  counted over the jobs the reader may see.
+- A queued job says why it is waiting and who can act on it. A parked one says
+  when its question expires.
+- The commission form takes a job's outside needs (ADR-058) and the greenfield
+  flag (ADR-059), and offers only the repos its reader may commission.
+
+Remaining: a repo registry beyond what workers report (rest of req. 8), a cap on
+the size of the events the console streams, a per-file diff (the log holds each
+file's content and line counts, not a patch), and a live proof against a real
+run.

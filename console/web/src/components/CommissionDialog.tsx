@@ -5,30 +5,15 @@
  */
 
 import { useNavigate } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
-import {
-  Button,
-  Dialog,
-  DialogTrigger,
-  Form,
-  Input,
-  Label,
-  ListBox,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-  NumberField,
-  Popover,
-  Radio,
-  RadioGroup,
-  Select,
-  SelectValue,
-  TextArea,
-  TextField,
-} from 'react-aria-components';
+import { useState } from 'react';
+import { Button, Checkbox, Dialog, DialogTrigger, Form, Input, Label, Modal, ModalOverlay, NumberField, Radio, RadioGroup, TextArea, TextField } from 'react-aria-components';
 
 import { useCommission, type CommissionRequest } from '../api/commands';
 import type { Fleet } from '../factory';
+import { externalNeeds, inFormTerms, NOTHING_OUTSIDE, words } from '../lib/outside-needs';
+import { Field } from './commission/fields';
+import { OutsideNeeds } from './commission/OutsideNeeds';
+import { RepoPicker, useCommissionableRepos } from './commission/RepoPicker';
 import { Plate } from './Frame';
 
 type Intent = NonNullable<CommissionRequest['intent']>;
@@ -50,7 +35,7 @@ export function CommissionDialog({ fleet }: { fleet: Fleet | undefined }) {
 }
 
 function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: () => void }) {
-  const repos = fleet?.repos ?? [];
+  const { repos, hint } = useCommissionableRepos(fleet);
   const navigate = useNavigate();
   const commission = useCommission();
   const [title, setTitle] = useState('');
@@ -60,18 +45,23 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
   const [scope, setScope] = useState('');
   const [ceiling, setCeiling] = useState(Number.NaN);
   const [intent, setIntent] = useState<Intent>('production');
+  const [greenfield, setGreenfield] = useState(false);
+  const [outside, setOutside] = useState(NOTHING_OUTSIDE);
   const [simulate, setSimulate] = useState<Simulate | 'none'>('none');
 
   const submit = () => {
     if (!repo) return;
+    const external = externalNeeds(outside);
     const req: CommissionRequest = {
       title,
       repo,
       description,
       constraints: lines(constraints),
-      scope: scope.split(/[\s,]+/).filter(Boolean),
+      scope: words(scope),
       intent,
       ...(Number.isFinite(ceiling) ? { spendCeilingUsd: ceiling } : {}),
+      ...(external ? { external } : {}),
+      ...(greenfield ? { greenfield } : {}),
       ...(simulate !== 'none' ? { simulate } : {}),
     };
     commission.mutate(req, {
@@ -96,26 +86,12 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
           <Input className="field-input" placeholder="Add rate limiting to the webhook ingress" />
         </TextField>
 
-        <Field hint={repos.length === 0 ? 'No worker has registered. Start one with npm run worker.' : 'Only repos a registered worker serves.'}>
-          <Select selectedKey={repo} onSelectionChange={(k) => setRepo(k === null ? null : String(k))} isRequired isDisabled={repos.length === 0} aria-label="Repo">
-            <Label className="field-label">Repo</Label>
-            <Button className="field-input field-select">
-              <SelectValue className="truncate data-[placeholder]:text-ink-soft">{({ isPlaceholder, defaultChildren }) => (isPlaceholder ? 'Choose a repo' : defaultChildren)}</SelectValue>
-              <span aria-hidden className="text-ink-soft">▾</span>
-            </Button>
-            <Popover>
-              <ListBox className="listbox" items={repos}>
-                {(r) => (
-                  <ListBoxItem id={r.repo} textValue={r.repo} className="listbox-item">
-                    {r.repo}
-                    <span className="ml-2 text-[10.5px] text-ink-soft">
-                      {r.alive}/{r.workers} alive · {r.busy} busy
-                    </span>
-                  </ListBoxItem>
-                )}
-              </ListBox>
-            </Popover>
-          </Select>
+        <RepoPicker repos={repos} hint={hint} repo={repo} onChange={setRepo} />
+
+        <Field hint="Only for a repo with no commits yet. The worker refuses the job if it finds any.">
+          <Checkbox isSelected={greenfield} onChange={setGreenfield} className="check">
+            Start this repo from nothing
+          </Checkbox>
         </Field>
 
         <TextField value={description} onChange={setDescription} isRequired>
@@ -155,6 +131,8 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
           </RadioGroup>
         </div>
 
+        <OutsideNeeds draft={outside} onChange={setOutside} />
+
         <RadioGroup value={simulate} onChange={(v) => setSimulate(v as Simulate | 'none')} className="border-t border-line-soft pt-3">
           <Label className="field-label">Simulated outcome · workers on the simulated engine only</Label>
           <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
@@ -165,7 +143,7 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
           </div>
         </RadioGroup>
 
-        {commission.error ? <p className="font-mono text-[12px] text-oxblood" role="alert">{commission.error.message}</p> : null}
+        {commission.error ? <p className="font-mono text-[12px] text-oxblood" role="alert">{inFormTerms(commission.error.message)}</p> : null}
 
         <div className="flex items-center gap-3 pt-1">
           <Button type="submit" className="btn primary" isDisabled={commission.isPending || !repo}>
@@ -177,15 +155,6 @@ function CommissionForm({ fleet, onDone }: { fleet: Fleet | undefined; onDone: (
         </div>
       </Form>
     </Plate>
-  );
-}
-
-function Field({ hint, children }: { hint?: string; children: ReactNode }) {
-  return (
-    <div>
-      {children}
-      {hint ? <p className="field-hint">{hint}</p> : null}
-    </div>
   );
 }
 

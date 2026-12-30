@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 
 import { createRoute, z } from '@hono/zod-openapi';
 
-import type { CommissionInput, JobCommandResult, JobQueue } from '../factory.js';
+import type { CommissionInput, ExternalNeeds, JobCommandResult, JobQueue } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import { requireSteerableJob } from './authorization.js';
@@ -108,6 +108,8 @@ function toCommission(req: z.infer<typeof CommissionRequest>): CommissionInput {
     budget: req.budget ?? DEFAULT_BUDGET,
     intent: req.intent,
     ...(req.spendCeilingUsd !== undefined ? { spendCeilingUsd: req.spendCeilingUsd } : {}),
+    ...(req.external !== undefined ? { external: req.external as ExternalNeeds } : {}),
+    ...(req.greenfield !== undefined ? { greenfield: req.greenfield } : {}),
   };
 }
 
