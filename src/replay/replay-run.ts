@@ -88,7 +88,7 @@ function replayRunner(params: {
   lockstep: Lockstep;
   tree: TreeState;
   inputsFor: (goalId: string) => RecordedInputs;
-}): (goal: Goal) => Promise<Report> {
+}): (goal: Goal, state?: TreeState) => Promise<Report> {
   const { run, lockstep, tree, inputsFor } = params;
   const tapeFor = (goalId: string) => lockstep.tape(goalId);
   const registry = withRecordedChecks(params.library, tapeFor);
@@ -103,7 +103,7 @@ function replayRunner(params: {
     ? undefined
     : new Broker({ root: NO_WORKTREE, registry, store, tools: recordedTools(inputsFor) });
 
-  const runGoal = (goal: Goal): Promise<Report> => {
+  const runGoal = (goal: Goal, state: TreeState = tree): Promise<Report> => {
     const tape = tapeFor(goal.id);
     return createRecursiveRunner({
       registry,
@@ -118,6 +118,7 @@ function replayRunner(params: {
       onGate: async () => recordedGate(tape),
       onBrief: () => async (brief) => recordedResolution(tape, brief),
       patterns: recordedPatterns(tape),
+      // The recorded split already holds whatever the coverage gate added to it.
       knowledge: undefined,
       effectiveBroker: () => broker,
       activeWorktree: () => undefined,
@@ -128,7 +129,7 @@ function replayRunner(params: {
       runChild: runGoal,
       decideSkillBlock: () => undefined,
       repoShapeHint: () => undefined,
-    }).run(goal, tree);
+    }).run(goal, state);
   };
   return runGoal;
 }

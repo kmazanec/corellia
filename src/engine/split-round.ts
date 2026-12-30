@@ -20,10 +20,12 @@ import {
   appendChildSpawnedEvents,
   buildSplitChildGoals,
   runSplitChildren,
+  type RunChild,
 } from './split-children.js';
 import {
   buildSplitRoundReport,
   childOutcomes,
+  optionalReport,
   promoteChildReports,
 } from './split-report.js';
 import {
@@ -75,7 +77,7 @@ export async function runSplitRound(input: {
   regionScanner: RegionScanner | undefined;
   checkContext: CheckContext | undefined;
   persist: (goal: Goal, artifact: Artifact) => Promise<void>;
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<SplitRoundResult> {
   const children = (await input.externalWorld?.withLookups(input.goal, input.children)) ?? input.children;
   const params = { ...input, children };
@@ -97,7 +99,7 @@ export async function runSplitRound(input: {
   // ADR-040: dive facts are injected at child-run time, after dependency dives
   // have executed and persisted their RegionFacts. All child goals are built
   // before siblings run, so construction-time injection would be stale.
-  const childReports = await runSplitChildren({
+  const reports = await runSplitChildren({
     parent: params.goal,
     children: params.children,
     childGoals,
@@ -112,13 +114,14 @@ export async function runSplitRound(input: {
       params.registry.has(typeName) ? params.registry.get(typeName).kind : undefined,
     runChild: params.runChild,
   });
+  const childReports = reports.map((report, index) =>
+    params.children[index]?.comprehension ? optionalReport(report) : report,
+  );
 
   const comprehendMerge = await mergeComprehendChildArtifacts({
     goal: params.goal,
     typeDef: params.registry.get(params.goal.type),
     childReports,
-    activeRepoRoot: params.activeRepoRoot,
-    headSha: params.headSha,
     checkContext: params.checkContext,
     store: params.store,
     now: params.now,
@@ -139,8 +142,8 @@ export async function runSplitRound(input: {
     checkpointShaMemo: params.checkpointShaMemo ?? createCheckpointShaMemo(),
     comprehendMerge,
     childReports,
-    async runChild(goal) {
-      const report = await params.runChild(goal);
+    async runChild(goal, comprehension) {
+      const report = await params.runChild(goal, comprehension);
       integrationGoals.push(goal);
       integrationReports.push(report);
       return report;
@@ -149,7 +152,7 @@ export async function runSplitRound(input: {
 
   const promotion = await promoteChildReports({
     childGoals: [...childGoals, ...integrationGoals],
-    childReports: [...childReports, ...integrationReports],
+    childReports: [...reports, ...integrationReports],
     store: params.store,
     ...(params.sharedStore !== undefined ? { sharedStore: params.sharedStore } : {}),
     ...(params.contradictionJudge !== undefined ? { judge: params.contradictionJudge } : {}),
@@ -206,7 +209,7 @@ async function integrateWithRepair(params: {
   worktree: TreeWorktree | undefined;
   comprehendMerge: ComprehendMergeResult;
   childReports: Report[];
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<IntegrateResult> {
   // Integrate checkpoint (DESIGN "checkpoint consistency"): re-read the facts this
   // verdict depends on BEFORE rendering it. The tree's own round commits (and any

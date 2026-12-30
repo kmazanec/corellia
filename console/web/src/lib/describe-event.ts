@@ -61,7 +61,9 @@ export function describeEvent(e: FactoryEvent): Described {
     case 'resumed':
       return { kind: 'resumed', text: `answered: ${e.answer}`, tone: 'human' };
     case 'budget-exhausted':
-      return { kind: 'budget', text: `${e.dimension} exhausted`, tone: 'fail' };
+      return e.dimension === 'comprehension'
+        ? { kind: 'mapping', text: 'stopped: its share of the budget is spent', tone: 'quiet' }
+        : { kind: 'budget', text: `${e.dimension} exhausted`, tone: 'fail' };
     case 'ceiling-reached':
       return { kind: 'ceiling', text: `${usd(e.spentUsd)} of ${usd(e.ceilingUsd)}`, tone: 'fail' };
     case 'script-ran':
@@ -88,8 +90,14 @@ export function describeEvent(e: FactoryEvent): Described {
       return { kind: e.type.split('-')[0]!, text: e.detail, tone: 'quiet' };
     case 'memory-written':
       return { kind: 'memory', text: e.pointer.content, tone: 'quiet' };
+    case 'gate-checked':
+      return { kind: 'mapping', text: mappingText(e), tone: e.ok ? 'quiet' : 'active' };
     case 'knowledge-written':
       return { kind: 'knowledge', text: `${e.artifact.category} artifact`, tone: 'quiet' };
+    case 'knowledge-facts-written':
+      return { kind: 'knowledge', text: `${e.facts.region}: ${e.facts.facts.length} fact(s)`, tone: 'quiet' };
+    case 'knowledge-checked':
+      return { kind: 'knowledge', text: `${e.category} ${e.outcome === 'invalid' ? 'is out of date' : 'still holds'}`, tone: 'quiet' };
     case 'round-started':
       return { kind: 'round', text: `round ${e.round} · spent ${usd(e.spentUsd)}`, tone: 'active' };
     case 'criterion-amended':
@@ -123,6 +131,16 @@ export function describeEvent(e: FactoryEvent): Described {
     default:
       return { kind: e.type, text: '', tone: 'quiet' };
   }
+}
+
+/** What the tree learns about the repo before the work, and what it has no budget to learn. */
+function mappingText({ ok, missing, skipped = [] }: { ok: boolean; missing: string[]; skipped?: string[] }): string {
+  if (ok) return 'what the work needs to know about the repo is on file';
+  const mapping = missing.filter((label) => !skipped.includes(label));
+  return [
+    ...(mapping.length ? [`mapping the repo first: ${mapping.join(', ')}`] : []),
+    ...(skipped.length ? [`no budget to map: ${skipped.join(', ')}`] : []),
+  ].join(' · ');
 }
 
 function verdictText(v: { pass: boolean; findings: { title: string; gating: boolean }[] }): string {

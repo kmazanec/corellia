@@ -30,14 +30,12 @@ itself — the consumer can read the file; what they cannot do is find the
 relevant lines without guidance. A pointer without a line number is acceptable
 for a file-level claim; a pointer to a specific fact must carry the line.
 
-The `generatedAtSha` field is the current HEAD SHA: get it from the `head_sha`
-tool and use its output verbatim. Do NOT run git yourself, and do NOT read
-`.git/HEAD` or any `.git` path — the sandbox is a worktree (its `.git` is a file
-indirection) and those reads will fail. One `head_sha` call gives you the value.
+Which repo and which commit you read is recorded for you: leave both out of the
+artifact, and do not run git or read `.git` to find them.
 
-Every anchor must be valid at the SHA the artifact was generated against.
-Self-check before emitting: for each pointer, verify the path exists and the
-line (if present) is within the file at HEAD. A single invalid anchor degrades
+Every anchor must be valid in the files as you read them. Self-check before
+emitting: for each pointer, verify the path exists and the line (if present) is
+within the file. A single invalid anchor degrades
 the whole artifact's trustworthiness.
 
 When to satisfy vs split: DEFAULT TO SATISFY. A comprehension goal handles its
@@ -73,9 +71,9 @@ the artifact directly; prose wrapping breaks both.
 ## map-repo
 
 Extract the requested knowledge category from the repo and emit a
-`KnowledgeArtifact` as raw JSON. The artifact must include: `repoRoot`,
-`category`, `generatedAtSha` (the current HEAD SHA), `confidence` (your
-calibrated estimate — do not inflate it), `status: "provisional"`, `pointers`
+`KnowledgeArtifact` as raw JSON. The artifact must include: `category` (the one
+you were asked for), `confidence` (your calibrated estimate — do not inflate it),
+`status: "provisional"`, `pointers`
 (the evidence, not the content), and `summary` (a sentence or two that a reader
 can act on without opening any files).
 
@@ -97,9 +95,9 @@ you have enough for a calibrated artifact; do not defer to gather more.
 
 ## deep-dive-region
 
-Examine the declared region and produce a `RegionFacts` artifact: `repoRoot`,
-`region`, `generatedAtSha`, and `facts` — each fact carrying a `claim`,
-`anchors` (`[{path, line}]`), `sha`, and `confidence`.
+Examine the declared region and produce a `RegionFacts` artifact: `region` and
+`facts` — each fact carrying a `claim`, `anchors` (`[{path, line}]`), and
+`confidence`.
 
 Each fact must be independently verifiable: a reader must be able to open the
 file at the given line and confirm the claim without additional context. Vague
@@ -112,6 +110,6 @@ core invariants beat twelve shallow observations. Read the region's entry point
 first, then follow the paths that lead to the most load-bearing behavior.
 
 Verify every anchor path and line before emitting. An anchor that points to a
-line that does not exist at the current HEAD is a hard failure in the
+line that does not exist is a hard failure in the
 deterministic gate — surface it as a self-correction before the final emit, not
 as a finding the gate catches.

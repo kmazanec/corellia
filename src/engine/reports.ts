@@ -87,7 +87,7 @@ export function unknownTypeBrief(goal: Goal): DecisionBrief {
   };
 }
 
-export function exhaustedBrief(goal: Goal, dim: keyof Budget): DecisionBrief {
+export function exhaustedBrief(goal: Goal, dim: keyof Budget | 'comprehension'): DecisionBrief {
   return {
     question: `Goal "${goal.title}" exhausted its ${dim} budget. How should it be handled?`,
     options: ['deny', 'park', 'bounce'],

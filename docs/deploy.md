@@ -129,6 +129,11 @@ Required for a real remote run (see `.env.example` for the full annotated set):
 - `CORELLIA_EMBEDDINGS_MODEL` (optional) — lets leaves search the target repo by
   meaning. Text from the repo is then sent to the embedding endpoint (OpenRouter
   unless `CORELLIA_EMBEDDINGS_BASE_URL` says otherwise); see ADR-057 first.
+- `CORELLIA_KNOWLEDGE` (optional) — `off` makes the daemon and the workers plan
+  without reading a repo first. On by default: the first job in a part of a repo
+  reads it, using at most a third of that job's spend ceiling, and later jobs on the
+  same repo reuse what it learned, on any worker sharing the database (ADR-065). The
+  job's log says `mapping the repo first` when it does.
 - `HOST_PORT` (optional; published on loopback only, see §10); `FACTORY_REPO_SLUG` +
   `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` (optional: the improvement
   loop, ADR-027; for the fleet see §9).

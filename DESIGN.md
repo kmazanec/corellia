@@ -741,7 +741,10 @@ compensate for a weakness this design doesn't have.
 
 The cost, taken knowingly: **first goals on a new repo run slower** — they
 carry the comprehension debt a bootstrap would have prepaid. That is the JIT
-trade.
+trade. It is bounded: comprehension may use a third of a tree's money and time, and
+when it runs out or fails the work goes on without it. It is also paid once: what is
+learned is filed under the repo, and later jobs find it from any clone or worker
+(ADR-065).
 
 ### Freshness: verify on read; refresh on merge as an optimization
 

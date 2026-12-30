@@ -2,7 +2,8 @@ import type { DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Report } from '../contract/report.js';
-import { blockedReport, ceilingBrief } from './reports.js';
+import { onlyPurseIsEmpty } from './comprehension-purse.js';
+import { blockedReport, ceilingBrief, exhaustedBrief } from './reports.js';
 import type { TreeState } from './tree-spend.js';
 
 type BriefResolution = 'deny' | 'park' | 'bounce' | 'answered';
@@ -67,6 +68,11 @@ export async function ceilingReachedOnce(params: {
   });
 }
 
+/**
+ * Stop a goal that has no money left to run on. A tree at its ceiling asks a
+ * person whether the work is worth more. An empty comprehension purse asks
+ * nobody: the tree goes on, without what this goal would have learned.
+ */
 export async function ceilingReport(params: {
   goal: Goal;
   treeState: TreeState;
@@ -74,12 +80,13 @@ export async function ceilingReport(params: {
   now: () => number;
   onBrief: ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
 }): Promise<Report> {
-  await ceilingReachedOnce(params);
-  return runBlock({
-    goal: params.goal,
-    brief: ceilingBrief(params.goal, params.treeState.spentUsd, params.treeState.ceilingUsd),
-    store: params.store,
-    now: params.now,
-    onBrief: params.onBrief,
-  });
+  const { goal, store, now, onBrief } = params;
+  if (onlyPurseIsEmpty(params.treeState)) {
+    await store.append({ type: 'budget-exhausted', at: now(), goalId: goal.id, dimension: 'comprehension' });
+    return runBlock({ goal, brief: exhaustedBrief(goal, 'comprehension'), store, now, onBrief });
+  }
+
+  const treeState = params.treeState.within ?? params.treeState;
+  await ceilingReachedOnce({ goal, treeState, store, now });
+  return runBlock({ goal, brief: ceilingBrief(goal, treeState.spentUsd, treeState.ceilingUsd), store, now, onBrief });
 }

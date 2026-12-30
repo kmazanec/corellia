@@ -466,7 +466,7 @@ describe('assembly — knowledge wiring', () => {
       summary: 'wiring test',
     };
     const learnGoal = makeGoal({ id: 'g-learn', type: 'map-repo' });
-    await wiring.persist!(learnGoal, { kind: 'text', text: JSON.stringify(ka) });
+    await wiring.persist!(learnGoal, { kind: 'text', text: JSON.stringify(ka) }, { repoRoot: repo, root: repo });
     const written = await store.list({ type: 'knowledge-written' });
     expect(written).toHaveLength(1);
 
@@ -489,7 +489,7 @@ describe('assembly — knowledge wiring', () => {
       generatedAtSha: head,
       facts: [{ claim: 'collectTree fires at the assembly emit boundary', anchors: [{ path: 'src/engine/engine.ts', line: 638 }], sha: head, confidence: 'high' }],
     };
-    await wiring.persist!(makeGoal({ id: 'g-dive', type: 'deep-dive-region' }), { kind: 'text', text: JSON.stringify(rf) });
+    await wiring.persist!(makeGoal({ id: 'g-dive', type: 'deep-dive-region' }), { kind: 'text', text: JSON.stringify(rf) }, { repoRoot: repo, root: repo });
     expect(await store.list({ type: 'knowledge-facts-written' })).toHaveLength(1);
 
     // A builder scoped to src/engine/ gets the FULL facts (claim + anchors), unlike
@@ -511,9 +511,9 @@ describe('assembly — knowledge wiring', () => {
     const wiring = assembleKnowledgeWiring({ repoRoot: repo, declaredScripts: {}, knowledge: true }, store, registry);
 
     // make-kind goal → not persisted.
-    await wiring.persist!(makeGoal({ id: 'g-make', type: 'implement' }), { kind: 'text', text: '{}' });
+    await wiring.persist!(makeGoal({ id: 'g-make', type: 'implement' }), { kind: 'text', text: '{}' }, { repoRoot: repo, root: repo });
     // learn goal but unparseable text → not persisted.
-    await wiring.persist!(makeGoal({ id: 'g-bad', type: 'map-repo' }), { kind: 'text', text: 'not json' });
+    await wiring.persist!(makeGoal({ id: 'g-bad', type: 'map-repo' }), { kind: 'text', text: 'not json' }, { repoRoot: repo, root: repo });
 
     expect(await store.list({ type: 'knowledge-written' })).toHaveLength(0);
     expect(await store.list({ type: 'knowledge-facts-written' })).toHaveLength(0);

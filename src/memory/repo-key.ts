@@ -1,7 +1,7 @@
 /**
- * The name project memory is filed under: which repo a fact is about. Several
- * repos can share one log, and what is true of one is not evidence about
- * another.
+ * The names project memory and knowledge artifacts are filed under: which repo a
+ * fact is about. Several repos can share one log, and what is true of one is not
+ * evidence about another.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -24,8 +24,37 @@ export function repoKey(repoRoot: string | undefined): string | undefined {
 function deriveRepoKey(repoRoot: string): string | undefined {
   const commonDir = git(repoRoot, 'rev-parse', '--git-common-dir');
   if (commonDir === undefined) return undefined;
+  return originName(repoRoot) ?? basename(dirname(resolve(repoRoot, commonDir)));
+}
+
+/** `owner/name` from the origin remote; undefined when there is none, or it is a local directory. */
+function originName(repoRoot: string): string | undefined {
   const remote = git(repoRoot, 'remote', 'get-url', 'origin');
-  return (remote !== undefined ? remoteName(remote) : undefined) ?? basename(dirname(resolve(repoRoot, commonDir)));
+  return remote === undefined ? undefined : remoteName(remote);
+}
+
+const filed = new Map<string, string>();
+
+/**
+ * What a repo's knowledge artifacts are filed under: {@link repoKey}, with the
+ * repo's first commit after a name that is only a directory's. Knowledge is read
+ * back as a statement about the code, so two repos that happen to sit in
+ * directories of one name must not share it. A path with no history to tell it
+ * by stands for itself.
+ */
+export function knowledgeKey(repoRoot: string): string {
+  const key = filed.get(repoRoot) ?? deriveKnowledgeKey(repoRoot);
+  if (key === undefined) return repoRoot;
+  filed.set(repoRoot, key);
+  return key;
+}
+
+function deriveKnowledgeKey(repoRoot: string): string | undefined {
+  const origin = originName(repoRoot);
+  if (origin !== undefined) return origin;
+  const name = repoKey(repoRoot);
+  const first = git(repoRoot, 'rev-list', '--max-parents=0', 'HEAD')?.split('\n').at(-1);
+  return name === undefined || first === undefined ? undefined : `${name}#${first.slice(0, 12)}`;
 }
 
 /**

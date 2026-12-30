@@ -450,8 +450,8 @@ function createHeadShaTool(root: string): ToolImpl {
     def: {
       name: 'head_sha',
       description:
-        'Return the current git HEAD SHA of the sandbox. Use its output verbatim ' +
-        'for an artifact\'s generatedAtSha — do NOT run git yourself or read .git.',
+        'Return the current git HEAD SHA of the sandbox. Do NOT run git yourself ' +
+        'or read .git for it.',
       parameters: { type: 'object', properties: {} },
     },
 

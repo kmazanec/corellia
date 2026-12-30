@@ -32,7 +32,8 @@ export interface FatalDepClassification {
  * Partition the dependencies that produced nothing into the ones a build leaf can
  * survive on a structural floor — null-producing comprehension **dives** (their
  * regions can be re-mapped mechanically) — and the ones that must still hard-block
- * (a `make` dependency whose behavior the dependent consumes; ADR-037).
+ * (a `make` dependency whose behavior the dependent consumes; ADR-037). A map the
+ * coverage gate added is neither: the split was planned without it.
  */
 export function classifyFatalDeps(
   depReports: Report[],
@@ -50,7 +51,7 @@ export function classifyFatalDeps(
     const isDive = plan !== undefined && kindOf(plan.type) === 'learn';
     if (isDive && plan.scope.length > 0) {
       floorableRegions.push(...plan.scope);
-    } else {
+    } else if (plan?.comprehension !== true) {
       hard.push({ blocker: report.blockers[0] ?? 'unknown' });
     }
   }

@@ -11,7 +11,7 @@ import type { PatternStore } from '../contract/pattern.js';
 import { buildSimulatedEngine } from '../dev/simulated-engine.js';
 import type { SandboxConfig } from '../engine/assembly.js';
 import type { Engine } from '../engine/engine.js';
-import { buildDeclaredScripts, sharedStoreBeside } from './config.js';
+import { buildDeclaredScripts, learnsRepoFirst, sharedStoreBeside } from './config.js';
 import { buildLiveEngine, deriveRepoSlug } from './live-engine.js';
 
 export interface EngineDeps {
@@ -97,8 +97,10 @@ export function selectEngine({ store, patterns }: EngineDeps): Engine {
       sandbox,
       goldenCapture: true,
       patterns,
+      knowledge: learnsRepoFirst(),
     });
     console.log('[engine]: live engine — commissions will be processed via OpenRouter');
+    logKnowledge(learnsRepoFirst());
     logSandbox(sandbox);
     return engine;
   } catch (err) {
@@ -106,6 +108,15 @@ export function selectEngine({ store, patterns }: EngineDeps): Engine {
     console.warn(`[engine]: failed to build live engine (${msg}); falling back to null engine`);
     return buildNullEngine();
   }
+}
+
+/** Say at start whether a live engine maps a repo it does not know. */
+export function logKnowledge(on: boolean): void {
+  console.log(
+    on
+      ? '[engine]: repo knowledge on — the first work in a part of a repo maps it, and later work reuses the map'
+      : '[engine]: repo knowledge off (CORELLIA_KNOWLEDGE) — work is planned without maps of the repo',
+  );
 }
 
 /** Say at start what a live engine's trees may run and where they may push. */

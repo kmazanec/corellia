@@ -110,7 +110,8 @@ contents of artifacts and tool results, or about spend and timing. In detail:
   only the winning candidate is logged. Nor are siblings that could now run
   side by side where the recording ran them in turn.
 - The replay starts below the sandbox. Worktrees, commits, the root's emission
-  gate, memory, knowledge, and pattern recording are not re-run.
+  gate, memory, knowledge, and pattern recording are not re-run. A run that mapped
+  its repo first is replayed with the maps its log lists, and one that did not gets none.
 
 `corellia conform` asks a different question of the same log: whether the run
 kept the runtime's invariants. `corellia calibrate` re-asks a judge about curated

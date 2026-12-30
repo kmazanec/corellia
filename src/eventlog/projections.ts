@@ -587,13 +587,13 @@ export interface ArtifactEntry {
 /** The full knowledge state projected from the event log. */
 export interface KnowledgeView {
   /**
-   * Latest artifact per repo × category key (`${repoRoot}::${category}`).
+   * Latest artifact per repo × category key (`${repo ?? repoRoot}::${category}`).
    * A subsequent knowledge-written for the same key replaces the previous one
    * and resets freshness to 'fresh'.
    */
   artifacts: Map<string, ArtifactEntry>;
   /**
-   * Latest dive facts per repo × region key (`${repoRoot}::${region}`).
+   * Latest dive facts per repo × region key (`${repo ?? repoRoot}::${region}`).
    * A subsequent knowledge-facts-written for the same key replaces the previous one.
    */
   diveFacts: Map<string, RegionFacts>;
@@ -609,6 +609,9 @@ export interface KnowledgeView {
  * without replacing the artifact. A knowledge-facts-written replaces the
  * previous RegionFacts for the same repo × region.
  *
+ * What was filed under a repo's name and what carries only the path it was
+ * learned at stay apart, since a path does not say which repo was there.
+ *
  * All other event members are visited but do not contribute. Exhaustive switch
  * ensures the union is covered as new members are added.
  */
@@ -619,19 +622,19 @@ export function projectKnowledge(events: FactoryEvent[]): KnowledgeView {
   for (const e of events) {
     switch (e.type) {
       case 'knowledge-written': {
-        const key = `${e.artifact.repoRoot}::${e.artifact.category}`;
+        const key = `${e.artifact.repo ?? e.artifact.repoRoot}::${e.artifact.category}`;
         artifacts.set(key, { artifact: { ...e.artifact, pointers: e.artifact.pointers.map((p) => ({ ...p })) }, freshness: 'fresh' });
         break;
       }
 
       case 'knowledge-facts-written': {
-        const key = `${e.facts.repoRoot}::${e.facts.region}`;
+        const key = `${e.facts.repo ?? e.facts.repoRoot}::${e.facts.region}`;
         diveFacts.set(key, { ...e.facts, facts: e.facts.facts.map((f) => ({ ...f, anchors: f.anchors.map((a) => ({ ...a })) })) });
         break;
       }
 
       case 'knowledge-checked': {
-        const key = `${e.repoRoot}::${e.category}`;
+        const key = `${e.repo ?? e.repoRoot}::${e.category}`;
         const entry = artifacts.get(key);
         if (entry) {
           artifacts.set(key, { ...entry, freshness: e.outcome });

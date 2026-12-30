@@ -1,7 +1,7 @@
 /**
  * A knowledge refresh as a queue worker runs it: a `map-repo` root queued as
- * maintenance work, through the real engine and goal-type library. Only the model
- * is a stand-in, and the engine has no coverage gate, as on a deployed worker.
+ * maintenance work, through the real engine and goal-type library, with the
+ * coverage gate a deployed worker has. Only the model is a stand-in.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ScriptedBrain, type Script } from '../../src/brains/scripted.js';
 import type { KnowledgeCategory } from '../../src/contract/knowledge.js';
 import { WorkerLoop } from '../../src/daemon/worker-loop.js';
-import { learnedRecorder } from '../../src/engine/assembly.js';
+import { assembleKnowledgeWiring, learnedRecorder } from '../../src/engine/assembly.js';
 import { Engine } from '../../src/engine/engine.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { projectKnowledge } from '../../src/eventlog/projections.js';
@@ -61,13 +61,15 @@ const artifact = (category: KnowledgeCategory, path: string) => ({
 async function runQueued(script: Script) {
   const store = new InMemoryEventStore();
   const registry = createRegistry(starterTypes());
+  const sandbox = { repoRoot: repo, declaredScripts: {} };
   const engine = new Engine({
     registry,
     brain: new ScriptedBrain(script),
     store,
     memory: { query: async () => [] },
-    sandbox: { repoRoot: repo, declaredScripts: {} },
+    sandbox,
     recordLearned: learnedRecorder(store, registry),
+    knowledge: assembleKnowledgeWiring(sandbox, store, registry),
   });
   const queue = new MemoryJobQueue();
   const loop = new WorkerLoop({ id: 'w', repos: [REPO], host: 'h', link: queue, listener: new Listener({ engine, store, repoRoot: repo }), store, log: () => {} });

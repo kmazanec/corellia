@@ -561,9 +561,7 @@ describe('knowledge schemas structural pin (ADR-023)', () => {
   it('KNOWLEDGE_ARTIFACT_SCHEMA has required fields matching KnowledgeArtifact', () => {
     const schema = KNOWLEDGE_ARTIFACT_SCHEMA as JsonSchemaObject;
     expect(schema.type).toBe('object');
-    expect(schema.required).toContain('repoRoot');
     expect(schema.required).toContain('category');
-    expect(schema.required).toContain('generatedAtSha');
     expect(schema.required).toContain('confidence');
     expect(schema.required).toContain('status');
     expect(schema.required).toContain('pointers');
@@ -613,16 +611,19 @@ describe('knowledge schemas structural pin (ADR-023)', () => {
     const errors = structuralCheck(KNOWLEDGE_ARTIFACT_SCHEMA, bad);
     expect(errors.length).toBeGreaterThan(0);
     const titles = errors.join(' ');
-    expect(titles).toMatch(/generatedAtSha|confidence|status|pointers|summary/);
+    expect(titles).toMatch(/confidence|status|pointers|summary/);
   });
 
   it('REGION_FACTS_SCHEMA has required fields matching RegionFacts', () => {
     const schema = REGION_FACTS_SCHEMA as JsonSchemaObject;
     expect(schema.type).toBe('object');
-    expect(schema.required).toContain('repoRoot');
     expect(schema.required).toContain('region');
-    expect(schema.required).toContain('generatedAtSha');
     expect(schema.required).toContain('facts');
+  });
+
+  it('asks the producer for nothing the engine knows better', () => {
+    const asked = JSON.stringify([KNOWLEDGE_ARTIFACT_SCHEMA, REGION_FACTS_SCHEMA]);
+    for (const field of ['repo"', 'repoRoot', 'generatedAtSha', 'sha"']) expect(asked).not.toContain(field);
   });
 
   it('a valid RegionFacts passes structural check against REGION_FACTS_SCHEMA', () => {

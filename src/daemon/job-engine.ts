@@ -4,8 +4,8 @@
  *
  * The stores, the pattern store, and the engine itself belong to the worker.
  * What differs between jobs is bound just before a run and dropped just after:
- * the brain, built on the job's model keys, and the sandbox, which names the
- * job's checkout and carries its GitHub token.
+ * the brain, built on the job's model keys; the sandbox, which names the job's
+ * checkout and carries its GitHub token; and what is known about the job's repo.
  */
 
 import { keyedFetch, type KeyFault } from '../brains/keyed-fetch.js';
@@ -17,14 +17,14 @@ import type { ClaimedJob, JobRecord } from '../contract/jobs.js';
 import type { PatternStore } from '../contract/pattern.js';
 import { jobGitToken } from '../credentials/job-git-token.js';
 import { CredentialRefusal } from '../credentials/refusal.js';
-import type { SandboxConfig } from '../engine/assembly.js';
+import { assembleKnowledgeWiring, type SandboxConfig } from '../engine/assembly.js';
 import type { Engine } from '../engine/engine.js';
 import { operatorGitToken, type GitTokenSource } from '../engine/git-token.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
 import { scrubEnv } from '../engine/scrub-env.js';
-import { sharedStoreBeside } from './config.js';
-import { liveSandbox, logSandbox, selectSimulatedEngine } from './engine-selection.js';
-import { buildLiveBrain, buildLiveEngine, withLiveTools } from './live-engine.js';
+import { learnsRepoFirst, sharedStoreBeside } from './config.js';
+import { liveSandbox, logKnowledge, logSandbox, selectSimulatedEngine } from './engine-selection.js';
+import { buildLiveBrain, buildLiveEngine, buildLiveRegistry, withLiveTools } from './live-engine.js';
 import { semanticSearchFromEnv } from './semantic-search.js';
 
 /** Where a job's repo is on this worker's disk. */
@@ -53,6 +53,7 @@ export interface JobEngine {
 }
 
 export interface JobEngineOptions {
+  /** The worker's log. While a job runs, whoever hosts this engine narrows what it reads to what the job may see. */
   store: EventStore;
   /** The shared type/global memory store; defaults to the one the host's environment names. */
   sharedStore?: EventStore;
@@ -84,7 +85,10 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
     sandbox,
     brain: UNBOUND_BRAIN,
   });
+  const { registry } = buildLiveRegistry();
+  const learnsFirst = learnsRepoFirst(opts.host);
   console.log('[engine]: live engine — each job runs on its own model keys and GitHub token');
+  logKnowledge(learnsFirst);
   if (opts.workspace !== null) logSandbox(sandbox);
 
   return {
@@ -97,7 +101,13 @@ export function buildJobEngine(opts: JobEngineOptions): JobEngine {
         ...jobSandbox(claimed, workspace, opts),
         ...jobSemanticSearch(claimed.job, model, workspace, opts.host),
       });
-      engine.bindJob({ brain, refusal, sandbox, confineMemory: !isFactoryRepo(claimed.job.repo, opts.host) });
+      engine.bindJob({
+        brain,
+        refusal,
+        sandbox,
+        ...(learnsFirst ? { knowledge: assembleKnowledgeWiring(sandbox, opts.store, registry) } : {}),
+        confineMemory: !isFactoryRepo(claimed.job.repo, opts.host),
+      });
       return () => engine.bindJob(null);
     },
     async cloneToken(claimed) {

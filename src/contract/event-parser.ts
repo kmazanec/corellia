@@ -77,7 +77,7 @@ const TRUST_STATUSES = new Set(['provisional', 'trusted']);
 const OUTCOMES = new Set(['success', 'failure']);
 const TOOL_OUTCOMES = new Set(['ran', 'refused']);
 const STEP_OUTPUT_KINDS = new Set(['tool-calls', 'artifact']);
-const BUDGET_DIMENSIONS = new Set(['attempts', 'tokens', 'toolCalls', 'wallClockMs']);
+const BUDGET_DIMENSIONS = new Set(['attempts', 'tokens', 'toolCalls', 'wallClockMs', 'comprehension']);
 const KNOWLEDGE_CATEGORY_SET: ReadonlySet<string> = new Set(KNOWLEDGE_CATEGORIES);
 const KNOWLEDGE_CHECK_OUTCOMES = new Set(['fresh', 'stale-validated', 'invalid']);
 const CHECKPOINTS = new Set(['decide', 'split', 'integrate']);
@@ -100,7 +100,10 @@ type EventValidator = (event: JsonObject) => boolean;
 
 const EVENT_VALIDATORS = {
   'goal-received': (event) => hasObject(event, 'goal'),
-  'gate-checked': (event) => hasBoolean(event, 'ok') && hasStringArray(event, 'missing'),
+  'gate-checked': (event) =>
+    hasBoolean(event, 'ok') &&
+    hasStringArray(event, 'missing') &&
+    (event['skipped'] === undefined || hasStringArray(event, 'skipped')),
   decided: (event) => hasObject(event, 'decision') && hasOptionalObject(event, 'usage'),
   'child-spawned': (event) => hasString(event, 'childId') && hasString(event, 'childType') && hasStringArray(event, 'dependsOn'),
   'deterministic-checked': (event) => hasObject(event, 'verdict'),
@@ -177,6 +180,7 @@ const EVENT_VALIDATORS = {
   'knowledge-facts-written': (event) => hasObject(event, 'facts'),
   'knowledge-checked': (event) =>
     hasString(event, 'repoRoot') &&
+    hasOptionalString(event, 'repo') &&
     hasSetValue(event, 'category', KNOWLEDGE_CATEGORY_SET) &&
     hasString(event, 'sha') &&
     hasSetValue(event, 'outcome', KNOWLEDGE_CHECK_OUTCOMES) &&

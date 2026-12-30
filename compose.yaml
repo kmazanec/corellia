@@ -141,7 +141,8 @@ services:
   # all of it; scale with CORELLIA_WORKERS or `--scale worker=N`. Every replica
   # mounts the same target repo and keeps its trees in their own worktrees.
   # CORELLIA_WORKER_REPOS (in .env) names the repo keys they serve; without it a
-  # worker derives one from the mounted repo's origin remote.
+  # worker derives one from the mounted repo's origin remote. CORELLIA_KNOWLEDGE=off
+  # (in .env) makes the daemon and every worker plan without mapping a repo first.
   worker:
     profiles: ['fleet']
     build:

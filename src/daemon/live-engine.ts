@@ -19,7 +19,7 @@
  *     the live harness scripts supply their own store).
  *   - SandboxConfig.prBoundary: supply repoSlug when open_pr tools are needed
  *     (the open-pr goal type); omit for runs that never open a PR.
- *   - Knowledge wiring: optional; enable for eyes/comprehension runs.
+ *   - Knowledge wiring: optional (ADR-065).
  *   - semantic_search: only when CORELLIA_EMBEDDINGS_MODEL is set (ADR-057).
  *
  * @module daemon/live-engine
@@ -96,9 +96,10 @@ export interface LiveEngineOptions {
   /** The brain to think with; defaults to {@link buildLiveBrain} on the process environment. */
   brain?: Brain;
   /**
-   * When true, enable the knowledge COVERAGE GATE (comprehension minting). Enable
-   * for comprehension / eyes runs; disable for deliver / implement runs where
-   * coverage is not the goal. What a learn goal learns is recorded either way.
+   * When true, enable the knowledge COVERAGE GATE over the checkout in `sandbox`:
+   * a split waits for a map of what it does not know about the repo. An engine
+   * whose checkout changes with each job is given its gate with the job instead
+   * (`Engine.bindJob`). What a learn goal learns is recorded either way.
    *
    * Note this is the gate only. The five read-only retrieval TOOLS (find_symbol,
    * find_exemplar, conventions_for, stack_versions, impact) are a per-leaf

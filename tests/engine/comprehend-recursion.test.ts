@@ -8,7 +8,8 @@
  *       leaf artifact passes,
  *   (b) lands a single knowledge-written / knowledge-facts-written event via the
  *       same persist path a leaf uses, and
- *   (c) carries generatedAtSha = the parent's HEAD SHA and status 'provisional'.
+ *   (c) carries status 'provisional'. Where and at which commit it was learned is
+ *       the persist hook's to say: tests/integration/learned-provenance.test.ts.
  *
  * The generic text-join would concatenate child JSON blobs into invalid JSON;
  * these tests are the regression guard that the comprehend branch replaces it.
@@ -16,8 +17,7 @@
  * No network, no sandbox: the coverage gate is skipped without an active
  * assembly, so the split runs the children straight through and the merge fires
  * at the integrate edge. Tmp-dir fixtures supply real files for the gate's
- * path/anchor existence checks. The merged artifact's HEAD SHA is supplied by a
- * stub `knowledge.headSha` hook (the same source the leaf path uses).
+ * path/anchor existence checks.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -65,9 +65,8 @@ afterEach(() => {
 const PARENT_SHA = 'parent-head-sha';
 
 /**
- * A knowledge wiring stub that supplies the parent HEAD SHA the merge anchors to
- * and the persist hook that lands knowledge events — the same helpers assembly
- * wires in production. Without an active sandbox the coverage gate is skipped, so
+ * A knowledge wiring stub with the persist hook that lands knowledge events — the
+ * same helpers assembly wires in production. Without an active sandbox the coverage gate is skipped, so
  * the rest of the wiring is never consulted.
  */
 function stubKnowledge(store: MemoryEventStore): NonNullable<EngineOptions['knowledge']> {
@@ -200,7 +199,6 @@ describe('ADR-029 — map-repo split merges children into ONE KnowledgeArtifact'
     const merged = JSON.parse((report.artifact as { kind: 'text'; text: string }).text) as KnowledgeArtifact;
     expect(merged.category).toBe('conventions');
     expect(merged.status).toBe('provisional');
-    expect(merged.generatedAtSha).toBe(PARENT_SHA); // parent's HEAD SHA
     expect(merged.confidence).toBe('medium'); // conservative min across children
     // Union of pointers from both children.
     const paths = merged.pointers.map((p) => p.path).sort();
@@ -218,7 +216,6 @@ describe('ADR-029 — map-repo split merges children into ONE KnowledgeArtifact'
     expect(kwForParent).toHaveLength(1);
     const kw = kwForParent[0] as Extract<FactoryEvent, { type: 'knowledge-written' }>;
     expect(kw.artifact.category).toBe('conventions');
-    expect(kw.artifact.generatedAtSha).toBe(PARENT_SHA);
     expect(kw.artifact.pointers).toHaveLength(2);
 
     // The merged artifact was gated: a deterministic-checked event for the parent
@@ -449,7 +446,6 @@ describe('ADR-029 — deep-dive-region split merges children into ONE RegionFact
     expect(report.artifact).not.toBeNull();
 
     const merged = JSON.parse((report.artifact as { kind: 'text'; text: string }).text) as RegionFacts;
-    expect(merged.generatedAtSha).toBe(PARENT_SHA);
     // Union of anchored facts — every child's facts preserved.
     expect(merged.facts).toHaveLength(2);
     const claims = merged.facts.map((f) => f.claim).sort();
@@ -463,7 +459,6 @@ describe('ADR-029 — deep-dive-region split merges children into ONE RegionFact
     expect(kfwForParent).toHaveLength(1);
     const kfw = kfwForParent[0] as Extract<FactoryEvent, { type: 'knowledge-facts-written' }>;
     expect(kfw.facts.facts).toHaveLength(2);
-    expect(kfw.facts.generatedAtSha).toBe(PARENT_SHA);
   });
 });
 

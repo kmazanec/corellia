@@ -136,8 +136,8 @@ name only owners who may see and change each other's code.
 
 - Anything new a worker keeps between jobs must be narrowed in
   `src/daemon/job-runs.ts` and undone on release.
-- Knowledge artifacts name their repo by path. Another clone slot of the same
-  repo is another path, so an artifact is found again only from the same one.
+- Another clone of a repo is another path, so nothing a job leaves for the next
+  one may be filed by path (ADR-065 for knowledge, ADR-060 for memory).
 - Resuming from the parked files themselves, on any host, needs them pushed or
   stored on park
   ([resume-interrupted-jobs](../issues/resume-interrupted-jobs.md)).

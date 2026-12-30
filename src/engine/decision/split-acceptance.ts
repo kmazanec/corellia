@@ -7,6 +7,7 @@ import type { SplitStep } from '../../contract/pattern.js';
 import type { Report } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
 import { splitSteps } from '../../flywheel/pattern-key.js';
+import { plannedChildren } from '../../library/coverage.js';
 import {
   runKnowledgeCoverageSplitGate,
   type KnowledgeCoverageGateway,
@@ -256,7 +257,7 @@ async function reDecideAfterSplitFailure(
   verdict: Verdict,
 ): Promise<{ decision: Decision; decideUsage: Usage }> {
   const priorAttempt = {
-    artifact: splitPlanArtifact(decision.children),
+    artifact: splitPlanArtifact(plannedChildren(decision.children)),
     verdict,
   };
   // Carry mustDecompose into the re-decide: without it the prompt offers

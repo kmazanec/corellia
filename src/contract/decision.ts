@@ -41,6 +41,12 @@ export interface ChildPlan {
   budgetShare: number;
   /** Optional override of the inherited {@link Intent}; absent means inherit. */
   intent?: Intent;
+  /**
+   * Set by the coverage gate on a child it added to learn about the repo, never
+   * by a model. Such a child spends from the tree's comprehension allowance, and
+   * its siblings do their work whether or not it succeeds.
+   */
+  comprehension?: true;
 }
 
 /** How long a person gets to answer: a full day, so nobody has to be watching when the question is asked. */

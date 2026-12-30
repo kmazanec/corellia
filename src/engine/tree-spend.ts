@@ -55,6 +55,10 @@ export interface TreeState {
    * tree ends with the round in hand.
    */
   closedGate?: string;
+  /** What may be spent learning about the repo, once anything is (see `comprehensionPurse`). */
+  comprehension?: TreeState;
+  /** The tree this is the purse of. What is spent from a purse is spent from its tree too. */
+  within?: TreeState;
 }
 
 export function createTreeState(
@@ -73,6 +77,7 @@ export function hasReachedTreeDeadline(treeState: TreeState, now: number): boole
 }
 
 export function debitTreeState(treeState: TreeState, usage: Usage): void {
+  if (treeState.within !== undefined) debitTreeState(treeState.within, usage);
   if (usage.costUsd !== undefined) {
     treeState.spentUsd += usage.costUsd;
     return;
@@ -95,5 +100,8 @@ export function debitedUsd(events: readonly FactoryEvent[]): number {
 }
 
 export function hasReachedSpendCeiling(treeState: TreeState): boolean {
-  return treeState.spentUsd >= treeState.ceilingUsd;
+  return (
+    treeState.spentUsd >= treeState.ceilingUsd ||
+    (treeState.within !== undefined && hasReachedSpendCeiling(treeState.within))
+  );
 }

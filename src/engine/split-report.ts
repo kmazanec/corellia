@@ -84,6 +84,16 @@ function buildPartialDelivery(
   return { blockedModules, childBlockers };
 }
 
+/**
+ * The report of a child its parent can do without: why it stopped is worth
+ * knowing, and is no failure of the work.
+ */
+export function optionalReport(report: Report): Report {
+  return report.blockers.length === 0
+    ? report
+    : { ...report, blockers: [], findings: [...report.findings, ...report.blockers.map((why) => `Went on without: ${why}`)] };
+}
+
 export function childOutcomes(
   children: ChildPlan[],
   childReports: Report[],

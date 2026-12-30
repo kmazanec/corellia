@@ -39,6 +39,13 @@ describe('describeEvent', () => {
     expect(describeEvent(e)).toContain('BLOCKED (park)');
     expect(describeEvent(e)).toContain('need the API key');
   });
+
+  it.each([
+    [{ ok: true, missing: [] }, 'the repo knowledge needed is on file'],
+    [{ ok: false, missing: ['architecture', 'region:src'], skipped: ['region:src'] }, 'mapping the repo first [architecture]; no budget to map [region:src]'],
+  ])('says whether a split waits for the repo to be mapped: %j', (gate, said) => {
+    expect(describeEvent({ type: 'gate-checked', at: 1, goalId: 'g', ...gate })).toBe(`gate-checked: ${said}`);
+  });
 });
 
 describe('followLine', () => {

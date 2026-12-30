@@ -3,7 +3,7 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
-import type { KnowledgeArtifact, RegionFacts } from '../contract/knowledge.js';
+import type { KnowledgeArtifact } from '../contract/knowledge.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { Artifact } from '../contract/report.js';
@@ -15,6 +15,8 @@ import type {
 } from '../library/coverage.js';
 import type { SandboxConfig } from './assembly.js';
 import type { GateAuthority } from './authority-gate.js';
+import type { FactsForRegions } from './knowledge-memory.js';
+import type { TreeWorktree } from './worktree.js';
 
 export interface EngineOptions {
   registry: Registry;
@@ -109,10 +111,6 @@ export interface EngineOptions {
    * artifacts are verified for SHA drift; a drifted artifact that fails
    * self-validation spawns a refresh child as a dependency.
    *
-   * CHECKPOINT STATUS: only the split checkpoint (verify-on-read before fan-out)
-   * is currently wired. The decide checkpoint and the integrate checkpoint are
-   * deferred -- they do not fire in this implementation.
-   *
    * SANDBOX REQUIREMENT: the gate is skipped when no sandbox is active (repoRoot
    * would be ''); knowledge wiring requires a sandbox.
    *
@@ -132,20 +130,27 @@ export interface EngineOptions {
 }
 
 /**
- * Put a learn goal's artifact on record. `repoRoot` is the repo the tree works
- * on, when it has a worktree: the key an artifact is filed under, which is a
- * fact about the run and not the model's to say.
+ * Put a learn goal's artifact on record. `worktree` is where the tree works, when
+ * it has one: which repo an artifact is filed under and which commit it describes
+ * are facts about the run and not the model's to say.
  */
-export type RecordLearned = (goal: Goal, artifact: Artifact, repoRoot?: string) => Promise<void>;
+export type RecordLearned = (
+  goal: Goal,
+  artifact: Artifact,
+  worktree?: Pick<TreeWorktree, 'repoRoot' | 'root'>,
+) => Promise<void>;
 
 /**
  * What one job brings to an engine that outlives it (ADR-053): a brain built on
- * the job's own model keys, and a sandbox naming its repo and its GitHub token.
+ * the job's own model keys, a sandbox naming its repo and its GitHub token, and
+ * what is known about that repo.
  * A member left out falls back to the engine's own.
  */
 export interface JobBinding {
   brain?: Brain;
   sandbox?: SandboxConfig;
+  /** The coverage gate over the job's own checkout. */
+  knowledge?: EngineKnowledge;
   /** Whether the tree may write memory only about the job's own repo, never for other repos to read. */
   confineMemory?: boolean;
   /**
@@ -212,7 +217,7 @@ export interface EngineKnowledge {
    * -- DESIGN.md "findings injected by the spawner like any other memory").
    * Optional: when absent, no dive facts are injected (behavior as before).
    */
-  factsForRegions?: (repoRoot: string, scope: string[]) => Promise<RegionFacts[]>;
+  factsForRegions?: FactsForRegions;
   /**
    * Does a scope region correspond to EXISTING code in the working tree?
    * The coverage gate's relevance signal (ADR-029 Decision 2): a region that

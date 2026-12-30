@@ -26,8 +26,12 @@ export type ParkHolder = 'daemon';
 export type FactoryEvent =
   /** A goal entered a node and the recursive operation began on it. */
   | { type: 'goal-received'; at: number; goalId: string; goal: Goal }
-  /** The split gate's coverage pre-check ran: do we have enough to decompose? */
-  | { type: 'gate-checked'; at: number; goalId: string; ok: boolean; missing: string[] }
+  /**
+   * The split gate's coverage pre-check ran: do we have enough to decompose?
+   * What is `missing` is learned before the split's own work starts, except what
+   * is also `skipped`: the tree cannot afford it, so the work goes on without.
+   */
+  | { type: 'gate-checked'; at: number; goalId: string; ok: boolean; missing: string[]; skipped?: string[] }
   /** The node decided: satisfy, split, or block. */
   | { type: 'decided'; at: number; goalId: string; decision: Decision; usage?: Usage }
   /** A child harness was spawned on a sub-goal, with its hard dependencies. */
@@ -52,8 +56,12 @@ export type FactoryEvent =
   | { type: 'memory-reinforced'; at: number; goalId: string; memoryId: string; outcome: 'success' | 'failure' }
   /** The goal emitted its typed report upward. */
   | { type: 'emitted'; at: number; goalId: string; report: Report }
-  /** A budget dimension ran out — an event, never a hang; it summons the human. */
-  | { type: 'budget-exhausted'; at: number; goalId: string; dimension: keyof Budget }
+  /**
+   * A budget dimension ran out — an event, never a hang; it summons the human.
+   * `comprehension` is not a goal's own: it is the share of the tree's ceiling
+   * that may go on learning about the repo.
+   */
+  | { type: 'budget-exhausted'; at: number; goalId: string; dimension: keyof Budget | 'comprehension' }
   /** A goal's instance risk was classified before fan-out, against its touched scope. */
   | { type: 'risk-classified'; at: number; goalId: string; risk: RiskClass }
   /** The authority gate resolved for a gated goal: the human granted or denied. */
@@ -149,7 +157,7 @@ export type FactoryEvent =
    * (DESIGN "checkpoint consistency"): decide, split, or integrate. Absent on
    * pre-checkpoint-labelled events, which read as split (the original wiring).
    */
-  | { type: 'knowledge-checked'; at: number; goalId: string; repoRoot: string; category: KnowledgeCategory; sha: string; outcome: 'fresh' | 'stale-validated' | 'invalid'; checkpoint?: 'decide' | 'split' | 'integrate' }
+  | { type: 'knowledge-checked'; at: number; goalId: string; repoRoot: string; repo?: string; category: KnowledgeCategory; sha: string; outcome: 'fresh' | 'stale-validated' | 'invalid'; checkpoint?: 'decide' | 'split' | 'integrate' }
   /**
    * A judge verdict on a real (non-scripted) run was captured as a golden-set
    * candidate (ADR-024): the `goldenCandidates` projection collects these per

@@ -14,6 +14,7 @@
 
 import type { ChildPlan } from '../contract/decision.js';
 import type { SplitStep } from '../contract/pattern.js';
+import { plannedChildren } from '../library/coverage.js';
 import { GOAL_SHAPE_SOURCE } from './shape.js';
 
 const KEY = new RegExp(`^(${GOAL_SHAPE_SOURCE}) => (\\S.*)$`);
@@ -22,7 +23,9 @@ const STEP = /^([A-Za-z][\w-]*)(\+)?(?:\((\d+(?:&\d+)*)\))?$/;
 /**
  * The steps of a split. Children of one type that wait for the same steps are one
  * step, however many there are, and an edge another edge already implies is left
- * out. The order children were listed in and their local ids make no difference.
+ * out. The order children were listed in and their local ids make no difference, and
+ * neither does what the coverage gate added: that depends on what is known about the
+ * repo that day.
  *
  * Empty when the children do not form a runnable order: a cycle, or a dependency
  * on a sibling that is not there.
@@ -30,7 +33,7 @@ const STEP = /^([A-Za-z][\w-]*)(\+)?(?:\((\d+(?:&\d+)*)\))?$/;
 export function splitSteps(children: readonly ChildPlan[]): SplitStep[] {
   const steps: SplitStep[] = [];
   const stepOf = new Map<string, number>();
-  let waiting = [...children];
+  let waiting = plannedChildren(children);
 
   while (waiting.length > 0) {
     const ready = waiting.filter((child) => child.dependsOn.every((id) => stepOf.has(id)));

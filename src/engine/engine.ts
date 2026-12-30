@@ -236,7 +236,7 @@ export class Engine {
       onGate: this.ruleOnGate,
       onBrief: () => this.effectiveOnBrief,
       patterns: this.patterns,
-      knowledge: this.knowledge,
+      knowledge: this.job.knowledge ?? this.knowledge,
       effectiveBroker: () => this.effectiveBroker,
       activeWorktree: () => this._activeAssembly?.worktree,
       externalWorld: () => this._activeAssembly?.external,
@@ -264,7 +264,8 @@ export class Engine {
    */
   private async persistLeafKnowledge(goal: Goal, artifact: Artifact): Promise<void> {
     await this._activeAssembly?.external.recordFact(goal, artifact);
-    await this.recordLearned?.(goal, artifact, this._activeAssembly?.worktree.repoRoot);
+    const record = this.job.knowledge?.persist ?? this.recordLearned;
+    await record?.(goal, artifact, this._activeAssembly?.worktree);
   }
 
   /**
