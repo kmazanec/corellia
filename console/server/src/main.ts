@@ -10,6 +10,9 @@
  *   GITHUB_APP_*            a host-provisioned GitHub App (ID, SLUG, CLIENT_ID,
  *                           CLIENT_SECRET, PRIVATE_KEY, WEBHOOK_SECRET); without
  *                           them the App is created from the console
+ *   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID
+ *                           let orgs pay to use the operator's model key
+ *                           (ADR-063); without them no org is ever billed
  *   DATABASE_URL            the shared Postgres: event log, job queue, fleet; or
  *   CONSOLE_EVENTS_JSONL    read a local JSONL log instead (read-only; development)
  *   CONSOLE_PORT            listen port (default 8090)
@@ -41,6 +44,9 @@ import { ReadModel } from './read-model/read-model.js';
 /** How often orgs and enabled repos are re-read from GitHub, for hosts its webhooks cannot reach. */
 const GITHUB_SYNC_MS = 10 * 60_000;
 
+/** How often owed usage is sent to the billing provider. */
+const BILLING_MS = 60_000;
+
 const here = dirname(fileURLToPath(import.meta.url));
 loadDotEnv(resolve(here, '../../../.env'));
 
@@ -61,6 +67,7 @@ await model.start(pollMs);
 const notifier = pool ? new PgNotifier(pool, () => void model.sync().catch(() => {})) : undefined;
 await notifier?.start();
 if (identity) keepCurrentWithGitHub(identity);
+if (identity?.billing) keepBillingCurrent(identity);
 
 const server = new Hono().route('/', createApp({ model, token, identity, ...(queue ? { queue } : {}) }));
 server.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
@@ -101,6 +108,15 @@ function keepCurrentWithGitHub(identity: Identity): void {
     });
   sync();
   setInterval(sync, GITHUB_SYNC_MS).unref();
+}
+
+function keepBillingCurrent(identity: Identity): void {
+  const catchUp = () =>
+    void identity.keepBillingCurrent().catch((err: unknown) => {
+      console.error('[console] keeping billing current failed:', err instanceof Error ? err.message : 'unknown error');
+    });
+  catchUp();
+  setInterval(catchUp, BILLING_MS).unref();
 }
 
 async function connect(): Promise<{ source: EventSource; queue?: JobQueue; pool?: pg.Pool }> {

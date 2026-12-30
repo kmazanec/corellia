@@ -13,8 +13,10 @@ import { Identity } from '../src/identity/identity.js';
 import { originResolver } from '../src/identity/public-origin.js';
 import { PgJobQueue } from '../src/jobs/pg-job-queue.js';
 import { ReadModel } from '../src/read-model/read-model.js';
+import { StripeProvider } from '../src/billing/stripe-provider.js';
 import { APP, FakeGitHub } from './fake-github.js';
 import { FakeModelProviders } from './fake-model-providers.js';
+import { FakeStripe, STRIPE } from './fake-stripe.js';
 import { isolatedPool } from './pg-schema.js';
 
 export const DB_URL = process.env['DATABASE_URL'];
@@ -68,6 +70,7 @@ export interface ConsoleHarness {
   pool: pg.Pool;
   github: FakeGitHub;
   providers: FakeModelProviders;
+  stripe: FakeStripe;
   identity: Identity;
   model: ReadModel;
   link: PgWorkerLink;
@@ -87,7 +90,7 @@ export interface ConsoleHarness {
   close(): Promise<void>;
 }
 
-export async function openConsole(label: string, opts: { envApp?: GitHubApp | null; recheckMs?: number } = {}): Promise<ConsoleHarness> {
+export async function openConsole(label: string, opts: { envApp?: GitHubApp | null; recheckMs?: number; billing?: boolean } = {}): Promise<ConsoleHarness> {
   const { pool, drop } = await isolatedPool(DB_URL!, label);
   const store = new PgEventStore(pool);
   await store.ensureSchema();
@@ -98,14 +101,17 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
   const now = () => Date.now() + skew;
   const github = new FakeGitHub(now);
   const providers = new FakeModelProviders();
+  const stripe = new FakeStripe(now);
   const identity = new Identity({
     pool,
     box: createSecretBox(SECRET_KEY),
     originOf: originResolver(ORIGIN),
     envApp: opts.envApp === undefined ? APP : opts.envApp,
     fetchImpl: (input, init) => (providers.answersFor(String(input)) ? providers : github).fetch(input, init),
+    billingProvider: opts.billing ? new StripeProvider(STRIPE, { fetchImpl: stripe.fetch, now }) : null,
     now,
   });
+  await identity.announceBilling();
   const queue = new PgJobQueue(pool);
   const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
@@ -121,9 +127,10 @@ export async function openConsole(label: string, opts: { envApp?: GitHubApp | nu
     pool,
     github,
     providers,
+    stripe,
     identity,
     model,
-    link: new PgWorkerLink(pool),
+    link: new PgWorkerLink(pool, { now }),
     queue,
     app,
     browser: () => new Browser(app),

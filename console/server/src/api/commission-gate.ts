@@ -1,8 +1,8 @@
 /**
  * Whether a commission can run at all, settled before it is queued (ADR-054).
  *
- * An org's job needs a repo its admins have enabled and a model key its jobs may
- * spend. Refusing here, with who can fix it, beats queueing a job no worker will
+ * An org's job needs a repo its admins have enabled, a model key its jobs may
+ * spend, and room under its spend caps (ADR-063). Refusing here, with who can fix it, beats queueing a job no worker will
  * take. The operator's own jobs, on a repo no installation covers, need what they
  * always have: a worker pinned to that repo, which brings its own credentials.
  */
@@ -10,6 +10,7 @@
 import type { CommissionInput, JobQueue, RepoSettings } from '../factory.js';
 import type { Identity } from '../identity/identity.js';
 import { refuse } from './authorization.js';
+import type { Commissioner } from './commissioner.js';
 
 /** The key workers claim the repo by, and what its admins settled for its jobs. */
 export interface CommissionTerms {
@@ -29,6 +30,13 @@ export async function commissionTerms(repo: string, orgId: string | undefined, i
 /** Refuse unless the org has a model key its jobs can run on now. */
 export async function requireModelKey(orgId: string, identity: Identity): Promise<void> {
   const problem = await identity.modelKeys.problem(orgId);
+  if (problem !== null) refuse(422, problem);
+}
+
+/** Refuse a commission its org's spend caps could not fund even with nothing else running. */
+export async function requireRoomUnderCaps(commissioner: Commissioner, input: CommissionInput, identity: Identity | undefined): Promise<void> {
+  if (identity === undefined || commissioner.orgId === undefined) return;
+  const problem = await identity.spendCaps.commissionProblem(commissioner.orgId, commissioner.commissionedBy ?? null, input);
   if (problem !== null) refuse(422, problem);
 }
 

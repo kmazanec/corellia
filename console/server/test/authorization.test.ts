@@ -66,7 +66,7 @@ describe.skipIf(!DB_URL)('authorization', () => {
 
   it('refuses strangers on every route the API document lists, except the open ones', async () => {
     const doc = (await (await console_.app.request('/api/openapi.json')).json()) as { paths: Record<string, Record<string, unknown>> };
-    const open = ['/me', '/auth/login', '/auth/callback', '/setup/github-app/callback', '/github/webhook', '/github/setup'];
+    const open = ['/me', '/auth/login', '/auth/callback', '/setup/github-app/callback', '/github/webhook', '/github/setup', '/billing/webhook'];
     const closed = Object.entries(doc.paths).filter(([path]) => !open.includes(path));
     expect(closed.length).toBeGreaterThanOrEqual(12);
     for (const [path, methods] of closed) {

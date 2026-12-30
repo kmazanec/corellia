@@ -1,6 +1,7 @@
 /**
  * Whose model key an org's jobs run on: the org's own keys, and whether a
- * factory admin lets it use the operator's (ADR-053, ADR-054).
+ * factory admin lets it use the operator's (ADR-053, ADR-054). An org with
+ * neither may still pay for the operator's (ADR-063).
  *
  * A key is sealed for its org and provider before it is stored, and the worker
  * opens it with the same context. It leaves this module only as a request to its
@@ -10,10 +11,11 @@
 import { randomUUID } from 'node:crypto';
 
 import { and, eq } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type pg from 'pg';
 
 import { corelliaOrgKeys, corelliaOrgs, type KeyStatus, type ModelProvider } from '../db/schema.js';
-import { MODEL_PROVIDERS, modelKeyProblem, orgKeyContext, type SecretBox } from '../factory.js';
+import { MODEL_PROVIDERS, modelKeyChoice, modelKeyProblem, orgKeyContext, readBillingStandings, type BillingStanding, type SecretBox } from '../factory.js';
 import { checkKey } from './key-check.js';
 
 /** A key its provider accepted this recently is believed without asking again. */
@@ -27,13 +29,15 @@ export type StoredKey = Omit<KeyRow, 'keySealed'>;
 export type SetKeyResult = { saved: StoredKey } | { problem: 'no-org' | 'unconfirmed' } | { problem: 'refused'; reason: string };
 
 export class ModelKeys {
+  readonly #pool: pg.Pool;
   readonly #db: NodePgDatabase;
   readonly #box: SecretBox;
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
 
-  constructor(deps: { db: NodePgDatabase; box: SecretBox; fetchImpl: typeof fetch; now: () => number }) {
-    this.#db = deps.db;
+  constructor(deps: { pool: pg.Pool; box: SecretBox; fetchImpl: typeof fetch; now: () => number }) {
+    this.#pool = deps.pool;
+    this.#db = drizzle(deps.pool);
     this.#box = deps.box;
     this.#fetch = deps.fetchImpl;
     this.#now = deps.now;
@@ -89,6 +93,14 @@ export class ModelKeys {
     return (await this.#org(orgId))?.houseKeyAllowed ?? null;
   }
 
+  /** Whether the org would be billed for a job that started now. */
+  async isBilled(orgId: string): Promise<boolean> {
+    const org = await this.#org(orgId);
+    if (org === null) return false;
+    const choice = modelKeyChoice(org, (await this.#rows(orgId)).map((r) => r.provider));
+    return 'billed' in choice && choice.billed !== null;
+  }
+
   /**
    * Why the org's jobs cannot run on any key, and who can fix that, or null when
    * they can. Its keys are checked with their providers again when the last check
@@ -134,12 +146,12 @@ export class ModelKeys {
     }
   }
 
-  async #org(id: string): Promise<{ login: string; houseKeyAllowed: boolean } | null> {
+  async #org(id: string): Promise<{ login: string; houseKeyAllowed: boolean; billing: BillingStanding } | null> {
     const [org] = await this.#db
       .select({ login: corelliaOrgs.login, houseKeyAllowed: corelliaOrgs.houseKeyAllowed })
       .from(corelliaOrgs)
       .where(eq(corelliaOrgs.id, id));
-    return org ?? null;
+    return org ? { ...org, billing: (await readBillingStandings(this.#pool, [id])).get(id)! } : null;
   }
 
   #rows(orgId: string): Promise<KeyRow[]> {
