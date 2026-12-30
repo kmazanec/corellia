@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordedRuns, type RecordedRun } from '../../src/replay/recorded-run.js';
 import { replayRun, type ReplayResult } from '../../src/replay/replay-run.js';
 import { createRegistry } from '../../src/library/registry.js';
+import { patternKey, splitSteps } from '../../src/flywheel/pattern-key.js';
+import { specShape } from '../../src/flywheel/shape.js';
+import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
 import { StepTransportError, type Brain, type StepOutput } from '../../src/contract/brain.js';
 import { ZERO_USAGE } from '../../src/contract/goal.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
@@ -65,6 +68,17 @@ describe('an unchanged engine', () => {
     for (const turn of ['judge-verdict', 'repair-applied', 'tier-escalated', 'tool-call', 'emitted'] as const) {
       expect(types).toContain(turn);
     }
+  });
+
+  it('reproduces a run whose split was held to a signed one', async () => {
+    const patterns = new InMemoryPatternStore();
+    const signed = patternKey(specShape(ROOT), splitSteps(SPLIT));
+    await patterns.record(signed, 'success');
+    await patterns.promote(signed, 'trusted');
+    const log = await record({ engine: { patterns } });
+    expect(log).toContainEqual(expect.objectContaining({ type: 'pattern-consulted', status: 'trusted', pattern: signed }));
+
+    expect((await replay(log)).outcome).toEqual({ kind: 'reproduced' });
   });
 
   it('reproduces a log that stops partway, up to where it stops', async () => {

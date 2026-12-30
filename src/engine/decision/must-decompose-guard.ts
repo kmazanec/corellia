@@ -2,6 +2,7 @@ import type { Brain, BrainContext } from '../../contract/brain.js';
 import type { Decision } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
+import type { SplitPattern } from '../../contract/pattern.js';
 import type { Artifact, Report } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
 import { blockedReport } from '../reports.js';
@@ -20,6 +21,7 @@ export async function runMustDecomposeGuard(params: {
   tier: Tier;
   skill: string | undefined;
   repoShape: string | undefined;
+  patternHint?: SplitPattern;
   brain: Brain;
   store: EventStore;
   now: () => number;
@@ -41,6 +43,7 @@ export async function runMustDecomposeGuard(params: {
     tier: params.tier,
     skill: params.skill,
     repoShape: params.repoShape,
+    ...(params.patternHint ? { patternHint: params.patternHint } : {}),
   }));
   params.debitUsage(retry.usage);
 
@@ -84,6 +87,7 @@ export function mustDecomposeCorrectionContext(params: {
   tier: Tier;
   skill: string | undefined;
   repoShape: string | undefined;
+  patternHint?: SplitPattern;
   priorAttempt?: { artifact: Artifact; verdict: Verdict };
 }): BrainContext {
   return {
@@ -99,6 +103,7 @@ export function mustDecomposeCorrectionContext(params: {
       `genuinely cannot decompose. Do NOT return satisfy again.`,
     ...(params.skill ? { skill: params.skill } : {}),
     ...(params.repoShape ? { repoShape: params.repoShape } : {}),
+    ...(params.patternHint ? { patternHint: params.patternHint } : {}),
     ...(params.priorAttempt ? { priorAttempt: params.priorAttempt } : {}),
   };
 }

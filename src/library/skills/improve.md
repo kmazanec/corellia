@@ -27,15 +27,19 @@ loop.
 ## propose-pattern
 
 Identify the recurrence cluster in the event log that justifies this goal. A
-cluster is a set of goals sharing a structural shape — same type, similar spec
-key signatures, similar runtime splits — that succeeded or failed in a
-consistent pattern. A single outlier is not a cluster; a cluster needs at least
+cluster is a set of goals sharing a structural shape — same type and intent, a
+scope of the same breadth and kind, similar runtime splits — whose trees
+delivered or failed in a consistent pattern. A single outlier is not a cluster; a cluster needs at least
 three corroborating instances before a memo is worth writing.
 
 Draft the split memo at the most general shape that accurately covers the
 cluster. Too narrow: the shape keys on goal IDs. Too broad: the shape covers
 goals that have split differently in practice. The right level of generality is
 the coarsest shape that preserves the signal.
+
+A memo names goal types and the order they run in, and nothing else. It is shared
+by every repo the factory builds in, and those belong to different owners: no
+title, path, or requirement from a goal goes into it.
 
 Write the memo as `provisional` only. The pattern store's promote path to
 `trusted` requires the human signoff — this type never calls it. Surface the

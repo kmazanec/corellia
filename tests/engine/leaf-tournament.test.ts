@@ -20,6 +20,7 @@ import {
   buildRegistry,
   leafTypeDef,
   ScriptedBrain,
+  rawBrain,
   makeGoal,
   textArtifact,
   passVerdict,
@@ -114,6 +115,29 @@ describe('leaf tournament: k=3, all pass', () => {
 
     const report = await engine.run(makeGoal({ type: 'design-arch' }));
     expect(report.blockers).toHaveLength(0);
+  });
+});
+
+describe('leaf tournament: lenses', () => {
+  it('sends every candidate out with a lens of its own, the first included', async () => {
+    const lenses: (string | undefined)[] = [];
+    const engine = new Engine({
+      registry: tournamentRegistry(3),
+      brain: rawBrain({
+        decide: async () => ({ kind: 'satisfy' }),
+        produce: async (_goal, ctx) => {
+          lenses.push(ctx.lens);
+          return textArtifact('candidate');
+        },
+        judge: async () => passVerdict(),
+        repair: async (_goal, artifact) => artifact,
+      }),
+      store: new MemoryEventStore(),
+      memory: new NoopMemoryView(),
+    });
+
+    await engine.run(makeGoal({ type: 'design-arch' }));
+    expect(lenses).toEqual(['architect', 'reuse', 'contrarian']);
   });
 });
 

@@ -2,15 +2,14 @@
  * The recursive engine — the single operation that is the factory.
  * receive → decide → (satisfy | split | block) → integrate → emit
  *
- * The DECIDE path integrates the structure flywheel: before deriving a fresh
- * decomposition for a non-leaf goal, the engine consults the pattern store for
- * a memoized split that matches the goal's structural shape. A trusted memo is
- * walked verbatim (no brain call); a provisional memo is passed as a hint; no
- * memo for a novel shape may trigger a terraced scan — k lens-diverse candidates
- * ranked by judge-split — when the goal-type declares scan.k > 1. After the
- * subtree completes, the engine records the outcome against the shape so the
- * flywheel accumulates evidence autonomously. Promotion to trusted is a
- * human-signoff step the engine never performs.
+ * The DECIDE path integrates the structure flywheel: before a non-leaf goal is
+ * decided, the engine looks up the split that has worked for goals of its shape
+ * and shows it to the brain. An unsigned one is evidence to weigh; a split of a
+ * goal whose shape has a signed one is held to its steps. A shape with nothing to
+ * offer may trigger a terraced scan — k lens-diverse candidates ranked by
+ * judge-split — when the goal-type declares scan.k > 1. Once the whole tree has
+ * ended, each split it used is counted for or against its pattern. Promotion to
+ * trusted is a human-signoff step the engine never performs.
  */
 
 import type { Goal } from '../contract/goal.js';
@@ -182,6 +181,7 @@ export class Engine {
       registry: this.registry,
       store: this.store,
       now: this.now,
+      patterns: this.patterns,
       engineTools: (treeState) => curateTools(this.memoryRouting(treeState)),
       setActiveAssembly: (assembly) => {
         this._activeAssembly = assembly;

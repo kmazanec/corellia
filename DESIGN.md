@@ -100,10 +100,11 @@ at the boundary instead of burning a subtree.
 
 **Decide consults structure memory before deriving.** A split is a function of
 (goal-type, spec-shape, context) — so it can be **memoized**. Before deriving a
-fresh decomposition, the node checks whether a trusted split-memo matches; a hit
-is walked rather than re-derived (see "Memoized splits"). A fixed pipeline and a
-runtime split were never two mechanisms — one is the cached result of the other,
-consumed through the identical contract.
+fresh decomposition, the node checks whether a split-memo matches; a trusted one
+gives the split its structure, and the node writes the children for the goal at
+hand (see "Memoized splits"). A fixed pipeline and a runtime split were never two
+mechanisms — one is the cached structure of the other, consumed through the
+identical contract.
 
 ### A split produces a dependency structure, not a mode
 
@@ -212,15 +213,21 @@ eval can underwrite:
 1. **Autonomous to provisional.** Recurrence detected in the event log →
    eval-gated promotion to *provisional*. A provisional memo is consulted as a
    **suggestion** — the split eval still runs fresh judgment against it.
-2. **Human signoff to trusted.** Promotion to *trusted/pinned-default* — walked
-   verbatim, fresh derivation skipped — requires a one-time human signoff per
-   pattern: an instance of the authority gap, because trusting structure is an
+2. **Human signoff to trusted.** Promotion to *trusted/pinned-default* — every
+   split of a matching goal is held to its structure — requires a one-time human
+   signoff per pattern: an instance of the authority gap, because trusting structure is an
    act no eval can underwrite (see "The human enters…"). This is where the
    blast radius jumps from "one suggestion" to "the shape of every matching
    subtree," and no outcome statistic catches a bad mutation before it ships.
 3. **Demotion is deliberate too** — divergence in golden-set replay or a
    failure cluster in the traces flags a memo for review; it is demoted by
-   decision, not silent decay.
+   decision, not silent decay. Until then a trusted memo that has failed as many
+   trees as it delivered is set aside: not offered, its signature intact.
+
+**A memo carries structure and nothing else:** goal types, their order, and
+counts. One pattern store serves repos of different owners, so no title, path or
+requirement of one job may reach another through it. And a split is counted only
+once the tree it shaped has ended, for the pattern or against it (ADR-011).
 
 The flywheel's signoff is itself an event (`promoted-to-trusted,
 signed_off_by`), so pattern provenance is a query.

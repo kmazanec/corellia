@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChildPlan, Decision } from '../../src/contract/decision.js';
 import type { Report } from '../../src/contract/report.js';
 import { runSplitDispatch } from '../../src/engine/split-dispatch.js';
-import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
+import type { FinishedSplit } from '../../src/flywheel/settle-splits.js';
 import {
   leafTypeDef,
   makeGoal,
@@ -12,9 +12,9 @@ import {
 } from './stubs.js';
 
 describe('runSplitDispatch', () => {
-  it('runs a non-iterative split and records the pattern outcome', async () => {
+  it('runs a non-iterative split and notes it for the tree to count when it ends', async () => {
     const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore();
+    const splits: FinishedSplit[] = [];
     const decision = splitDecision();
     const splitReport = report();
 
@@ -23,8 +23,8 @@ describe('runSplitDispatch', () => {
       typeDef: nonLeafTypeDef({ name: 'splitter' }),
       decision,
       terracedLoserFindings: ['alternative considered'],
-      goalShape: 'splitter|{}|test goal',
-      patterns,
+      pattern: 'splitter:production:whole-repo:empty => leaf',
+      splits,
       store,
       now: () => 1,
       runMilestone: async () => {
@@ -38,12 +38,10 @@ describe('runSplitDispatch', () => {
     });
 
     expect(result).toBe(splitReport);
-    expect(await patterns.list()).toEqual([
-      expect.objectContaining({ shape: 'splitter|{}|test goal', successes: 1 }),
+    expect(splits).toEqual([
+      { goalId: 'root', pattern: 'splitter:production:whole-repo:empty => leaf', delivered: true },
     ]);
-    expect(await store.list({ type: 'pattern-recorded' })).toEqual([
-      expect.objectContaining({ shape: 'splitter|{}|test goal', outcome: 'success' }),
-    ]);
+    expect(await store.list()).toEqual([]);
   });
 
   it('blocks an iterative split when the effective round count is invalid', async () => {
@@ -57,8 +55,8 @@ describe('runSplitDispatch', () => {
       }),
       decision: splitDecision(),
       terracedLoserFindings: [],
-      goalShape: 'deliver|{}|test goal',
-      patterns: undefined,
+      pattern: null,
+      splits: [],
       store,
       now: () => 1,
       runMilestone: async () => {

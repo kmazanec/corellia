@@ -120,8 +120,8 @@ export interface LiveEngineOptions {
   fetchTransport?: FetchTransport;
   /**
    * The split-memo pattern store (the flywheel). When supplied, the decide path
-   * consults it — walking a trusted memo verbatim and recording split outcomes —
-   * so recurring structure compounds into reusable memos. Omit to disable the
+   * shows the brain the split that has worked for goals of this shape, holds it to
+   * a signed one, and counts how each tree's splits ended. Omit to disable the
    * flywheel (every split is derived fresh). The daemon supplies buildPatternStore().
    */
   patterns?: PatternStore;

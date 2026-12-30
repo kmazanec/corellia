@@ -101,7 +101,7 @@ status disagrees with its file (rules in `src/library/issue-backlog.ts`).
 | [resume-interrupted-jobs](resume-interrupted-jobs.md) | future-work | open | worker, jobs, worktree, salvage, deploy |
 | [secret-value-diff-gate](secret-value-diff-gate.md) | bug | fixed-pending-live-proof | engine, deterministic-gate, secrets, security |
 | [semantic-retrieval-vector-store](semantic-retrieval-vector-store.md) | future-work | fixed-pending-live-proof | library, engine, retrieval, knowledge, embeddings, comprehend |
-| [structure-flywheel-barely-turns](structure-flywheel-barely-turns.md) | bug | open | engine, flywheel, split-memo, terraced-scan, brain |
+| [structure-flywheel-barely-turns](structure-flywheel-barely-turns.md) | bug | fixed-pending-live-proof | engine, flywheel, split-memo, terraced-scan, brain |
 | [tune-policy-from-traces](tune-policy-from-traces.md) | idea | open | engine, tiers, model-catalog, terraced-scan, calibration, improvement-loop |
 | [type-global-memory-layers](type-global-memory-layers.md) | future-work | fixed-pending-live-proof | engine, memory, layers, promote-memory |
 | [verify-on-read-checkpoints](verify-on-read-checkpoints.md) | future-work | fixed-pending-live-proof | engine, knowledge, memory, verify-on-read, consistency |

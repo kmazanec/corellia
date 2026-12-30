@@ -35,7 +35,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'child-spawned':
       return `spawned child: ${e.childType} (${e.childId})`;
     case 'pattern-consulted':
-      return `pattern: ${e.status}`;
+      return `pattern: ${e.status}${e.pattern !== undefined ? ` (${e.pattern})` : ''}`;
     case 'step':
       return `step ${e.index}: ${e.outputKind}`;
     case 'tool-call': {

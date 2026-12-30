@@ -2,12 +2,14 @@
  * Flywheel integration tests for the engine's DECIDE path.
  *
  * Each test narrows to one flywheel contract:
- *  1. Trusted memo — brain.decide is never called; split walks verbatim.
- *  2. Provisional memo — arrives as patternHint in the BrainContext.
+ *  1. Signed split — the brain still decides, and the split eval still judges.
+ *  2. Provisional split — arrives as patternHint in the BrainContext.
  *  3. Terraced scan — k lens-diverse decides, judge-split picks winner; losers
  *     land in findings; no-pass falls through with best verdict as priorAttempt.
- *  4. Pattern recorded — outcome written after split completes.
- *  5. Recurring shape — second run finds the provisional memo from the first.
+ *  4. Pattern recorded — one outcome per finished tree.
+ *  5. Recurring shape — second run is offered the split of the first.
+ *
+ * tests/flywheel/learning.test.ts follows the same path down to the prompt.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -26,12 +28,13 @@ import {
   rawBrain,
 } from './stubs.js';
 import type { RawBrain } from './stubs.js';
-import type { ChildPlan } from '../../src/contract/decision.js';
+import type { ChildPlan, Decision } from '../../src/contract/decision.js';
+import type { GoalTypeDef } from '../../src/contract/goal-type.js';
 import type { BrainContext } from '../../src/contract/brain.js';
 import type { Goal } from '../../src/contract/goal.js';
 import type { Artifact } from '../../src/contract/report.js';
 import type { Verdict } from '../../src/contract/verdict.js';
-import type { SplitMemo } from '../../src/contract/pattern.js';
+import type { SplitPattern } from '../../src/contract/pattern.js';
 
 // ── shared split fixture ──────────────────────────────────────────────────
 
@@ -49,214 +52,130 @@ function oneChildSplit(): ChildPlan[] {
   ];
 }
 
-// A brain that throws if decide is ever called — proves trusted memo bypasses it.
-function throwingDecideBrain(): RawBrain {
-  return {
-    async decide(_goal: Goal, _ctx: BrainContext) {
-      throw new Error('brain.decide must not be called for a trusted memo');
-    },
-    async produce(_goal: Goal, _ctx: BrainContext): Promise<Artifact> {
-      return textArtifact('leaf-output');
-    },
-    async judge(_goal: Goal, _subject: Artifact, _rubric: string, _ctx: BrainContext): Promise<Verdict> {
-      return passVerdict();
-    },
-    async repair(_goal: Goal, _artifact: Artifact, _prescriptions: string[], _ctx: BrainContext): Promise<Artifact> {
-      return textArtifact('repaired');
-    },
-  };
+/** The key the engine files the split above under, for the goals these tests run. */
+const GOAL_SHAPE = 'splitter:production:whole-repo:empty';
+const ONE_LEAF = `${GOAL_SHAPE} => leaf`;
+
+/** A pattern store in which the split above has delivered once. */
+async function provenStore(status: SplitPattern['status'] = 'provisional'): Promise<InMemoryPatternStore> {
+  const patterns = new InMemoryPatternStore();
+  await patterns.record(ONE_LEAF, 'success');
+  await patterns.promote(ONE_LEAF, status);
+  return patterns;
 }
 
-// ── 1. TRUSTED MEMO — brain.decide never called ───────────────────────────
-
-describe('flywheel — trusted memo skips brain.decide', () => {
-  it('walks verbatim and never consults the brain for the decision', async () => {
-    const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore();
-
-    const splitDecision = { kind: 'split' as const, children: oneChildSplit() };
-
-    // Pre-seed a trusted memo for the goal's shape.
-    await patterns.record('splitter|{}|goal test', splitDecision, 'success');
-    await patterns.promote('splitter|{}|goal test', 'trusted');
-
-    const brain = throwingDecideBrain();
-
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter' }),
-      leafTypeDef({ name: 'leaf' }),
-    ]);
-
-    const engine = new Engine({
-      registry,
-      brain: rawBrain(brain),
-      store,
-      memory: new NoopMemoryView(),
-      patterns,
-    });
-
-    const goal = makeGoal({
-      type: 'splitter',
-      id: 'root',
-      title: 'test goal',
-      spec: {},
-    });
-
-    // If brain.decide is called it throws. If it doesn't throw, the memo worked.
-    const report = await engine.run(goal);
-    expect(report.blockers).toHaveLength(0);
-
-    // pattern-consulted event must show trusted
-    const consulted = await store.list({ type: 'pattern-consulted' });
-    expect(consulted).toHaveLength(1);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((consulted[0] as any).status).toBe('trusted');
-  });
-
-  it('still runs the split eval after walking a trusted memo', async () => {
-    // The split eval (judge-split) must still run — trust skips derivation,
-    // never judgment. We confirm by checking that judge was called.
-    const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore();
-
-    const splitDecision = { kind: 'split' as const, children: oneChildSplit() };
-    await patterns.record('splitter|{}|goal test', splitDecision, 'success');
-    await patterns.promote('splitter|{}|goal test', 'trusted');
-
-    let judgeCallCount = 0;
-    const brain: RawBrain = {
-      async decide() {
-        throw new Error('decide must not be called for trusted memo');
+/** Run one splitter goal whose brain answers with `decide` and passes everything else. */
+async function runSplitter(params: {
+  patterns: InMemoryPatternStore;
+  decide: (ctx: BrainContext) => Decision;
+  onJudge?: () => void;
+  types?: GoalTypeDef[];
+}) {
+  const store = new MemoryEventStore();
+  const contexts: BrainContext[] = [];
+  const engine = new Engine({
+    registry: buildRegistry([nonLeafTypeDef({ name: 'splitter' }), ...(params.types ?? [leafTypeDef({ name: 'leaf' })])]),
+    brain: rawBrain({
+      async decide(_goal, ctx) {
+        contexts.push(ctx);
+        return params.decide(ctx);
       },
       async produce() {
         return textArtifact('output');
       },
       async judge() {
-        judgeCallCount++;
+        params.onJudge?.();
         return passVerdict();
       },
       async repair() {
         return textArtifact('repaired');
       },
-    };
+    }),
+    store,
+    memory: new NoopMemoryView(),
+    patterns: params.patterns,
+  });
+  const report = await engine.run(makeGoal({ type: 'splitter', id: 'root', title: 'test goal', spec: {} }));
+  return { store, contexts, report };
+}
 
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter', judgeType: 'judge-split' }),
-      leafTypeDef({ name: 'leaf' }),
-      leafTypeDef({ name: 'judge-split', kind: 'judge', leafOnly: true, judgeType: null }),
-    ]);
+const split = (children: ChildPlan[]) => ({ kind: 'split' as const, children });
+const twoInTurn = () => split([
+  ...oneChildSplit(),
+  { ...oneChildSplit()[0]!, localId: 'b', dependsOn: ['a'], budgetShare: 0.5 },
+]);
 
-    const engine = new Engine({
-      registry,
-      brain: rawBrain(brain),
-      store,
-      memory: new NoopMemoryView(),
-      patterns,
+// ── 1. SIGNED SPLIT — followed, still decided and judged ──────────────────
+
+describe('flywheel — a signed split', () => {
+  it('goes to the brain, which writes the children, and the split eval still judges them', async () => {
+    let judged = 0;
+    const { contexts, report, store } = await runSplitter({
+      patterns: await provenStore('trusted'),
+      decide: () => split(oneChildSplit()),
+      onJudge: () => judged++,
+      types: [leafTypeDef({ name: 'leaf' }), leafTypeDef({ name: 'judge-split', kind: 'judge', judgeType: null })],
     });
 
-    const goal = makeGoal({ type: 'splitter', id: 'root', title: 'test goal', spec: {} });
-    const report = await engine.run(goal);
+    expect(report.blockers).toEqual([]);
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.patternHint).toMatchObject({ status: 'trusted', shape: ONE_LEAF });
+    expect(judged).toBeGreaterThan(0);
+    expect(await store.list({ type: 'pattern-consulted' })).toMatchObject([
+      { shape: GOAL_SHAPE, status: 'trusted', pattern: ONE_LEAF },
+    ]);
+  });
 
-    expect(report.blockers).toHaveLength(0);
-    // judge was called (for the split eval and for the child leaf — at least once)
-    expect(judgeCallCount).toBeGreaterThan(0);
+  it('is asked for once more when the split departs from it; the second answer stands', async () => {
+    const patterns = await provenStore('trusted');
+    const { contexts, report } = await runSplitter({ patterns, decide: twoInTurn });
+
+    expect(report.blockers).toEqual([]);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]?.decideCorrection).toContain('Your split was: leaf, leaf(1)');
+    // What was built is what is counted. The signed split gains nothing from it.
+    expect(await patterns.find(ONE_LEAF)).toMatchObject({ uses: 1 });
+    expect(await patterns.find(`${GOAL_SHAPE} => leaf, leaf(1)`)).toMatchObject({ successes: 1, status: 'provisional' });
+  });
+
+  it('governs how a goal is split, not whether', async () => {
+    const { contexts, report } = await runSplitter({
+      patterns: await provenStore('trusted'),
+      decide: () => ({ kind: 'satisfy' }),
+    });
+    expect(report.blockers).toEqual([]);
+    expect(contexts).toHaveLength(1);
   });
 });
 
-// ── 2. PROVISIONAL MEMO — arrives as patternHint ─────────────────────────
+// ── 2. PROVISIONAL SPLIT — arrives as patternHint ─────────────────────────
 
-describe('flywheel — provisional memo arrives as patternHint', () => {
-  it('patternHint is present in BrainContext when a provisional memo exists', async () => {
-    const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore();
+describe('flywheel — a provisional split arrives as patternHint', () => {
+  it('is a hint the brain may ignore, with no second question', async () => {
+    const { contexts, store } = await runSplitter({ patterns: await provenStore(), decide: twoInTurn });
 
-    const splitDecision = { kind: 'split' as const, children: oneChildSplit() };
-    await patterns.record('splitter|{}|goal test', splitDecision, 'success');
-    // Keep it at provisional (the default after record).
-
-    let capturedHint: SplitMemo | undefined;
-
-    const brain: RawBrain = {
-      async decide(_goal: Goal, ctx: BrainContext) {
-        capturedHint = ctx.patternHint;
-        return splitDecision;
-      },
-      async produce() {
-        return textArtifact('output');
-      },
-      async judge() {
-        return passVerdict();
-      },
-      async repair() {
-        return textArtifact('repaired');
-      },
-    };
-
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter' }),
-      leafTypeDef({ name: 'leaf' }),
-    ]);
-
-    const engine = new Engine({
-      registry,
-      brain: rawBrain(brain),
-      store,
-      memory: new NoopMemoryView(),
-      patterns,
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.patternHint).toEqual({
+      shape: ONE_LEAF,
+      goalShape: GOAL_SHAPE,
+      steps: [{ type: 'leaf', many: false, after: [] }],
+      status: 'provisional',
+      uses: 1,
+      successes: 1,
+      failures: 0,
     });
-
-    const goal = makeGoal({ type: 'splitter', id: 'root', title: 'test goal', spec: {} });
-    await engine.run(goal);
-
-    expect(capturedHint).toBeDefined();
-    expect(capturedHint?.status).toBe('provisional');
-    expect(capturedHint?.decision).toEqual(splitDecision);
-
-    // pattern-consulted event shows provisional
-    const consulted = await store.list({ type: 'pattern-consulted' });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((consulted[0] as any).status).toBe('provisional');
+    expect(await store.list({ type: 'pattern-consulted' })).toMatchObject([{ status: 'provisional' }]);
   });
 
-  it('patternHint is absent when there is no memo', async () => {
-    const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore(); // empty
+  it('is absent when nothing is on record, or when the split names a type this worker lacks', async () => {
+    const empty = await runSplitter({ patterns: new InMemoryPatternStore(), decide: () => split(oneChildSplit()) });
+    expect(empty.contexts[0]).not.toHaveProperty('patternHint');
 
-    let capturedHint: SplitMemo | undefined = { shape: 'sentinel' } as unknown as SplitMemo;
-
-    const brain: RawBrain = {
-      async decide(_goal: Goal, ctx: BrainContext) {
-        capturedHint = ctx.patternHint;
-        return { kind: 'split' as const, children: oneChildSplit() };
-      },
-      async produce() {
-        return textArtifact('output');
-      },
-      async judge() {
-        return passVerdict();
-      },
-      async repair() {
-        return textArtifact('repaired');
-      },
-    };
-
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter' }),
-      leafTypeDef({ name: 'leaf' }),
-    ]);
-
-    const engine = new Engine({
-      registry,
-      brain: rawBrain(brain),
-      store,
-      memory: new NoopMemoryView(),
-      patterns,
-    });
-
-    const goal = makeGoal({ type: 'splitter', id: 'root', title: 'test goal', spec: {} });
-    await engine.run(goal);
-
-    expect(capturedHint).toBeUndefined();
+    const foreign = new InMemoryPatternStore();
+    await foreign.record(`${GOAL_SHAPE} => type-of-another-library`, 'success');
+    const { contexts, store } = await runSplitter({ patterns: foreign, decide: () => split(oneChildSplit()) });
+    expect(contexts[0]).not.toHaveProperty('patternHint');
+    expect(await store.list({ type: 'pattern-consulted' })).toMatchObject([{ status: 'none' }]);
   });
 });
 
@@ -639,8 +558,9 @@ describe('flywheel — pattern recorded after split', () => {
     const patterns: typeof inner & { promoteCalled: boolean } = {
       ...inner,
       promoteCalled: false,
-      async match(shape) { return inner.match(shape); },
-      async record(shape, decision, outcome) { return inner.record(shape, decision, outcome); },
+      async match(goalShape) { return inner.match(goalShape); },
+      async find(shape) { return inner.find(shape); },
+      async record(shape, outcome) { return inner.record(shape, outcome); },
       async promote(shape, to) {
         (this as typeof patterns).promoteCalled = true;
         return inner.promote(shape, to);

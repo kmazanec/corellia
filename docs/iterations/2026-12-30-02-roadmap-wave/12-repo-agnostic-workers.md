@@ -20,7 +20,7 @@ commissioning half of the
 | Clones: slots, locks, making, checking, evicting, installing | `src/workspace/` |
 | Pinned or managed, and whose repos | `src/daemon/worker-config.ts` |
 | Everything narrowed to one job, and undone after it | `src/daemon/job-runs.ts` |
-| Narrowed stores | `PgEventStore.scopeReads` (`src/substrate/pg-read-scope.ts`), `src/substrate/repo-pattern-store.ts` |
+| Narrowed stores | `PgEventStore.scopeReads` (`src/substrate/pg-read-scope.ts`) |
 | Outage or refusal, and trying again later | `src/credentials/outage.ts`, `src/substrate/deferral.ts`, `WorkerLink.defer` |
 | What a resumed job lost | `src/daemon/parked-work.ts` |
 | Passing git a token, for fetch and push alike | `src/engine/git-askpass.ts` |

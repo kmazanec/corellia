@@ -2,8 +2,8 @@ import type { ChildPlan, Decision } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
-import type { PatternStore } from '../contract/pattern.js';
 import type { Report } from '../contract/report.js';
+import type { FinishedSplit } from '../flywheel/settle-splits.js';
 import { blockedReport } from './reports.js';
 
 type SplitDecision = Extract<Decision, { kind: 'split' }>;
@@ -13,8 +13,10 @@ export async function runSplitDispatch(params: {
   typeDef: GoalTypeDef;
   decision: SplitDecision;
   terracedLoserFindings: string[];
-  goalShape: string | null;
-  patterns: PatternStore | undefined;
+  /** The memo key of this split, or null when there is nothing to remember. */
+  pattern: string | null;
+  /** Where the tree collects its finished splits, to be counted when it ends. */
+  splits: FinishedSplit[];
   store: EventStore;
   now: () => number;
   runMilestone: (children: ChildPlan[]) => Promise<Report>;
@@ -31,15 +33,13 @@ export async function runSplitDispatch(params: {
     runSplit: params.runSplit,
   });
 
-  await recordSplitPattern({
-    goal: params.goal,
-    decision: params.decision,
-    report: splitReport,
-    goalShape: params.goalShape,
-    patterns: params.patterns,
-    store: params.store,
-    now: params.now,
-  });
+  if (params.pattern !== null) {
+    params.splits.push({
+      goalId: params.goal.id,
+      pattern: params.pattern,
+      delivered: splitReport.blockers.length === 0,
+    });
+  }
 
   return splitReport;
 }
@@ -73,29 +73,4 @@ async function executeSplit(params: {
   }
 
   return params.runMilestone(params.children);
-}
-
-async function recordSplitPattern(params: {
-  goal: Goal;
-  decision: SplitDecision;
-  report: Report;
-  goalShape: string | null;
-  patterns: PatternStore | undefined;
-  store: EventStore;
-  now: () => number;
-}): Promise<void> {
-  if (params.patterns === undefined || params.goalShape === null) {
-    return;
-  }
-
-  const outcome: 'success' | 'failure' =
-    params.report.blockers.length === 0 ? 'success' : 'failure';
-  await params.patterns.record(params.goalShape, params.decision, outcome);
-  await params.store.append({
-    type: 'pattern-recorded',
-    at: params.now(),
-    goalId: params.goal.id,
-    shape: params.goalShape,
-    outcome,
-  });
 }

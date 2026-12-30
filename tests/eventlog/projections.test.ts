@@ -306,18 +306,19 @@ describe('projectPatternMemos', () => {
     expect(memos[0]?.decision).toEqual(decision);
   });
 
-  it('rehydrates round-trip: a projected memo re-seeds a store that matches by shape', async () => {
+  it('rehydrates round-trip: a projected memo re-seeds a store that offers its split and none of its text', async () => {
     const { InMemoryPatternStore } = await import('../../src/substrate/memory-pattern-store.js');
-    const decision = split('a');
+    const goalShape = 'deliver-intent:production:area-code:text';
     const events: FactoryEvent[] = [
-      { type: 'decided', at: 1, goalId: 'g1', decision },
-      { type: 'pattern-recorded', at: 2, goalId: 'g1', shape: 'shape-a', outcome: 'success' },
+      { type: 'decided', at: 1, goalId: 'g1', decision: split('a') },
+      { type: 'pattern-recorded', at: 2, goalId: 'g1', shape: `${goalShape} => leaf`, outcome: 'success' },
     ];
 
     const store = InMemoryPatternStore.fromMemos(projectPatternMemos(events));
-    const memo = await store.match('shape-a');
-    expect(memo?.decision).toEqual(decision);
-    expect(memo?.uses).toBe(1);
+    const pattern = await store.match(goalShape);
+    expect(pattern).toMatchObject({ uses: 1, steps: [{ type: 'leaf', many: false, after: [] }] });
+    expect(pattern).not.toHaveProperty('decision');
+    expect((await store.list())[0]).not.toHaveProperty('decision');
   });
 });
 

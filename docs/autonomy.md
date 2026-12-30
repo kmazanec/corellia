@@ -25,7 +25,7 @@ none is a commitment to build.
 |---|---|---|
 | Outcome | A merged, rejected, or reverted PR labels the work that produced it | At opening the PR |
 | Lessons | A child reports a lesson, its parent promotes it, a later goal is handed it | At the report: every report says `lessons: []` |
-| Structure | A split that keeps working becomes the default shape | At the hint: no brain reads a provisional pattern |
+| Structure | A split that keeps working becomes the default shape | Closed in code: a split that delivered is shown to the next goal of its shape, and a person signs the ones that keep working. Not yet seen live |
 | Improvement | A blocker becomes a fix to the factory itself | At admission, and the job would lack the tools it needs |
 | Work | A finding, signal, or backlog item becomes proposed work | At the report, where findings are concatenated |
 | Escalation | A question the tree cannot answer reaches a person | At the brief: it denies itself in the same instant |
@@ -57,8 +57,9 @@ These are cheaper than new features, and the documents already claim they work.
 5. **[Produce lessons, and find them again](issues/lessons-never-produced.md).**
    Memory has a store, a promotion loop, decay, and layers, but no input.
 6. **[Turn the structure flywheel](issues/structure-flywheel-barely-turns.md).**
-   The hint and the lens never reach the model, a pattern keeps its first
-   decision even when that one failed, and matches need near-identical titles.
+   Built, awaiting live proof: matching reads structure instead of titles, only a
+   delivered tree speaks for its split, and `corellia patterns` shows a person what
+   is ready to sign.
 7. **[Charge a tree only for what it broke](issues/baseline-red-checks.md).** A
    script that was already failing cannot be a criterion the tree must fix.
 8. **[Resume interrupted work](issues/resume-interrupted-jobs.md).** A deploy

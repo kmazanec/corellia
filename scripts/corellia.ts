@@ -14,7 +14,7 @@
  *   logs       view the event log — replay a finished run, or --follow a live one.
  *   label      attach an exogenous outcome to every verdict in a tree.
  *   calibrate  replay a judge's golden set and print its agreement score.
- *   patterns   list split memos with their trust plane and recurrence/outcome stats.
+ *   patterns   show which splits are ready to sign, then every split memo and its record.
  *   trust      promote a memo provisional → trusted (the authority gap; --by required).
  *   distrust   demote a memo trusted → provisional (deliberate; --by required).
  *   conform    replay a run's log and assert its runtime conduct invariants.

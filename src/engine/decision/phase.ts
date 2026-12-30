@@ -1,10 +1,11 @@
-import type { Brain } from '../../contract/brain.js';
+import type { Brain, BrainContext } from '../../contract/brain.js';
 import type { Decision } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { GoalTypeDef, Registry } from '../../contract/goal-type.js';
-import type { SplitMemo, PatternStore } from '../../contract/pattern.js';
+import type { PatternStore, SplitPattern } from '../../contract/pattern.js';
 import type { Report } from '../../contract/report.js';
+import { patternKey } from '../../flywheel/pattern-key.js';
 import { specShape } from '../../flywheel/shape.js';
 import type {
   CheckpointShaMemo,
@@ -18,6 +19,7 @@ import {
   shouldRunTerracedScan,
 } from './context.js';
 import { runMustDecomposeGuard } from './must-decompose-guard.js';
+import { consultPatterns, signedSplitCorrection } from './pattern-offer.js';
 import { acceptSplitDecision } from './split-acceptance.js';
 import { runTerracedScan } from './terraced-scan.js';
 
@@ -27,7 +29,8 @@ export type DecisionPhaseResult =
       decision: Decision;
       decideUsage: Usage | undefined;
       terracedLoserFindings: string[];
-      goalShape: string | null;
+      /** The memo key of the split that was decided, or null when there is no split to remember. */
+      pattern: string | null;
     }
   | { kind: 'emitted'; report: Report }
   | { kind: 'ceiling' };
@@ -63,7 +66,11 @@ export async function resolveDecisionPhase(params: {
   let decision: Decision;
   let terracedLoserFindings: string[] = [];
   let decideUsage: Usage | undefined;
-  const goalShape = params.typeDef.leafOnly ? null : specShape(params.goal);
+  let offered: SplitPattern | null = null;
+  let pattern: string | null = null;
+  const goalShape = params.typeDef.leafOnly
+    ? null
+    : specShape(params.goal, { emptyRepo: params.emptyTarget === true });
 
   if (goalShape === null) {
     decision = { kind: 'satisfy' };
@@ -74,7 +81,8 @@ export async function resolveDecisionPhase(params: {
     // the fact first; the split gate that follows re-verifies and sequences the
     // refresh children ahead of fan-out, so the decision acts on fresh knowledge.
     await verifyKnowledgeAtDecide(params);
-    const derived = await deriveDecision(params, goalShape);
+    offered = await consultPatterns({ ...params, goalShape });
+    const derived = await deriveDecision(params, offered);
     if (derived.kind === 'ceiling') {
       return derived;
     }
@@ -96,6 +104,7 @@ export async function resolveDecisionPhase(params: {
     tier: params.tier,
     skill: params.skillForGoalType(params.goal.type),
     repoShape: params.repoShapeForGoal(params.goal),
+    ...(offered !== null ? { patternHint: offered } : {}),
     brain: params.brain,
     store: params.store,
     now: params.now,
@@ -140,6 +149,7 @@ export async function resolveDecisionPhase(params: {
     }
     decision = accepted.decision;
     decideUsage = accepted.decideUsage;
+    if (goalShape !== null && accepted.steps.length > 0) pattern = patternKey(goalShape, accepted.steps);
   }
 
   return {
@@ -147,7 +157,7 @@ export async function resolveDecisionPhase(params: {
     decision,
     decideUsage,
     terracedLoserFindings,
-    goalShape,
+    pattern,
   };
 }
 
@@ -162,41 +172,13 @@ type DerivedDecisionResult =
 
 async function deriveDecision(
   params: Parameters<typeof resolveDecisionPhase>[0],
-  shape: string,
-): Promise<DerivedDecisionResult> {
-  const memo = params.patterns ? await params.patterns.match(shape) : null;
-  const memoStatus = deriveMemoStatus(memo);
-
-  await params.store.append({
-    type: 'pattern-consulted',
-    at: params.now(),
-    goalId: params.goal.id,
-    shape,
-    status: memoStatus,
-  });
-
-  if (memoStatus === 'trusted' && memo !== null) {
-    return {
-      kind: 'derived',
-      decision: memo.decision,
-      decideUsage: undefined,
-      terracedLoserFindings: [],
-    };
-  }
-
-  return deriveFreshDecision(params, memo, memoStatus);
-}
-
-async function deriveFreshDecision(
-  params: Parameters<typeof resolveDecisionPhase>[0],
-  memo: SplitMemo | null,
-  memoStatus: ReturnType<typeof deriveMemoStatus>,
+  pattern: SplitPattern | null,
 ): Promise<DerivedDecisionResult> {
   const baseCtx = buildDecisionContext({
     goal: params.goal,
     typeDef: params.typeDef,
     tier: params.tier,
-    memo,
+    pattern,
     skill: params.skillForGoalType(params.goal.type),
     repoShape: params.repoShapeForGoal(params.goal),
   });
@@ -204,7 +186,7 @@ async function deriveFreshDecision(
   const scan = params.typeDef.scan;
   if (scan !== undefined && shouldRunTerracedScan({
     scan,
-    memoStatus,
+    memoStatus: deriveMemoStatus(pattern),
     hasJudgeSplit: params.registry.has('judge-split'),
   })) {
     const scanResult = await runTerracedScan({
@@ -233,19 +215,28 @@ async function deriveFreshDecision(
     };
   }
 
-  const decideResult = await params.brain.decide(params.goal, baseCtx);
-  params.debitUsage(decideResult.usage);
+  const first = await decideOnce(params, baseCtx);
+  if (first.kind === 'ceiling') return first;
+
+  // A split that leaves the signed structure is sent back once. What comes back
+  // stands, and the split eval judges it like any other.
+  const correction = signedSplitCorrection(pattern, first.decision, params);
+  if (correction === null) return first;
+  await appendDecided(params, first.decision, first.decideUsage);
+  return decideOnce(params, { ...baseCtx, decideCorrection: correction });
+}
+
+async function decideOnce(
+  params: Parameters<typeof resolveDecisionPhase>[0],
+  ctx: BrainContext,
+): Promise<DerivedDecisionResult> {
+  const result = await params.brain.decide(params.goal, ctx);
+  params.debitUsage(result.usage);
   if (params.hasReachedCeiling()) {
-    await appendDecided(params, decideResult.value, decideResult.usage);
+    await appendDecided(params, result.value, result.usage);
     return { kind: 'ceiling' };
   }
-
-  return {
-    kind: 'derived',
-    decision: decideResult.value,
-    decideUsage: decideResult.usage,
-    terracedLoserFindings: [],
-  };
+  return { kind: 'derived', decision: result.value, decideUsage: result.usage, terracedLoserFindings: [] };
 }
 
 /**

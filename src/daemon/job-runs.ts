@@ -3,14 +3,13 @@
  *
  * One engine and one set of stores serve every job the worker takes, so each job
  * is given the parts that are its own first: the keys and token it runs on, the
- * checkout it builds in, and a view of the stores that holds only its repo's
- * data. All of it is undone when the job lets go, or when a later step fails.
+ * checkout it builds in, and a view of the log that holds only what concerns its
+ * repo. All of it is undone when the job lets go, or when a later step fails.
  */
 
 import type { EventStore } from '../contract/events.js';
 import { Listener, type ImprovementMinter } from '../listener/listener.js';
 import type { ReadScope } from '../substrate/pg-read-scope.js';
-import type { RepoPatternStore } from '../substrate/repo-pattern-store.js';
 import { WorkspaceRefusal } from '../workspace/failures.js';
 import type { ManagedWorkspaces } from '../workspace/managed-workspaces.js';
 import type { JobEngine } from './job-engine.js';
@@ -28,7 +27,6 @@ export interface ManagedRunDeps extends JobRunDeps {
   workspaces: ManagedWorkspaces;
   /** The registered default branch of a repo, or null when it is not registered. */
   defaultBranchOf: (repo: string) => Promise<string | null>;
-  patterns: RepoPatternStore;
 }
 
 type Undo = () => void | Promise<void>;
@@ -54,8 +52,6 @@ export function managedRuns(deps: ManagedRunDeps): OpenJob {
       const { id, repo } = claimed.job;
       deps.log.scopeReads({ repo, unstamped: false });
       undo(() => deps.log.scopeReads(null));
-      deps.patterns.scopeTo(repo);
-      undo(() => deps.patterns.scopeTo(null));
 
       const defaultBranch = await deps.defaultBranchOf(repo);
       if (defaultBranch === null) throw new WorkspaceRefusal(`${repo} is not registered: enable it in the console`);

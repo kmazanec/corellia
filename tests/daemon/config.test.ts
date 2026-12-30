@@ -101,6 +101,8 @@ describe('buildStore — CORELLIA_EVENTS_PATH precedence', () => {
 describe('buildPatternStore — the flywheel wired to the daemon substrate', () => {
   let tmp: string;
   const split: Extract<Decision, { kind: 'split' }> = { kind: 'split', children: [] };
+  const GOAL_SHAPE = 'deliver-intent:production:area-code:list+text';
+  const KEY = `${GOAL_SHAPE} => implement`;
 
   beforeEach(() => {
     clearEnv();
@@ -121,18 +123,18 @@ describe('buildPatternStore — the flywheel wired to the daemon substrate', () 
   it('rehydrates memos from the JSONL event log so a fresh process sees prior splits', async () => {
     process.env['CORELLIA_EVENTS_PATH'] = join(tmp, 'events.jsonl');
 
-    // A run recorded a split for shape-a via the two events the engine emits.
+    // A run recorded a split via the two events the engine emits.
     const first = buildStore();
     await first.store.append({ type: 'decided', at: 1, goalId: 'g1', decision: split });
-    await first.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: 'shape-a', outcome: 'success' });
+    await first.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: KEY, outcome: 'success' });
 
     // A fresh process (new store handle) rehydrates the memo from that same log.
     const fresh = buildStore();
     const { patterns } = await buildPatternStore(fresh.store);
-    const memo = await patterns.match('shape-a');
+    const memo = await patterns.match(GOAL_SHAPE);
     expect(memo?.uses).toBe(1);
     expect(memo?.status).toBe('provisional');
-    expect(memo?.decision).toEqual(split);
+    expect(memo?.steps).toEqual([{ type: 'implement', many: false, after: [] }]);
   });
 
   it('operator flow: CLI trust appends to the log, and a restarted daemon reads it as trusted', async () => {
@@ -141,14 +143,14 @@ describe('buildPatternStore — the flywheel wired to the daemon substrate', () 
     // 1. A run records the split.
     const run = buildStore();
     await run.store.append({ type: 'decided', at: 1, goalId: 'g1', decision: split });
-    await run.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: 'shape-a', outcome: 'success' });
+    await run.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: KEY, outcome: 'success' });
 
     // 2. The operator opens the store like the CLI does, and trusts the memo.
     const cli = buildStore();
     const cliPatterns = await buildPatternStore(cli.store);
     const code = await runTrust(
       'trusted',
-      { shape: 'shape-a', by: 'keith', rationale: 'proved out' },
+      { shape: KEY, by: 'keith', rationale: 'proved out' },
       cliPatterns.patterns,
       cli.store,
       silentIo(),
@@ -158,20 +160,20 @@ describe('buildPatternStore — the flywheel wired to the daemon substrate', () 
     // 3. A restarted daemon rehydrates from the shared log and sees trusted.
     const restarted = buildStore();
     const daemonPatterns = await buildPatternStore(restarted.store);
-    expect((await daemonPatterns.patterns.match('shape-a'))?.status).toBe('trusted');
+    expect((await daemonPatterns.patterns.match(GOAL_SHAPE))?.status).toBe('trusted');
   });
 
   it('patterns list surfaces the rehydrated memo as a candidate', async () => {
     process.env['CORELLIA_EVENTS_PATH'] = join(tmp, 'events.jsonl');
     const run = buildStore();
     await run.store.append({ type: 'decided', at: 1, goalId: 'g1', decision: split });
-    await run.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: 'shape-a', outcome: 'success' });
+    await run.store.append({ type: 'pattern-recorded', at: 2, goalId: 'g1', shape: KEY, outcome: 'success' });
 
     const fresh = buildStore();
     const { patterns } = await buildPatternStore(fresh.store);
     const out: string[] = [];
     await runPatternsList(patterns, { log: (l) => out.push(l), error: () => {} });
-    expect(out.join('\n')).toContain('shape-a');
+    expect(out.join('\n')).toContain(KEY);
   });
 });
 

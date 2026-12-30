@@ -19,27 +19,23 @@ import {
 import type { RawBrain } from './stubs.js';
 
 describe('resolveDecisionPhase', () => {
-  it('walks a trusted split memo without calling brain.decide', async () => {
+  it('names the split by the order it will run in, scaffold first in an empty repo', async () => {
     const store = new MemoryEventStore();
-    const patterns = new InMemoryPatternStore();
-    const goal = makeGoal({ id: 'root', type: 'splitter', title: 'test goal', spec: {} });
-    const splitDecision = { kind: 'split' as const, children: oneChildSplit() };
-    await patterns.record('splitter|{}|goal test', splitDecision, 'success');
-    await patterns.promote('splitter|{}|goal test', 'trusted');
-
     const result = await resolveDecisionPhase({
-      goal,
+      goal: makeGoal({ id: 'root', type: 'splitter', title: 'test goal', spec: {} }),
       typeDef: nonLeafTypeDef({ name: 'splitter' }),
       tier: 'low',
       registry: buildRegistry([
         nonLeafTypeDef({ name: 'splitter' }),
-        leafTypeDef({ name: 'leaf' }),
+        leafTypeDef({ name: 'scaffold-project' }),
+        leafTypeDef({ name: 'implement' }),
       ]),
-      brain: rawBrain(throwingDecideBrain()),
+      brain: rawBrain(decideBrain({ kind: 'split', children: [child('base', 'scaffold-project'), child('work', 'implement')] })),
       store,
       now: () => 1,
-      patterns,
+      patterns: new InMemoryPatternStore(),
       goldenCapture: false,
+      emptyTarget: true,
       skillForGoalType: () => undefined,
       repoShapeForGoal: () => undefined,
       debitUsage: () => undefined,
@@ -48,14 +44,9 @@ describe('resolveDecisionPhase', () => {
 
     expect(result).toMatchObject({
       kind: 'ready',
-      decision: splitDecision,
-      decideUsage: undefined,
-      terracedLoserFindings: [],
-      goalShape: 'splitter|{}|goal test',
+      decision: { children: [{ localId: 'base', dependsOn: [] }, { localId: 'work', dependsOn: ['base'] }] },
+      pattern: 'splitter:production:new-project:whole-repo:empty => scaffold-project, implement(1)',
     });
-    expect(await store.list({ type: 'pattern-consulted' })).toEqual([
-      expect.objectContaining({ shape: 'splitter|{}|goal test', status: 'trusted' }),
-    ]);
   });
 
   it('records then coerces a comprehend pre-tool block into satisfy', async () => {
@@ -83,7 +74,7 @@ describe('resolveDecisionPhase', () => {
       kind: 'ready',
       decision: { kind: 'satisfy' },
       decideUsage: ZERO_USAGE,
-      goalShape: 'map-repo|{}|map repo',
+      pattern: null,
     });
     expect(debits).toEqual([ZERO_USAGE]);
     expect(await store.list({ type: 'decided' })).toEqual([
@@ -92,24 +83,8 @@ describe('resolveDecisionPhase', () => {
   });
 });
 
-function oneChildSplit(): ChildPlan[] {
-  return [
-    {
-      localId: 'leaf',
-      type: 'leaf',
-      title: 'leaf',
-      spec: {},
-      dependsOn: [],
-      scope: [],
-      budgetShare: 1,
-    },
-  ];
-}
-
-function throwingDecideBrain(): RawBrain {
-  return decideBrain(() => {
-    throw new Error('brain.decide must not be called for a trusted memo');
-  });
+function child(localId: string, type: string): ChildPlan {
+  return { localId, type, title: localId, spec: {}, dependsOn: [], scope: ['src/'], budgetShare: 0.5 };
 }
 
 function decideBrain(decide: Decision | (() => Decision)): RawBrain {

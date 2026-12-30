@@ -27,7 +27,8 @@ const CONTROL_FLOW: { readonly [K in FactoryEvent['type']]?: (event: EventOf<K>)
   }),
   'risk-classified': ({ risk }) => ({ risk }),
   'gate-decision': ({ resolution }) => ({ resolution }),
-  'pattern-consulted': ({ shape, status }) => ({ shape, status }),
+  // The shape is only the key a goal was looked up by; what the lookup found is what steers it.
+  'pattern-consulted': ({ status }) => ({ status }),
   decided: ({ decision }) => ({
     kind: decision.kind,
     ...(decision.kind === 'split'

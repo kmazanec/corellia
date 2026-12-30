@@ -59,9 +59,12 @@ export type FactoryEvent =
   | { type: 'parked'; at: number; goalId: string; brief: DecisionBrief; ttlMs: number }
   /** A parked goal resumed when its question was answered. */
   | { type: 'resumed'; at: number; goalId: string; answer: string }
-  /** The split-memo flywheel was consulted for a structural shape and its trust state. */
-  | { type: 'pattern-consulted'; at: number; goalId: string; shape: string; status: 'none' | 'provisional' | 'trusted' }
-  /** A split's outcome was recorded against its shape — the flywheel's write. */
+  /**
+   * The split-memo flywheel was consulted for a goal shape. `pattern` is the key of
+   * the memo that was offered, so a tree can be traced to the signature behind it.
+   */
+  | { type: 'pattern-consulted'; at: number; goalId: string; shape: string; status: 'none' | 'provisional' | 'trusted'; pattern?: string }
+  /** A finished tree was counted for the split it used; `shape` is the memo's key. */
   | { type: 'pattern-recorded'; at: number; goalId: string; shape: string; outcome: 'success' | 'failure' }
   /** A human-signoff changed a split memo's trust plane; replayable authority-gap ceremony. */
   | { type: 'pattern-trust-signed'; at: number; goalId: string; shape: string; from: 'provisional' | 'trusted'; to: 'provisional' | 'trusted'; signer: string; rationale: string }

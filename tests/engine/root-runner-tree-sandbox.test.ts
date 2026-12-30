@@ -1,7 +1,8 @@
 /**
  * A sandboxed root runs under its commission's declared scripts: the tree's
  * CheckContext names them and runs them against the tree's worktree, while the
- * engine's default sandbox stays unchanged for the next tree.
+ * engine's default sandbox stays unchanged for the next tree. What the tree learned
+ * is settled after the root's own gates have had their say.
  *
  * Real tmp git repo (mkdtemp + git init); zero network.
  */
@@ -14,7 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { runRootGoal } from '../../src/engine/root-runner.js';
 import type { SandboxAssembly, SandboxConfig } from '../../src/engine/assembly.js';
 import type { CheckContext } from '../../src/contract/goal-type.js';
-import { MemoryEventStore, buildRegistry, makeGoal } from './stubs.js';
+import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.js';
+import { MemoryEventStore, buildRegistry, makeGoal, nonLeafTypeDef } from './stubs.js';
 import type { Report } from '../../src/contract/report.js';
 
 const dirs: string[] = [];
@@ -100,5 +102,31 @@ describe('runRootGoal — scope git ignores', () => {
     expect(ran).toBe(false);
     expect(report.blockers).toEqual([expect.stringContaining('ignored by git: out/widget/')]);
     expect(store.types()).toEqual(['emitted']);
+  });
+});
+
+describe('runRootGoal — counting the splits a tree used', () => {
+  it('counts against the split when the root refuses work its children called finished', async () => {
+    const patterns = new InMemoryPatternStore();
+    const store = new MemoryEventStore();
+    const pattern = 'splitter:production:area-code:text => implement';
+
+    const report = await runRootGoal({
+      goal: makeGoal({ id: 'hollow', type: 'splitter', scope: ['src/widget/'] }),
+      sandbox: { repoRoot: repoWithSmokeCheck(), declaredScripts: {} },
+      registry: buildRegistry([nonLeafTypeDef({ name: 'splitter', kind: 'make' })]),
+      store,
+      now: () => 1,
+      patterns,
+      setActiveAssembly: () => {},
+      runTree: async (treeState) => {
+        treeState.splits.push({ goalId: 'hollow', pattern, delivered: true });
+        return emptyReport;
+      },
+    });
+
+    expect(report.blockers).toEqual([expect.stringContaining('Hollow emit')]);
+    expect(await patterns.list()).toMatchObject([{ shape: pattern, successes: 0, failures: 1 }]);
+    expect(store.types().at(-1)).toBe('pattern-recorded');
   });
 });

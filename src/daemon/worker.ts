@@ -42,7 +42,6 @@
 import { hostname } from 'node:os';
 
 import { houseModelKeys } from '../brains/model-env.js';
-import type { PatternStore } from '../contract/pattern.js';
 import { CredentialedLink } from '../credentials/credentialed-link.js';
 import { hostAppKey } from '../credentials/host-app-key.js';
 import { PgCredentialProvider } from '../credentials/pg-credential-provider.js';
@@ -51,7 +50,6 @@ import { loadDotEnv } from '../env.js';
 import { openPool } from '../substrate/pg-pool.js';
 import { readRepoSettings, registeredSlugs } from '../substrate/pg-repo-settings.js';
 import { PgWorkerLink } from '../substrate/pg-worker-link.js';
-import { RepoPatternStore } from '../substrate/repo-pattern-store.js';
 import { ManagedWorkspaces } from '../workspace/managed-workspaces.js';
 import { buildPatternStore, buildStandingEnvelope, buildStandingPeriodMs, buildStore } from './config.js';
 import { withholdSecrets } from './host-secrets.js';
@@ -100,12 +98,12 @@ async function start(): Promise<void> {
     hostAppKey: hostAppKey(host),
     houseKeys: houseModelKeys(host),
   });
-  const managed = config.kind === 'managed' ? await openManaged(config, patterns) : null;
+  const managed = config.kind === 'managed' ? await openManaged(config) : null;
   const jobs = selectJobEngine({
     store,
     host,
     gitFor: (job) => provider.gitFor(job),
-    patterns: managed?.patterns ?? patterns,
+    patterns,
     workspace: config.kind === 'pinned' ? { repoRoot: config.repoRoot } : null,
   });
   const credentialed = new CredentialedLink({
@@ -152,13 +150,12 @@ function readConfig(): PinnedConfig | ManagedConfig {
 }
 
 /** What a worker that keeps its own clones has besides the queue and the log. */
-async function openManaged({ root, limits }: ManagedConfig, patterns: PatternStore): Promise<Omit<ManagedRunDeps, keyof JobRunDeps>> {
+async function openManaged({ root, limits }: ManagedConfig): Promise<Omit<ManagedRunDeps, keyof JobRunDeps>> {
   const workspaces = new ManagedWorkspaces({ root, limits, log, signal: leaving.signal });
   await workspaces.start();
   return {
     workspaces,
     defaultBranchOf: async (repo) => (await readRepoSettings(pool, repo))?.defaultBranch ?? null,
-    patterns: new RepoPatternStore(patterns),
   };
 }
 

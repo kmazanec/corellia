@@ -2,7 +2,8 @@
 
 import type { DecisionBrief } from '../contract/decision.js';
 import type { FactoryEvent } from '../contract/events.js';
-import type { PatternStore } from '../contract/pattern.js';
+import type { PatternStore, SplitStep } from '../contract/pattern.js';
+import { patternKey, readPatternKey, splitSteps } from '../flywheel/pattern-key.js';
 import type { GoalTape } from './recorded-run.js';
 
 type BriefResolution = Extract<FactoryEvent, { type: 'blocked' }>['resolution'];
@@ -17,18 +18,23 @@ export function recordedResolution(tape: GoalTape, brief: DecisionBrief): BriefR
   return next?.type === 'blocked' ? next.resolution : brief.onTimeout;
 }
 
-/** The split memo the goal found, holding the split it went on to accept. */
+/** The split the goal was offered. A log that does not name it is read as offering the split the goal went on to use. */
 export function recordedPatterns(tape: GoalTape): PatternStore {
   return {
-    match: async (shape) => {
+    match: async (goalShape) => {
       const [consulted, ...after] = tape.upcoming();
       if (consulted?.type !== 'pattern-consulted' || consulted.status === 'none') return null;
-      const accepted = after.find((e) => e.type === 'decided' && e.decision.kind === 'split');
-      if (accepted?.type !== 'decided' || accepted.decision.kind !== 'split') return null;
-      return { shape, decision: accepted.decision, status: consulted.status, uses: 0, successes: 0, failures: 0 };
+      const steps = readPatternKey(consulted.pattern ?? '')?.steps ?? stepsUsed(after);
+      return { shape: patternKey(goalShape, steps), goalShape, steps, status: consulted.status, uses: 0, successes: 0, failures: 0 };
     },
+    find: async () => null,
     record: async () => {},
     promote: async () => {},
     list: async () => [],
   };
+}
+
+function stepsUsed(events: FactoryEvent[]): SplitStep[] {
+  const accepted = events.find((e) => e.type === 'decided' && e.decision.kind === 'split');
+  return accepted?.type === 'decided' && accepted.decision.kind === 'split' ? splitSteps(accepted.decision.children) : [];
 }

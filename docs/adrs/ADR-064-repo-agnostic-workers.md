@@ -61,21 +61,21 @@ recently used go until the clone limit and the free-disk reserve both hold. A
 clone in use, with a worktree, or with a commit GitHub lacks is never removed. If
 that leaves no room, the job waits.
 
-**Shared stores are narrowed for each job** (`src/daemon/job-runs.ts`):
+**The shared log is narrowed for each job** (`src/daemon/job-runs.ts`):
 
 | Store | Narrowed to |
 |---|---|
 | Event log, and the knowledge and facts read from it | the repo's jobs |
 | Project memory | the repo it is about, whoever wrote or settled it |
-| Split memos | the repo, as a prefix on the shape |
 
 `type` and `global` memory is read by every job. Only the factory's own
 improvement jobs, and a process that serves one operator, write it (ADR-060), so no
-org's lesson reaches another's repo that way.
+org's lesson reaches another's repo that way. Split memos are shared by every job as
+they are: a memo holds goal types, their order, and counts, and no words from any
+repo (ADR-011).
 
-A pinned worker narrows its log reads too, and shares its split memos between the
-repos it is given. It also reads events with no job on them, which the daemon and CLIs write,
-unless the job belongs to an org.
+A pinned worker narrows its log reads too. It also reads events with no job on them,
+which the daemon and CLIs write, unless the job belongs to an org.
 
 **Something being down puts a job off.** `WorkerLink.defer` returns a job to the
 queue for 30 seconds, then 2, 5, 15, 30, and 60 minutes. The claim is not counted

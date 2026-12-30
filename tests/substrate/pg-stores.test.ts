@@ -1,5 +1,5 @@
 /**
- * Integration tests for PgEventStore and PgPatternStore.
+ * Integration tests for PgEventStore.
  *
  * Requires a live Postgres instance. Set DATABASE_URL to run:
  *   DATABASE_URL=postgres://postgres:corellia@localhost:54329/postgres npx vitest run tests/substrate
@@ -11,9 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import pg from 'pg';
 import { appendEvent, PgEventStore } from '../../src/substrate/pg-event-store.js';
-import { PgPatternStore } from '../../src/substrate/pg-pattern-store.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
-import type { Decision } from '../../src/contract/decision.js';
 
 const { Pool } = pg;
 
@@ -36,21 +34,6 @@ const SAMPLE_EVENT: FactoryEvent = {
     budget: { attempts: 3, tokens: 8000, toolCalls: 20, wallClockMs: 60_000 },
     memories: [],
   },
-};
-
-const SPLIT_DECISION: Extract<Decision, { kind: 'split' }> = {
-  kind: 'split',
-  children: [
-    {
-      localId: 'child-1',
-      type: 'write-code',
-      title: 'Implement foo',
-      spec: {},
-      dependsOn: [],
-      scope: ['src/foo.ts'],
-      budgetShare: 0.5,
-    },
-  ],
 };
 
 // --------------------------------------------------------------------------
@@ -201,98 +184,5 @@ describe.skipIf(skip)('PgEventStore (integration)', () => {
     const result = await store.list({ goalId: 'combo-a', type: 'goal-received' });
     expect(result).toHaveLength(1);
     expect(result[0]!.goalId).toBe('combo-a');
-  });
-});
-
-// --------------------------------------------------------------------------
-// PgPatternStore
-// --------------------------------------------------------------------------
-describe.skipIf(skip)('PgPatternStore (integration)', () => {
-  let pool: pg.Pool;
-  let store: PgPatternStore;
-
-  beforeAll(async () => {
-    pool = new Pool({ connectionString: DB_URL });
-    store = new PgPatternStore(pool);
-    await store.ensureSchema();
-  });
-
-  afterAll(async () => {
-    await pool.end();
-  });
-
-  beforeEach(async () => {
-    await pool.query('TRUNCATE corellia_patterns');
-  });
-
-  it('schema creation is idempotent', async () => {
-    await store.ensureSchema();
-  });
-
-  it('match returns null for an unknown shape', async () => {
-    expect(await store.match('never-seen')).toBeNull();
-  });
-
-  it('record creates a provisional memo on first success', async () => {
-    await store.record('pg-shape-1', SPLIT_DECISION, 'success');
-    const memo = await store.match('pg-shape-1');
-    expect(memo).not.toBeNull();
-    expect(memo!.status).toBe('provisional');
-    expect(memo!.uses).toBe(1);
-    expect(memo!.successes).toBe(1);
-    expect(memo!.failures).toBe(0);
-  });
-
-  it('record creates a provisional memo on first failure', async () => {
-    await store.record('pg-shape-fail', SPLIT_DECISION, 'failure');
-    const memo = await store.match('pg-shape-fail');
-    expect(memo!.status).toBe('provisional');
-    expect(memo!.uses).toBe(1);
-    expect(memo!.successes).toBe(0);
-    expect(memo!.failures).toBe(1);
-  });
-
-  it('subsequent records increment counters', async () => {
-    await store.record('pg-shape-2', SPLIT_DECISION, 'success');
-    await store.record('pg-shape-2', SPLIT_DECISION, 'success');
-    await store.record('pg-shape-2', SPLIT_DECISION, 'failure');
-    const memo = await store.match('pg-shape-2');
-    expect(memo!.uses).toBe(3);
-    expect(memo!.successes).toBe(2);
-    expect(memo!.failures).toBe(1);
-  });
-
-  it('decision payload survives roundtrip', async () => {
-    await store.record('pg-shape-payload', SPLIT_DECISION, 'success');
-    const memo = await store.match('pg-shape-payload');
-    expect(memo!.decision).toEqual(SPLIT_DECISION);
-  });
-
-  it('promote sets status to trusted', async () => {
-    await store.record('pg-promo', SPLIT_DECISION, 'success');
-    await store.promote('pg-promo', 'trusted');
-    const memo = await store.match('pg-promo');
-    expect(memo!.status).toBe('trusted');
-  });
-
-  it('promote can lower back to provisional', async () => {
-    await store.record('pg-demote', SPLIT_DECISION, 'success');
-    await store.promote('pg-demote', 'trusted');
-    await store.promote('pg-demote', 'provisional');
-    const memo = await store.match('pg-demote');
-    expect(memo!.status).toBe('provisional');
-  });
-
-  it('list returns all recorded memos', async () => {
-    await store.record('pg-list-a', SPLIT_DECISION, 'success');
-    await store.record('pg-list-b', SPLIT_DECISION, 'failure');
-    const all = await store.list();
-    expect(all).toHaveLength(2);
-    const shapes = all.map((m) => m.shape).sort();
-    expect(shapes).toEqual(['pg-list-a', 'pg-list-b']);
-  });
-
-  it('list returns empty array when table is empty', async () => {
-    expect(await store.list()).toEqual([]);
   });
 });

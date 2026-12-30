@@ -4,7 +4,7 @@ title: Turn the structure flywheel
 description: Provisional patterns and scan lenses never reach the model, the first recorded split is frozen even if it failed, and matching depends on title words.
 tags: [engine, flywheel, split-memo, terraced-scan, brain]
 timestamp: 2026-12-30
-status: open
+status: fixed-pending-live-proof
 kind: bug
 severity: medium
 ---
@@ -35,3 +35,22 @@ candidates with their record where proposals are triaged.
 
 Two differently worded commissions of one shape share a pattern; the second is
 shown the first's split; and a pattern whose tree failed is never offered.
+
+## Resolution
+
+2026-12-30 (amends ADR-011). A goal's shape is read from its type, intent, scope and
+spec structure, with no words in it. A memo is one shape and one split, written as goal
+types and their order, with its own count of trees. It counts once the whole tree has
+ended, and a split is offered only while it has delivered more trees than it failed. The
+decide prompt shows an unsigned split as evidence and a signed one as the structure to
+follow. Each scan lens asks its candidate for something different. `corellia patterns`
+opens with what is ready to sign.
+
+`tests/flywheel/learning.test.ts` proves the acceptance hint through the engine and the
+prompts a model receives, with the network stubbed.
+
+**Not covered:** no scan runs in production, because `design-arch`, the only type that
+declares one, works through the step loop and makes a single candidate.
+
+**Remaining proof:** two live commissions of one shape, where the second is shown the
+first's split.

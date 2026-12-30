@@ -194,9 +194,13 @@ async function continueFromStepLoopFailure(
 async function produceWithClassicPath(
   params: Parameters<typeof produceAttemptArtifact>[0],
 ): Promise<AttemptArtifactProductionResult> {
+  // The first artifact is a scan's first candidate, so it takes the first lens.
+  const firstLens = params.typeDef.scan !== undefined && params.typeDef.scan.k > 1
+    ? params.typeDef.scan.lenses[0]
+    : undefined;
   const produceResult = await produceClassicArtifact({
     goal: params.goal,
-    ctx: params.ctx,
+    ctx: firstLens === undefined ? params.ctx : { ...params.ctx, lens: firstLens },
     budget: params.state.budget,
     brain: params.brain,
     store: params.store,

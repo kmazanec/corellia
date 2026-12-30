@@ -26,7 +26,6 @@ import { InMemoryPatternStore } from '../../src/substrate/memory-pattern-store.j
 import { enqueueJob } from '../../src/substrate/pg-enqueue.js';
 import { PgEventStore } from '../../src/substrate/pg-event-store.js';
 import { PgWorkerLink } from '../../src/substrate/pg-worker-link.js';
-import { RepoPatternStore } from '../../src/substrate/repo-pattern-store.js';
 import { ManagedWorkspaces } from '../../src/workspace/managed-workspaces.js';
 import { startGitHost, type GitHost } from '../workspace/git-host.js';
 import { isolatedPool } from '../substrate/pg-schema.js';
@@ -66,10 +65,9 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
   const calls: ModelCall[] = [];
   const pulls: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
   const lines: string[] = [];
-  const patterns = new RepoPatternStore(new InMemoryPatternStore());
   const jobs = buildJobEngine({
     store,
-    patterns,
+    patterns: new InMemoryPatternStore(),
     host: withholdSecrets(),
     workspace: null,
     gitFor: async () => null,
@@ -85,7 +83,6 @@ function managedWorker({ store, log }: Stores, defaultBranches: Record<string, s
     log,
     workspaces: new ManagedWorkspaces({ root, limits: { maxClones: 5, minFreeBytes: 1 }, log: (line) => lines.push(line) }),
     defaultBranchOf: async (repo) => defaultBranches[repo] ?? null,
-    patterns,
   };
   const credentials = async (): Promise<JobCredentials> => ({ git: { token: TOKEN, expiresAt: Date.now() + 3_600_000 }, model: null });
   const loopOn = (link: WorkerLink, stamp?: PgEventStore) =>
@@ -232,16 +229,11 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
   };
   const event = (goalId: string): FactoryEvent => ({ type: 'resumed', at: 1, goalId, answer: MARK });
 
-  it('stays in the log and the split memos of its own repo', async () => {
+  it('stays in the log of its own repo', async () => {
     const { deps } = managedWorker({ store, log: store }, { 'acme/a': 'main', 'acme/c': 'main', 'zeta/b': 'main' });
-    const { patterns } = deps;
     for (const repo of ['acme/a', 'acme/c', 'zeta/b']) host.commit(repo, { 'README.md': `${repo}\n` });
     const open = managedRuns(deps);
-    const seen = async () => ({
-      log: (await store.list()).length,
-      memo: (await patterns.match('deliver|x'))?.decision.kind ?? null,
-      memos: (await patterns.list()).map((memo) => memo.shape),
-    });
+    const seen = async () => (await store.list()).length;
     await store.append(event('a daemon run, on who knows what repo'));
 
     const [a, again, sameOrg, otherOrg] = [
@@ -251,17 +243,15 @@ describe.skipIf(!process.env['DATABASE_URL'])('what one repo\'s jobs leave behin
       await queued('b', 'zeta/b', 'org-b'),
     ];
     await during(open, a, async () => {
-      expect(await seen()).toEqual({ log: 0, memo: null, memos: [] });
+      expect(await seen()).toBe(0);
       await store.append(event('a'));
-      await patterns.record('deliver|x', { kind: 'split', children: [] }, 'success');
     });
-    expect(await during(open, again, seen)).toEqual({ log: 1, memo: 'split', memos: ['deliver|x'] });
-    expect(await during(open, sameOrg, seen)).toEqual({ log: 0, memo: null, memos: [] });
-    expect(await during(open, otherOrg, seen)).toEqual({ log: 0, memo: null, memos: [] });
+    expect(await during(open, again, seen)).toBe(1);
+    expect(await during(open, sameOrg, seen)).toBe(0);
+    expect(await during(open, otherOrg, seen)).toBe(0);
 
-    // Between jobs the log is whole again, for the worker's own use, and the rest is shut.
+    // Between jobs the log is whole again, for the worker's own use.
     expect(await store.list()).toHaveLength(2);
-    await expect(patterns.match('deliver|x')).rejects.toThrow();
   });
 
   it('is memory a job reads by what it is about, whoever settled it', async () => {

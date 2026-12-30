@@ -1,19 +1,19 @@
 import type { BrainContext } from '../../contract/brain.js';
 import type { Goal, Tier } from '../../contract/goal.js';
 import type { GoalTypeDef } from '../../contract/goal-type.js';
-import type { SplitMemo } from '../../contract/pattern.js';
+import type { SplitPattern } from '../../contract/pattern.js';
 
 export type MemoStatus = 'none' | 'provisional' | 'trusted';
 
-export function memoStatus(memo: SplitMemo | null): MemoStatus {
-  return memo === null ? 'none' : memo.status;
+export function memoStatus(pattern: SplitPattern | null): MemoStatus {
+  return pattern === null ? 'none' : pattern.status;
 }
 
 export function buildDecisionContext(params: {
   goal: Goal;
   typeDef: GoalTypeDef;
   tier: Tier;
-  memo: SplitMemo | null;
+  pattern: SplitPattern | null;
   skill: string | undefined;
   repoShape: string | undefined;
 }): BrainContext {
@@ -23,7 +23,7 @@ export function buildDecisionContext(params: {
     ...(params.skill ? { skill: params.skill } : {}),
     ...(params.repoShape ? { repoShape: params.repoShape } : {}),
     ...(params.typeDef.mustDecompose ? { mustDecompose: true } : {}),
-    ...(params.memo?.status === 'provisional' ? { patternHint: params.memo } : {}),
+    ...(params.pattern !== null ? { patternHint: params.pattern } : {}),
   };
 }
 

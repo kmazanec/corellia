@@ -16,6 +16,12 @@ standalone roadmap — it lives as open issues.
 
 ## 2026-12-30
 
+- **The structure flywheel turns** (ADR-011 amended, live proof pending). A split that
+  delivered is shown to the next goal of its shape, however worded; one whose trees
+  failed is not. Memos hold no text from any repo, so every worker shares them.
+  `corellia patterns` shows what is ready to sign. `structure-flywheel-barely-turns` →
+  fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/16-the-structure-flywheel.md).
 - **Repo-agnostic workers** landed (ADR-064, live proof pending). A managed worker
   clones any registered repo with the job's own token and opens its PR against the
   registered default branch. An outage delays a job instead of blocking it.

@@ -1,4 +1,5 @@
 import type { Usage } from '../contract/goal.js';
+import type { FinishedSplit } from '../flywheel/settle-splits.js';
 
 /**
  * Per-tree spend ceiling default (learning phase, ADR-017).
@@ -45,13 +46,15 @@ export interface TreeState {
    * tree, not one per branch that trips it).
    */
   ceilingEmitted?: boolean;
+  /** The splits whose children have reported, counted for the flywheel when the tree ends. */
+  splits: FinishedSplit[];
 }
 
 export function createTreeState(
   ceilingUsd = DEFAULT_SPEND_CEILING_USD,
   deadline = Number.POSITIVE_INFINITY,
 ): TreeState {
-  return { spentUsd: 0, ceilingUsd, deadline };
+  return { spentUsd: 0, ceilingUsd, deadline, splits: [] };
 }
 
 /**
