@@ -10,7 +10,7 @@ import { StateMark } from '../../components/StateMark';
 import type { WireEvent } from '../../factory';
 import { usd, when } from '../../lib/format';
 import { dollars } from '../../lib/money';
-import { givenInShort, saidOf } from '../../lib/pull-request-words';
+import { givenInShort, saidOf, whatIsLeft } from '../../lib/pull-request-words';
 import { Directions } from './Directions';
 import { OnGitHub } from './OnGitHub';
 import { RevisionPanel } from './RevisionPanel';
@@ -47,7 +47,7 @@ function Opened({ pullRequest }: { pullRequest: PullRequest }) {
         </div>
         <Revisions revisions={pullRequest.revisions} />
         <p className="font-prose text-[14px] text-paper-2 [overflow-wrap:anywhere]">
-          {dollars(money.spentUsd)} spent on it so far, this job and its revisions together. {dollars(money.leftUsd)} is left of {dollars(money.allowedUsd)}.
+          {dollars(money.spentUsd)} spent on it so far, this job and its revisions together. {whatIsLeft(money)}
           {directed ? ` ${directed.by} last told the factory to ${directed.action === 'stop' ? 'leave it alone' : 'go on'}, ${when(directed.at)}.` : null}
         </p>
         <Directions pullRequest={pullRequest} />

@@ -6,7 +6,7 @@
 
 import type { CommissionInput } from '../contract/brief.js';
 import type { ReviewItem, RevisePrSpec } from '../contract/pull-request.js';
-import type { AcceptanceCriterion } from '../library/acceptance-criteria.js';
+import type { GoverningCriteria } from './governing-criteria.js';
 import type { PullRequestRecord, PullRequestSnapshot } from './types.js';
 
 const REVISION_BUDGET = { attempts: 3, tokens: 200_000, toolCalls: 200, wallClockMs: 1_800_000 };
@@ -25,11 +25,12 @@ export function revisionCommission(revision: {
   items: ReviewItem[];
   /** What the job that opened the pull request was commissioned with. */
   origin: CommissionInput;
-  /** What that job's delivery was held to. */
-  criteria: AcceptanceCriterion[];
-  leftUsd: number;
+  /** What the last job to change the pull request was held to. */
+  held: GoverningCriteria;
+  /** Null where the job that opened it had no ceiling: then neither has this, and the queue bounds it as it bounded that. */
+  leftUsd: number | null;
 }): CommissionInput {
-  const { record, snapshot, items, origin, criteria, leftUsd } = revision;
+  const { record, snapshot, items, origin, held, leftUsd } = revision;
   const { pullRequest } = record;
   const { intent, declaredScripts, declaredCaptures, optionalChecks, external } = origin;
   const spec: RevisePrSpec = {
@@ -37,7 +38,7 @@ export function revisionCommission(revision: {
     headSha: snapshot.headSha,
     commissioned: { title: origin.title, spec: origin.spec },
     items,
-    criteria,
+    ...held,
   };
   return {
     id: `${pullRequest.openedBy}-revision-${nextRound(record)}`,
@@ -46,7 +47,7 @@ export function revisionCommission(revision: {
     spec,
     scope: origin.scope,
     budget: REVISION_BUDGET,
-    spendCeilingUsd: Math.max(0, leftUsd),
+    ...(leftUsd === null ? {} : { spendCeilingUsd: Math.max(0, leftUsd) }),
     ...(intent === undefined ? {} : { intent }),
     ...(declaredScripts === undefined ? {} : { declaredScripts }),
     ...(declaredCaptures === undefined ? {} : { declaredCaptures }),

@@ -56,12 +56,11 @@ export function projectPullRequests(events: Iterable<LoggedEvent>): PullRequestR
         const by = revisions.get(jobId ?? '');
         if (by?.of.pullRequest.url !== e.url) break;
         by.of.answers.set(e.item, { outcome: e.outcome, at: e.at, replyId: e.replyId ?? null });
-        if (e.outcome === 'done') by.revision.pushed = true;
         break;
       }
       case 'branch-pushed': {
         const by = revisions.get(jobId ?? '');
-        if (by?.of.pullRequest.branch === e.branch) by.revision.pushed = true;
+        if (by?.of.pullRequest.branch === e.branch) by.revision.pushes.push(e.sha ?? null);
         break;
       }
     }
@@ -97,7 +96,7 @@ function seen(
       return null;
     case 'pr-revision-queued': {
       const { jobId, round, items, headSha, at } = e;
-      const revision = { jobId, round, items, headSha, at, pushed: false };
+      const revision = { jobId, round, items, headSha, at, pushes: [] };
       record.revisions.push(revision);
       return revision;
     }

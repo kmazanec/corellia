@@ -24,7 +24,7 @@ export interface PullRequestRef {
 /**
  * Where a pull request stands with the factory.
  *
- * - `settling` — checks are running, or a reviewer may still be writing.
+ * - `settling` — checks are running, a reviewer may still be writing, or it is a draft.
  * - `revising` — a revision is queued, running, or waiting on an answer.
  * - `ready`    — checks pass, nothing is unanswered, and it merges cleanly. A person decides.
  * - `stuck`    — it needs something the factory may not or could not do. `reason` says what.
@@ -54,7 +54,7 @@ export type ReviewItem =
       text: string;
     }
   | {
-      /** `check-<digest of the name>`. */
+      /** `check-<digest of what tells the check from the others>`: the same on every commit, and another for each of two that share a name. */
       id: string;
       kind: 'check';
       name: string;

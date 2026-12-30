@@ -83,7 +83,7 @@ export function revision(headSha: string, items: ReviewItem[], over: Partial<Rev
       scope: ['src/'],
       budget: { attempts: 3, tokens: 1_000_000, toolCalls: 200, wallClockMs: 120_000 },
     },
-    criteria,
+    held: { criteria, unmet: [] },
     leftUsd: 5,
   });
   return { ...input, spec: { ...(input.spec as RevisePrSpec), ...over } };

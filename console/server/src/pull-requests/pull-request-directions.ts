@@ -3,7 +3,7 @@
  * (ADR-066): to leave it alone, or to go on, with more dollars if they say so.
  *
  * It is recorded under the job that opened the pull request, where the watch finds
- * it. A look that is being made meanwhile starts over when it sees the new word, and
+ * it. A look that is being made meanwhile is made again when it sees the new word, and
  * a revision queued in the same moment is taken back by the look that follows.
  */
 
@@ -20,6 +20,8 @@ export type Told = { ok: true } | { ok: false; error: 'not-found' | 'ended' | 'r
 
 export interface Resuming {
   by: string;
+  /** Their user id; null for the holder of the operator token, whom no cap applies to. */
+  byId: string | null;
   /** Dollars to add to what may be spent on it. */
   allowUsd?: number | undefined;
   /** Whether whoever asks may be told what the org spends. */
@@ -42,7 +44,7 @@ export class PullRequestDirections {
     this.#now = deps.now ?? Date.now;
   }
 
-  /** Leave it alone. A revision no worker has started on is withdrawn; one that is running finishes. */
+  /** Leave it alone. A revision no worker has started on is withdrawn; one that is running stops before it pushes or answers. */
   async stop(url: string, by: string): Promise<Told> {
     const record = await this.#open(url);
     if ('ok' in record) return record;
@@ -61,10 +63,11 @@ export class PullRequestDirections {
   }
 
   /** Go on with it. Dollars are given on the terms a commission of that much would be. */
-  async resume(url: string, { by, allowUsd, seesSpend }: Resuming): Promise<Told> {
+  async resume(url: string, resuming: Resuming): Promise<Told> {
     const record = await this.#open(url);
     if ('ok' in record) return record;
-    const problem = await this.#whyNotResume(url, allowUsd, seesSpend);
+    const { by, allowUsd } = resuming;
+    const problem = await this.#whyNotResume(url, resuming);
     if (problem !== null) return { ok: false, error: 'refused', message: problem };
     await this.#record(this.#pool, record, { action: 'resume', by, ...(allowUsd === undefined ? {} : { allowUsd }) });
     this.#lookAgain(url);
@@ -78,16 +81,23 @@ export class PullRequestDirections {
     return record;
   }
 
-  async #whyNotResume(url: string, allowUsd: number | undefined, seesSpend: boolean): Promise<string | null> {
+  async #whyNotResume(url: string, { by, byId, allowUsd, seesSpend }: Resuming): Promise<string | null> {
     const known = await readKnown(this.#pool, url);
     if (known === null) return 'its repo is not enabled, so the factory does nothing on it: an admin of the repo and its org can enable it again';
-    const { repo, origin } = known;
+    const { repo, origin, leftUsd } = known;
     if (!repo.followPullRequests) return `the factory is not set to follow pull requests on ${repo.repo}: an admin can turn that on in the repo's settings`;
     if (allowUsd === undefined) return null;
+    if (leftUsd === null) return `what may be spent on this pull request is what the standing envelope of ${repo.repo} has left, and nothing can be added to it here`;
     const job = underRepoTerms({ ...origin.input, spendCeilingUsd: allowUsd }, repo.repo, repo);
     if ('problem' in job) return job.problem;
-    const { orgId, commissionedBy, commissionedById } = origin;
-    return orgId === null ? null : unfundable(this.#pool, { orgId, commissionedBy, commissionedById, input: job.input, seesSpend }, this.#now());
+    if (origin.orgId === null) return null;
+    // The jobs count against the cap of whoever the first was for. Whoever has them run must have as much left to give.
+    const { orgId } = origin;
+    for (const { commissionedBy, commissionedById } of [origin, { commissionedBy: by, commissionedById: byId }]) {
+      const capped = await unfundable(this.#pool, { orgId, commissionedBy, commissionedById, input: job.input, seesSpend }, this.#now());
+      if (capped !== null) return capped;
+    }
+    return null;
   }
 
   async #record(c: pg.Pool | pg.PoolClient, { pullRequest: { url, openedBy } }: PullRequestRecord, direction: Pick<Extract<FactoryEvent, { type: 'pr-directed' }>, 'action' | 'by' | 'allowUsd'>): Promise<void> {

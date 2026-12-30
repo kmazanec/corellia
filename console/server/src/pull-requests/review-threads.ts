@@ -21,6 +21,7 @@ export interface LineComment extends Written {
   line?: number | null;
   original_line?: number | null;
   created_at: string;
+  updated_at?: string;
 }
 
 /** How much of a thread goes with a comment in it, so that the comment itself is not lost behind it. */
@@ -30,19 +31,14 @@ const EARLIER_CHARS = 300;
 export const rootOf = (comment: LineComment): number => comment.in_reply_to_id ?? comment.id;
 export const bodyOf = ({ body }: Written): string => (body ?? '').replace(/\r\n?/g, '\n');
 
-export interface Threads {
-  /** Every comment on a line. */
-  lines: readonly LineComment[];
-  /** Those by people who are heard. */
-  heard: ReadonlySet<LineComment>;
-  /** The ids of those the factory posted. */
-  replies: ReadonlySet<number>;
-}
-
-/** What people who are heard, and the factory, said before `comment` in its thread; empty when it is the first. Nobody else is quoted. */
-export function saidBefore(comment: LineComment, { lines, heard, replies }: Threads): string {
-  const earlier = lines
-    .filter((c) => rootOf(c) === rootOf(comment) && c.id < comment.id && (heard.has(c) || replies.has(c.id)))
+/**
+ * What was said before `comment` in its thread; empty when it is the first.
+ * `quotable` are the comments of people who are heard, and those the factory
+ * posted, whose ids are `replies`. Nobody else is quoted.
+ */
+export function saidBefore(comment: LineComment, quotable: readonly LineComment[], replies: ReadonlySet<number>): string {
+  const earlier = quotable
+    .filter((c) => rootOf(c) === rootOf(comment) && c.id < comment.id)
     .map((c) => `${replies.has(c.id) ? 'The factory' : c.user!.login}: ${shortened(c)}`);
   if (earlier.length === 0) return '';
   return `Earlier in this thread:\n${earlier.slice(-EARLIER_MESSAGES).join('\n')}\n\nThe comment:\n`;

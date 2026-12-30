@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { newsOf, type PullRequest } from '../src/api/pull-requests';
 import type { FactoryEvent, Job } from '../src/factory';
 import { describeEvent } from '../src/lib/describe-event';
-import { givenInShort, headingOf, outcomeOf, saidOf } from '../src/lib/pull-request-words';
+import { givenInShort, headingOf, outcomeOf, saidOf, whatIsLeft } from '../src/lib/pull-request-words';
 import { AT, PULL_REQUEST, REVISION } from './pull-request-fixture';
 
 const said = (over: Partial<PullRequest>) => saidOf({ ...PULL_REQUEST, ...over });
@@ -43,6 +43,11 @@ describe('where a pull request stands', () => {
       ['over', 'Reverted', 'It was merged, and then taken back out by ben.'],
     ]);
   });
+});
+
+it('says what is left to spend, or that the envelope says so', () => {
+  expect(whatIsLeft(PULL_REQUEST.money)).toBe('$7.60 is left of the $10.00 that may be spent on it.');
+  expect(whatIsLeft({ allowedUsd: null, spentUsd: 2.4, leftUsd: null })).toContain('standing envelope');
 });
 
 describe('what a revision was given', () => {

@@ -8,18 +8,26 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
 import { corelliaJobs } from '../db/schema.js';
-import { DEFAULT_SPEND_CEILING_USD, readPullRequests, TERMINAL_JOB_STATES, toUsd, type CommissionInput, type JobState, type PullRequestRecord } from '../factory.js';
+import {
+  DEFAULT_SPEND_CEILING_USD,
+  readPullRequests,
+  TERMINAL_JOB_STATES,
+  toUsd,
+  type CommissionInput,
+  type JobKind,
+  type PullRequestRecord,
+  type RevisionJob,
+} from '../factory.js';
 import { readyRepoById, type ReadyRepo } from '../proposals/ready-repos.js';
 
-export interface PullRequestJob {
+export interface PullRequestJob extends RevisionJob {
   id: string;
-  state: JobState;
-  detail: string | null;
   updatedAt: number;
 }
 /** The job that opened it, whose terms every revision runs on. */
 export interface OriginJob extends PullRequestJob {
   input: CommissionInput;
+  kind: JobKind;
   orgId: string | null;
   repoId: string;
   commissionedBy: string | null;
@@ -30,10 +38,12 @@ export interface KnownPullRequest {
   record: PullRequestRecord;
   repo: ReadyRepo;
   origin: OriginJob;
-  /** The job of the last revision; null when there has been none. */
+  /** The jobs of its revisions, by id. */
+  jobs: ReadonlyMap<string, PullRequestJob>;
+  /** The job of the last one; null when there has been none. */
   last: PullRequestJob | null;
-  /** What everything spent on it leaves of what may be. */
-  leftUsd: number;
+  /** What everything spent on it leaves of what may be; null where the job that opened it had no ceiling of its own. */
+  leftUsd: number | null;
   /** The same for as long as nothing here that a decision rests on has changed. */
   version: string;
 }
@@ -42,29 +52,35 @@ export interface KnownPullRequest {
 export async function readKnown(c: pg.Pool | pg.PoolClient, url: string): Promise<KnownPullRequest | null> {
   const [record] = await readPullRequests(c, { urls: [url] });
   if (record === undefined) return null;
-  const { id, state, detail, updatedAt, input, orgId, repoId, commissionedBy, commissionedById } = corelliaJobs;
+  const { id, state, detail, updatedAt, input, kind, orgId, repoId, commissionedBy, commissionedById } = corelliaJobs;
   const spentMicros = sql<number>`spent_micros`.mapWith(Number);
   const ids = [record.pullRequest.openedBy, ...record.revisions.map((r) => r.jobId)];
-  const jobs = await drizzle(c)
-    .select({ id, state, detail, updatedAt, input, orgId, repoId, commissionedBy, commissionedById, spentMicros })
+  const all = await drizzle(c)
+    .select({ id, state, detail, updatedAt, input, kind, orgId, repoId, commissionedBy, commissionedById, spentMicros })
     .from(corelliaJobs)
     .where(inArray(id, ids));
-  const job = (wanted: string | undefined) => jobs.find((j) => j.id === wanted);
-  const origin = job(record.pullRequest.openedBy);
+  const jobs = new Map(all.map((job) => [job.id, job]));
+  const origin = jobs.get(record.pullRequest.openedBy);
   if (origin === undefined || origin.repoId === null) return null;
   const repo = await readyRepoById(drizzle(c), origin.repoId);
   if (repo === null || (origin.orgId !== null && origin.orgId !== repo.orgId)) return null;
 
-  const last = job(record.revisions.at(-1)?.jobId);
-  const spentUsd = toUsd(jobs.reduce((sum, j) => sum + j.spentMicros, 0));
+  const spentUsd = toUsd(all.reduce((sum, j) => sum + j.spentMicros, 0));
+  const ceilingUsd = ceilingOf(origin.kind, origin.input.spendCeilingUsd);
   return {
     record,
     repo,
     origin: { ...origin, repoId: origin.repoId },
-    last: last ?? null,
-    leftUsd: (origin.input.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD) + record.allowedUsd - spentUsd,
-    version: JSON.stringify([{ ...record, answers: [...record.answers] }, repo, jobs.map((j) => [j.id, j.state]).sort()]),
+    jobs,
+    last: jobs.get(record.revisions.at(-1)?.jobId ?? '') ?? null,
+    leftUsd: ceilingUsd === null ? null : ceilingUsd + record.allowedUsd - spentUsd,
+    version: JSON.stringify([{ ...record, answers: [...record.answers] }, repo, all.map((j) => [j.id, j.state]).sort()]),
   };
+}
+
+/** What a job that names `ceilingUsd` may spend over all its runs. Null for an improvement job that names nothing, which its repo's envelope bounds (ADR-056). */
+export function ceilingOf(kind: JobKind | undefined, ceilingUsd: number | undefined): number | null {
+  return ceilingUsd ?? (kind === 'improvement' ? null : DEFAULT_SPEND_CEILING_USD);
 }
 
 /** Whether a job is still to run, running, or waiting for an answer. */

@@ -2,7 +2,7 @@
 
 import type { FactoryEvent } from '../../src/contract/events.js';
 import { projectPullRequests, type LoggedEvent } from '../../src/pull-requests/record.js';
-import type { CheckSnapshot, Feedback, PullRequestRecord, PullRequestSnapshot, RevisionTerms } from '../../src/pull-requests/types.js';
+import type { CheckSnapshot, Feedback, PullRequestRecord, PullRequestSnapshot, RevisionJob, RevisionTerms } from '../../src/pull-requests/types.js';
 
 export const URL = 'https://github.com/acme/widgets/pull/12';
 export const ORIGIN = 'limiter';
@@ -58,9 +58,18 @@ export const answered = (round: number, item: string, over: Partial<Of<'review-i
   },
 });
 
-export const pushed = (round: number, branch = BRANCH): LoggedEvent => ({
+export const pushed = (round: number, over: Partial<Of<'branch-pushed'>> = {}): LoggedEvent => ({
   jobId: `${ORIGIN}-revision-${round}`,
-  event: { type: 'branch-pushed', at: NOW - DAY + round * HOUR + 20 * MINUTE, goalId: `${ORIGIN}-revision-${round}/update`, treeId: 't', branch, remote: 'https://github.com/acme/widgets.git' },
+  event: {
+    type: 'branch-pushed',
+    at: NOW - DAY + round * HOUR + 20 * MINUTE,
+    goalId: `${ORIGIN}-revision-${round}/update`,
+    treeId: 't',
+    branch: BRANCH,
+    remote: 'https://github.com/acme/widgets.git',
+    sha: HEAD,
+    ...over,
+  },
 });
 
 /** What the log makes of these events, after the one that opened the pull request. */
@@ -81,8 +90,11 @@ export const comment = (n: number, over: Partial<Feedback> = {}): Feedback => ({
 });
 
 export const check = (name: string, state: CheckSnapshot['state'], over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({
+  key: name,
   name,
   state,
+  onBase: null,
+  startedAt: NOW - 2 * HOUR,
   finishedAt: state === 'running' ? null : NOW - HOUR,
   output: state === 'failed' ? `${name} broke` : '',
   ...over,
@@ -91,18 +103,20 @@ export const check = (name: string, state: CheckSnapshot['state'], over: Partial
 /** A pull request with nothing wrong with it, but for what is given. */
 export const snapshot = (over: Partial<PullRequestSnapshot> = {}): PullRequestSnapshot => ({
   state: 'open',
+  draft: false,
   base: 'main',
   headSha: HEAD,
   mergeable: true,
   checks: [check('test', 'passed')],
-  failingOnBase: [],
-  unansweredOnBase: [],
   feedback: [],
   directions: [],
-  paths: ['src/limit.ts'],
   ending: null,
   ...over,
 });
 
-export const terms = (over: Partial<RevisionTerms> = {}): RevisionTerms => ({ followed: true, leftUsd: 8, lastRevision: null, now: NOW, ...over });
-export const ended = (state: NonNullable<RevisionTerms['lastRevision']>['state'], detail: string | null = null): Partial<RevisionTerms> => ({ lastRevision: { state, detail } });
+/** A revision's job that is not named here ended well. */
+export const terms = (over: Partial<RevisionTerms> = {}): RevisionTerms => ({ followed: true, leftUsd: 8, jobs: new Map(), now: NOW, ...over });
+/** How the job of one round stands or ended. */
+export const ended = (state: RevisionJob['state'], detail: string | null = null, round = 1): Partial<RevisionTerms> => ({
+  jobs: new Map([[`${ORIGIN}-revision-${round}`, { state, detail }]]),
+});

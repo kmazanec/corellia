@@ -2,7 +2,8 @@
 
 import type { z } from '@hono/zod-openapi';
 
-import { DEFAULT_SPEND_CEILING_USD, parsePullRequestUrl, quotedText, type PullRequestRecord, type ReviewItem } from '../factory.js';
+import { parsePullRequestUrl, quotedText, type PullRequestRecord, type ReviewItem } from '../factory.js';
+import { ceilingOf } from '../pull-requests/known-pull-request.js';
 import type { JobStatus, JobView } from '../read-model/job-view.js';
 import type { ReadModel } from '../read-model/read-model.js';
 import type { PullRequest, RevisionInFull } from './pull-request-schemas.js';
@@ -80,9 +81,11 @@ const kindOf = (id: string): Item['kind'] => (id === 'conflict' ? 'conflict' : i
 
 /** What its jobs may spend between them, and have. The watch goes by the same sum when it decides whether there is enough for a revision. */
 function money({ pullRequest: { openedBy }, revisions, allowedUsd: added }: PullRequestRecord, model: ReadModel): Shown['money'] {
-  const ceiling = model.commission(openedBy)?.spendCeilingUsd ?? model.index.goal(openedBy, openedBy)?.goal?.spendCeilingUsd ?? DEFAULT_SPEND_CEILING_USD;
-  const allowedUsd = ceiling + added;
+  const named = model.commission(openedBy)?.spendCeilingUsd ?? model.index.goal(openedBy, openedBy)?.goal?.spendCeilingUsd;
+  const ceilingUsd = ceilingOf(model.kind(openedBy), named);
   const spentUsd = [openedBy, ...revisions.map((r) => r.jobId)].reduce((sum, jobId) => sum + model.index.debitedUsd(jobId), 0);
+  if (ceilingUsd === null) return { allowedUsd: null, spentUsd, leftUsd: null };
+  const allowedUsd = ceilingUsd + added;
   return { allowedUsd, spentUsd, leftUsd: Math.max(0, allowedUsd - spentUsd) };
 }
 

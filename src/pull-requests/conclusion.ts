@@ -47,7 +47,7 @@ export function conclude(record: PullRequestRecord, seen: Pick<PullRequestSnapsh
       ...(ending.sha === null ? {} : { sha: ending.sha }),
       ...(reason === '' ? {} : { reason }),
     },
-    ...[openedBy, ...record.revisions.filter((r) => r.pushed).map((r) => r.jobId)].map((goalId): FactoryEvent => ({
+    ...[openedBy, ...record.revisions.filter((r) => r.pushes.length > 0).map((r) => r.jobId)].map((goalId): FactoryEvent => ({
       type: 'golden-label',
       at: now,
       goalId,

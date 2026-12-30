@@ -63,7 +63,7 @@ export const PullRequest = z
       .nullable()
       .openapi({
         description:
-          'Where it stands with the factory. `settling`: checks are running, or a reviewer may still be writing. `revising`: a revision is under way. ' +
+          'Where it stands with the factory. `settling`: checks are running, a reviewer may still be writing, or it is a draft. `revising`: a revision is under way. ' +
           '`ready`: nothing is left to do, and a person decides whether to merge it. `stuck`: it needs a person. `stopped`: the factory leaves it alone. ' +
           'Null until it has been looked at, and once it has ended',
       }),
@@ -77,9 +77,12 @@ export const PullRequest = z
       .openapi({ description: 'The last thing a person told the factory about it' }),
     money: z
       .object({
-        allowedUsd: z.number().openapi({ description: 'What all its jobs together may spend: the ceiling of the job that opened it, and what people added' }),
+        allowedUsd: z
+          .number()
+          .nullable()
+          .openapi({ description: "What all its jobs together may spend: the ceiling of the job that opened it, and what people added. Null where that job had none, and the repo's standing envelope bounds them" }),
         spentUsd: z.number(),
-        leftUsd: z.number(),
+        leftUsd: z.number().nullable().openapi({ description: 'Null where `allowedUsd` is' }),
       })
       .openapi('PullRequestMoney'),
     unwatched: z

@@ -9,6 +9,7 @@
 import type pg from 'pg';
 
 import { parseFactoryEvent } from '../contract/event-parser.js';
+import type { PrConclusion } from '../contract/pull-request.js';
 import { projectPullRequests } from '../pull-requests/record.js';
 import type { PullRequestRecord } from '../pull-requests/types.js';
 
@@ -27,8 +28,8 @@ export interface PullRequestFilter {
   repo?: { repoId: string; orgId: string };
   /** Whether it has ended. One closed and reopened has not. */
   concluded?: boolean;
-  /** Only those that stand merged, and were merged at this moment or later. */
-  mergedSince?: number;
+  /** Only those that last ended in this way, at this moment or later. One reopened has not ended. */
+  ended?: { as: PrConclusion; since: number };
 }
 
 /** The pull requests that `filter` lets through and a job on the queue opened, oldest first. */
@@ -56,7 +57,7 @@ export async function readPullRequests(c: pg.Pool | pg.ClientBase, filter: PullR
          AND ($2::text[] IS NULL OR o.job_id = ANY ($2))
          AND ($3::text IS NULL OR (j.repo_id = $3 AND j.org_id = $4))
          AND ($5::boolean IS NULL OR (ended.id IS NOT NULL) = $5)
-         AND ($6::bigint IS NULL OR (ended.conclusion = 'merged' AND ended.at >= $6))
+         AND ($6::text IS NULL OR (ended.conclusion = $6 AND ended.at >= $7))
      )
      SELECT e.id, e.job_id, e.payload FROM opened o
      JOIN about e ON e.url = o.url AND e.id >= o.id AND (e.type <> 'pr-standing-changed' OR e.id = o.stood)
@@ -71,7 +72,8 @@ export async function readPullRequests(c: pg.Pool | pg.ClientBase, filter: PullR
       filter.repo?.repoId ?? null,
       filter.repo?.orgId ?? null,
       filter.concluded ?? null,
-      filter.mergedSince ?? null,
+      filter.ended?.as ?? null,
+      filter.ended?.since ?? null,
     ],
   );
   return projectPullRequests(

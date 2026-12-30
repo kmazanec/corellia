@@ -5,6 +5,7 @@
 
 import type { PullRequest, ReviewItem } from '../api/pull-requests';
 import type { Tone } from '../components/Mark';
+import { dollars } from './money';
 
 /** Whose turn it is: a person's, the factory's, nobody's, or that it is over. */
 export type Turn = 'person' | 'factory' | 'nobody' | 'over';
@@ -57,6 +58,12 @@ function howItEnded({ as, by, reason }: NonNullable<PullRequest['ended']>): stri
   if (as === 'merged') return `It was merged${who}.`;
   if (as === 'reverted') return `It was merged, and then taken back out${who}.`;
   return `It was closed${who} without being merged${reason === null ? '.' : `. The last thing a reviewer wrote: “${reason}”`}`;
+}
+
+/** What may still be spent on one. Improvement work can have no sum of its own, and then its repo's envelope bounds it. */
+export function whatIsLeft({ allowedUsd, leftUsd }: PullRequest['money']): string {
+  if (allowedUsd === null || leftUsd === null) return "What may be spent on it is what the repo's standing envelope has left.";
+  return `${dollars(leftUsd)} is left of the ${dollars(allowedUsd)} that may be spent on it.`;
 }
 
 const OUTCOMES: Record<NonNullable<ReviewItem['outcome']>, { tone: Tone; label: string }> = {

@@ -9,7 +9,7 @@ import { ensureJobSchema } from '../../src/substrate/job-schema.js';
 import { insertJob } from '../../src/substrate/pg-enqueue.js';
 import { appendEvent } from '../../src/substrate/pg-event-store.js';
 import { readPullRequests } from '../../src/substrate/pg-pull-requests.js';
-import { answered, concluded, DAY, directed, NOW, opened, pushed, revised, stood } from '../pull-requests/fixtures.js';
+import { answered, concluded, DAY, directed, HEAD, NOW, opened, pushed, revised, stood } from '../pull-requests/fixtures.js';
 import { isolatedPool } from './pg-schema.js';
 
 const DB_URL = process.env['DATABASE_URL'];
@@ -61,7 +61,7 @@ describe.skipIf(!DB_URL)('reading pull requests back from the log', () => {
 
   it('gives what the projection of the whole log gives', async () => {
     expect(openers(all)).toEqual(['open', 'merged-now', 'merged-long-ago', 'reverted', 'closed', 'reopened', 'elsewhere', 'second-owner']);
-    expect(all[0]!.revisions.map((r) => r.pushed)).toEqual([true, false]);
+    expect(all[0]!.revisions.map((r) => r.pushes)).toEqual([[HEAD], []]);
     expect(await readPullRequests(pool)).toEqual(all);
   });
 
@@ -77,10 +77,12 @@ describe.skipIf(!DB_URL)('reading pull requests back from the log', () => {
     expect(await readPullRequests(pool, { repo: { repoId: '70', orgId: '8' } })).toEqual([]);
   });
 
-  it('tells the ended from the rest, and the lately merged from the ended', async () => {
+  it('tells the ended from the rest, and how and when the ended did', async () => {
     expect(await readPullRequests(pool, { concluded: false })).toEqual(all.filter((r) => r.conclusion === null));
     expect(await readPullRequests(pool, { concluded: true })).toEqual(all.filter((r) => r.conclusion !== null));
-    expect(openers(await readPullRequests(pool, { mergedSince: NOW - 14 * DAY }))).toEqual(['merged-now']);
-    expect(openers(await readPullRequests(pool, { mergedSince: NOW - 20 * DAY, repo: { repoId: '70', orgId: '7' } }))).toEqual(['merged-now', 'merged-long-ago']);
+    expect(openers(await readPullRequests(pool, { ended: { as: 'merged', since: NOW - 14 * DAY } }))).toEqual(['merged-now']);
+    expect(openers(await readPullRequests(pool, { ended: { as: 'merged', since: NOW - 20 * DAY }, repo: { repoId: '70', orgId: '7' } }))).toEqual(['merged-now', 'merged-long-ago']);
+    expect(openers(await readPullRequests(pool, { ended: { as: 'closed', since: NOW - DAY } }))).toEqual(['closed']);
+    expect(await readPullRequests(pool, { ended: { as: 'closed', since: NOW - DAY + 1 } })).toEqual([]);
   });
 });

@@ -100,6 +100,8 @@ export interface ConsoleHarness {
   deliver(event: string, payload: unknown, headers?: Record<string, string>): Promise<Response>;
   advance(ms: number): void;
   now(): number;
+  /** Waiting takes no time here: the clock is put forward instead. */
+  wait(ms: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -131,7 +133,11 @@ export async function openConsole(
   const queue = new PgJobQueue(pool);
   const model = new ReadModel(new PgEventSource(pool), queue, identity.repos);
   await model.sync();
-  const { proposals, findings, github: signals, pullRequests } = openProposals({ pool, identity, now, ...(opts.policy ? { policy: opts.policy } : {}) });
+  const advance = (ms: number): void => {
+    skew += ms;
+  };
+  const wait = async (ms: number): Promise<void> => advance(ms);
+  const { proposals, findings, github: signals, pullRequests } = openProposals({ pool, identity, now, wait, ...(opts.policy ? { policy: opts.policy } : {}) });
   const directions = new PullRequestDirections({ pool, lookAgain: (url) => pullRequests?.lookAt(url), now });
   const app = createApp({ model, token: TOKEN, queue, identity, proposals, signals, pullRequests, directions, now, ...(opts.recheckMs === undefined ? {} : { recheckMs: opts.recheckMs }) });
 
@@ -180,10 +186,12 @@ export async function openConsole(
       const body = JSON.stringify(payload);
       return app.request('/api/github/webhook', { method: 'POST', body, headers: headers ?? github.sign(event, body) });
     },
-    advance: (ms) => {
-      skew += ms;
-    },
+    advance,
     now,
-    close: drop,
+    wait,
+    close: async () => {
+      await pullRequests?.stop();
+      await drop();
+    },
   };
 }

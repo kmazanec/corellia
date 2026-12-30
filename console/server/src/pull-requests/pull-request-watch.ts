@@ -5,16 +5,29 @@
  * GitHub is asked first, and what follows from the answer is recorded in one
  * transaction, alone among looks at the same pull request and only if the database
  * still says what it said before GitHub was asked. A look that was overtaken, by
- * another one or by a revision that finished, starts over. So of any number of
- * looks at once one queues the revision, and an answer that a revision has made
- * out of date is never acted on.
+ * another one or by a revision that finished, records nothing and has to be made
+ * again. So of any number of looks at once one queues the revision, and an answer
+ * that a revision has made out of date is never acted on.
  */
 
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
-import { appendEvent, conclude, decide, lastDirection, nextRound, type FactoryEvent, type PrDecision, type PullRequestRecord, type PullRequestSnapshot, type Revert } from '../factory.js';
+import {
+  appendEvent,
+  conclude,
+  decide,
+  lastDirection,
+  nextRound,
+  takesBack,
+  type FactoryEvent,
+  type PrDecision,
+  type PullRequestRecord,
+  type PullRequestSnapshot,
+  type Revert,
+} from '../factory.js';
+import type { ReadyRepo } from '../proposals/ready-repos.js';
 import { isUnderWay, readKnown, type KnownPullRequest } from './known-pull-request.js';
 import type { PullRequestReader, Reading } from './pull-request-reader.js';
 import { queueRevision, withdrawRevision } from './revision-job.js';
@@ -28,10 +41,9 @@ export interface NextLook {
 
 /** With a hash of the url, the advisory lock that puts looks at one pull request in line (arbitrary, fixed). */
 const PULL_REQUEST_LOCK = 0x636f7236;
-const MOST_TRIES = 3;
-const OVERTAKEN_MS = 30_000;
-/** How long GitHub may take to show a commit that was just pushed. */
+/** How long GitHub may take to show a commit that was just pushed, and how often to see whether it does. */
 const PUSH_APPEARS_MS = 2 * 60_000;
+const PUSH_LOOK_MS = 30_000;
 
 const NO_NEED: NextLook = { at: null, afterJob: null };
 
@@ -57,43 +69,46 @@ export class PullRequestWatch {
     this.#now = deps.now;
   }
 
-  async look(url: string): Promise<NextLook> {
-    for (let tries = 0; tries < MOST_TRIES; tries++) {
-      const known = await readKnown(this.#pool, url);
-      if (known === null) return NO_NEED;
-      // Until then it can push again, and what it spends is not final.
-      if (isUnderWay(known.origin)) return { at: null, afterJob: known.origin.id };
-      const reading = await this.#reader.read(known.repo, known.record);
-      if (reading === null) return NO_NEED;
-      const next = await this.#follow(known, reading);
-      if (next !== 'overtaken') return next;
-    }
-    return { at: this.#now() + OVERTAKEN_MS, afterJob: null };
+  async look(url: string): Promise<NextLook | 'overtaken'> {
+    const known = await readKnown(this.#pool, url);
+    if (known === null) return NO_NEED;
+    // Until then it can push again, and what it spends is not final.
+    if (isUnderWay(known.origin)) return { at: null, afterJob: known.origin.id };
+    const reading = await this.#reader.read(known.repo, known.record);
+    if (reading === null) return NO_NEED;
+    if ('lost' in reading) return this.#lose(known, reading.lost);
+    return reading.snapshot.state === 'open' ? this.#follow(known, reading) : this.#end(known, reading.snapshot);
   }
 
-  /** Record that a pull request that was merged has been taken back out. */
-  async reverted(url: string, revert: Revert): Promise<void> {
-    await this.#alone(url, async (client, known) => {
-      if (known !== null) await append(client, conclude(known.record, revert, this.#now()));
-    });
+  /** Record that a pull request that was merged has been taken back out, where one of `claims` to do so touches what it changed. */
+  async reverted(repo: ReadyRepo, { pullRequest: { url, number } }: PullRequestRecord, claims: readonly Revert[]): Promise<void> {
+    if (claims.length === 0) return;
+    const changed = await this.#reader.pathsChangedBy(repo, number);
+    for (const revert of claims) {
+      if (!takesBack((await this.#reader.pathsIn(repo, revert.sha)) ?? [], changed ?? [])) continue;
+      return this.#alone(url, async (client, known) => {
+        if (known !== null) await append(client, conclude(known.record, revert, this.#now()));
+      });
+    }
   }
 
   async #follow(known: KnownPullRequest, { snapshot, own }: Reading): Promise<NextLook | 'overtaken'> {
-    const { record, repo, origin, last, leftUsd } = known;
+    const { record, repo, origin, jobs, last, leftUsd } = known;
     const now = this.#now();
-    if (snapshot.state !== 'open') return this.#end(known, snapshot, now);
-    if (hasPushedMore(known, snapshot.headSha, now)) return { at: now + OVERTAKEN_MS, afterJob: null };
+    if (hasPushedMore(known, snapshot.headSha, now)) return { at: now + PUSH_LOOK_MS, afterJob: null };
 
-    const decision = decide(record, snapshot, { followed: repo.followPullRequests, leftUsd, lastRevision: last, now });
+    const decision = decide(record, snapshot, { followed: repo.followPullRequests, leftUsd, jobs, now });
     // Asked before the lock is taken, because a key may have to be checked with its provider.
     const keyProblem = decision.revise.length === 0 || origin.orgId === null ? null : await this.#keyProblem(origin.orgId);
     const revision = await this.#record(known, snapshot, decision, keyProblem, now);
     if (revision === 'overtaken') return revision;
-    if (decision.standing === 'stuck') {
-      const directedAt = lastDirection(record, snapshot)?.at ?? null;
-      await this.#notices.leave(repo, record.pullRequest.number, { reason: decision.reason, headSha: snapshot.headSha, after: last?.id ?? null, directedAt }, own);
-    }
-    return { at: decision.lookAgainAt, afterJob: revision ?? (last !== null && isUnderWay(last) ? last.id : null) };
+    const sayAgainAt = decision.standing === 'stuck' ? await this.#sayStuck(known, snapshot, decision, own) : null;
+    return { at: decision.lookAgainAt ?? sayAgainAt, afterJob: revision ?? (last !== null && isUnderWay(last) ? last.id : null) };
+  }
+
+  #sayStuck({ record, repo, last }: KnownPullRequest, snapshot: PullRequestSnapshot, { reason, forGitHub = reason }: PrDecision, own: readonly string[]): Promise<number | null> {
+    const directedAt = lastDirection(record, snapshot)?.at ?? null;
+    return this.#notices.leave(repo, record.pullRequest, { reason: forGitHub, headSha: snapshot.headSha, after: last?.id ?? null, directedAt }, own);
   }
 
   /** Record where `decision` leaves the pull request, and queue the revision it calls for. Gives the revision's job. */
@@ -121,10 +136,23 @@ export class PullRequestWatch {
     });
   }
 
-  #end(known: KnownPullRequest, snapshot: PullRequestSnapshot, now: number): Promise<NextLook | 'overtaken'> {
+  #end(known: KnownPullRequest, snapshot: PullRequestSnapshot): Promise<NextLook | 'overtaken'> {
+    const now = this.#now();
     return this.#unlessOvertaken(known, async (client) => {
       if (known.last !== null) await withdrawRevision(client, known.last, 'the pull request is no longer open', now);
       await append(client, conclude(known.record, snapshot, now));
+      return NO_NEED;
+    });
+  }
+
+  /** Leave it to a person, in the console only: on GitHub there is nothing that could be read or written, or it is not the factory's. */
+  #lose(known: KnownPullRequest, reason: string): Promise<NextLook | 'overtaken'> {
+    const now = this.#now();
+    return this.#unlessOvertaken(known, async (client) => {
+      // How it ended is still so.
+      if (known.record.conclusion !== null) return NO_NEED;
+      if (known.last !== null) await withdrawRevision(client, known.last, 'the pull request can no longer be followed', now);
+      await append(client, standingChanged(known.record, known.record.standing?.headSha ?? '', { standing: 'stuck', reason }, now));
       return NO_NEED;
     });
   }
@@ -151,7 +179,7 @@ export class PullRequestWatch {
 /** Whether the last revision pushed a commit that GitHub's answer is too early to have. */
 function hasPushedMore({ record, last }: KnownPullRequest, headSha: string, now: number): boolean {
   const revision = record.revisions.at(-1);
-  return revision !== undefined && last !== null && revision.pushed && revision.headSha === headSha && now - last.updatedAt < PUSH_APPEARS_MS;
+  return revision !== undefined && last !== null && revision.pushes.length > 0 && revision.headSha === headSha && now - last.updatedAt < PUSH_APPEARS_MS;
 }
 
 /** What reviewers have told the factory since the last thing it recorded that a person told it. */
