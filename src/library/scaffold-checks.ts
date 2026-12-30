@@ -67,7 +67,7 @@ function hollowNpmScripts(ctx: CheckContext | undefined, names: string[]): strin
   }
   return names.filter((name) => {
     const command = scripts[name];
-    return typeof command === 'string' && /^\s*(true|:|exit 0|echo\b[^&|;]*)?\s*$/.test(command);
+    return typeof command === 'string' && /^(?:true|:|exit 0|echo\b[^&|;]*)?$/.test(command.trim());
   });
 }
 
@@ -128,11 +128,11 @@ function exportsName(path: string, source: string, name: string): boolean {
   if (/\.[cm]?[jt]sx?$/.test(path)) {
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
     const declared = new RegExp(
-      `^\\s*export\\s+(?:default\\s+)?(?:declare\\s+)?(?:abstract\\s+)?(?:async\\s+)?` +
+      `^[^\\S\\n]*export\\s+(?:default\\s+)?(?:declare\\s+)?(?:abstract\\s+)?(?:async\\s+)?` +
         `(?:const\\s+enum|const|let|var|function\\*?|class|interface|type|enum|namespace)\\s+${id}(?![\\w$])`,
       'm',
     );
-    const listed = new RegExp(`^\\s*export\\s+(?:type\\s+)?\\{[^}]*?(?<![\\w$])${id}\\s*(?:,|\\})`, 'm');
+    const listed = new RegExp(`^[^\\S\\n]*export\\s+(?:type\\s+)?\\{[^}]*?(?<![\\w$])${id}\\s*(?:,|\\})`, 'm');
     return declared.test(code) || listed.test(code);
   }
   if (path.endsWith('.py')) {

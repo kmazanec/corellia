@@ -69,7 +69,7 @@ const NAMED_FAILURES: readonly RegExp[] = [
 const PROBLEM_UNDER_FILE = /^\s+\d+:\d+\s+error\s+(?<name>\S.*)$/;
 const FILE_HEADING = /^\S*[/\\.]\S*$/;
 
-const TOTAL = /(\d+)\s+(?:tests?\s+)?(?:failed|failing|failures?|errors?)\b/gi;
+const TOTAL = /(?<!\d)(\d+)\s+(?:tests?\s+)?(?:failed|failing|failures?|errors?)\b/gi;
 const TAP_TOTAL = /^\s*[#ℹ]\s*(fail|cancelled)\s+(\d+)\s*$/;
 const ERROR_STATEMENT = /^\s*(?:[\w.]*(?:Error|Exception)\b|error\b|fatal\b|panic\b)/i;
 
@@ -105,7 +105,7 @@ function failureNamed(line: string, fileHeading: string): string | null {
 }
 
 function failureName(file: string | undefined, name: string): string {
-  const text = name.replace(/\s*\(?\d+(?:\.\d+)?\s?m?s\)?\s*$/, '').replace(/\s+/g, ' ').trim();
+  const text = name.trimEnd().replace(/(?:(?<!\s)\s+\(?|\(|(?<!\d))\d+(?:\.\d+)?\s?m?s\)?$/, '').replace(/\s+/g, ' ').trim();
   return file === undefined || file === '' ? text : `${file}: ${text}`;
 }
 

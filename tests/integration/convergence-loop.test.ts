@@ -43,6 +43,7 @@ import type { Goal } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
 import type { CommissionInput, StandingEnvelope } from '../../src/contract/brief.js';
 import { traceStats, costSummary, projectKnowledge } from '../../src/eventlog/projections.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ── Cleanup registry ───────────────────────────────────────────────────────────
 
@@ -249,6 +250,7 @@ describe('convergence-loop path A: commission → push → PR → report', () =>
 
     const pushTool = pushBranchTool({
       worktreeRoot: worktreeDir,
+      baseSha: firstCommit(worktreeDir),
       branch: BRANCH,
       treeId: TREE_ID,
       store,
@@ -344,7 +346,7 @@ describe('convergence-loop path A: commission → push → PR → report', () =>
     };
 
     const { transport } = stubFetchTransport(PR_URL);
-    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     const prTool = openPrTool({ branch: BRANCH, treeId: TREE_ID, repoSlug: 'acme/corellia', store, fetchTransport: transport });
 
     await pushTool.execute(goal, {});
@@ -390,7 +392,7 @@ describe('convergence-loop path A: commission → push → PR → report', () =>
       memories: [],
     };
 
-    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
 
     // The process-clean gate must refuse the push because 'build-plan' appears
     // in the diff (PROCESS_CLEAN_PATTERNS includes 'build-plan').
@@ -622,6 +624,7 @@ describe('convergence-loop path B: seeded blocker → improve-factory commission
     // would do in a live run via prBoundary config on the assembly).
     const factoryPushTool = pushBranchTool({
       worktreeRoot: improvementWorktreeDir,
+      baseSha: firstCommit(improvementWorktreeDir),
       branch: IMPROVE_BRANCH,
       treeId: IMPROVE_TREE_ID,
       store,

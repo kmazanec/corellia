@@ -167,7 +167,7 @@ export const deployChecklistActionable = kitCheck(
   ({ spec, checklist }) => {
     const command = `bash ${spec.scriptPath} ${CONFIRM_FLAG}`;
     if (!checklist.includes(command)) return `${spec.checklistPath} must give the one command: ${command}`;
-    const rollback = /^#+[^\n]*\broll(?:ing)?[ -]?back\b[^\n]*\n([\s\S]*?)(?=^#|(?![\s\S]))/im.exec(checklist)?.[1];
+    const rollback = /^#[^\n]*\broll(?:ing)?[ -]?back\b[^\n]*\n([\s\S]*?)(?=^#|(?![\s\S]))/im.exec(checklist)?.[1];
     return rollback !== undefined && rollback.includes('`')
       ? null
       : `${spec.checklistPath} must have a "Roll back" section that gives the command.`;

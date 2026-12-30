@@ -8,10 +8,10 @@ suite after every individual edit; fix everything you know is broken, then run.
 Run TARGETED tests, not the whole suite. The `run_script` tool takes an optional
 `target` (a relative path or test pattern): `run_script(script="test",
 target="tests/util/x.test.ts")` runs only that file in the project's own test
-runner. Run the full `test` (no target) only as a final confirmation, not on
-every iteration — the whole suite is slow in a large repo. Only declared script
-names run; freeform shell commands (e.g. a bare `npx ...`) are refused — pass the
-file via `target` instead.
+runner. A script that runs make takes no target. Run the full `test` (no target)
+only as a final confirmation, not on every iteration — the whole suite is slow in
+a large repo. Only declared script names run; freeform shell commands (e.g. a bare
+`npx ...`) are refused — pass the file via `target` instead.
 
 Find by meaning, then by name. If `semantic_search` is among your tools, use it
 when you can describe the code but not name it ("what retries a failed upload?"),

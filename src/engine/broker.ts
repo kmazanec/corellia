@@ -13,11 +13,15 @@ import type { ToolCall, ToolDef, ToolImpl, ToolResult } from '../contract/tool.j
 import { GRANT_TOOL_MAP } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
 import type { Registry } from '../contract/goal-type.js';
-import { resolveSandboxPath, isInScope } from './tools.js';
+import { locateForWrite } from '../library/worktree-path.js';
+import { resolveScopedMutation, isInScope } from './tools.js';
 import { summarizeToolArgs } from './tool-call-summary.js';
 
 /** Tools whose `path` argument names the file they write or remove. */
 const PATH_WRITING_TOOLS: ReadonlySet<string> = new Set(['write_file', 'delete_file', 'fetch_resource']);
+
+/** The documents the issue tools keep in step with the issue file itself. */
+const BACKLOG_DOCUMENTS = ['docs/issues/index.md', 'docs/log.md'];
 
 /**
  * Options for constructing a Broker. The dispatch table is injectable so
@@ -86,13 +90,11 @@ export class Broker {
     //    so the audit trail is honest.
     if (PATH_WRITING_TOOLS.has(call.name)) {
       const rawPath = typeof call.args['path'] === 'string' ? call.args['path'] : '';
-      const full = rawPath ? resolveSandboxPath(this.#root, rawPath) : null;
-      if (full === null) {
-        return this.#refuse(goal, call, `${call.name}: path "${rawPath}" is outside the sandbox root`);
+      if (rawPath.length === 0) {
+        return this.#refuse(goal, call, `${call.name}: path must be a non-empty string`);
       }
-      if (!isInScope(rawPath, goal.scope)) {
-        return this.#refuse(goal, call, `${call.name}: path "${rawPath}" is outside the goal's declared scope`);
-      }
+      const target = resolveScopedMutation(this.#root, rawPath, goal.scope, call.name);
+      if (!target.ok) return this.#refuse(goal, call, target.output);
     }
 
     // file_issue and update_issue derive their write path from the slug argument:
@@ -104,9 +106,9 @@ export class Broker {
         return this.#refuse(goal, call, `${call.name}: "slug" must be a non-empty string`);
       }
       const issuePath = `docs/issues/${slug}.md`;
-      const full = resolveSandboxPath(this.#root, issuePath);
-      if (full === null) {
-        return this.#refuse(goal, call, `${call.name}: path "${issuePath}" is outside the sandbox root`);
+      for (const path of [issuePath, ...BACKLOG_DOCUMENTS]) {
+        const located = locateForWrite(this.#root, path);
+        if (!located.ok) return this.#refuse(goal, call, `${call.name}: ${located.reason}`);
       }
       if (!isInScope(issuePath, goal.scope)) {
         return this.#refuse(goal, call, `${call.name}: path "${issuePath}" is outside the goal's declared scope`);

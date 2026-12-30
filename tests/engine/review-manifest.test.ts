@@ -29,16 +29,16 @@ function write(root: string, files: Record<string, string>): void {
   }
 }
 
-function repoWith(files: Record<string, string>): { root: string; baseSha: string } {
+function repoWith(files: Record<string, string>): { root: string; baseSha: string; branch: string; treeId: string } {
   const root = mkdtempSync(join(tmpdir(), 'corellia-manifest-'));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  git(root, 'init');
+  git(root, 'init', '-b', 'work');
   git(root, 'config', 'user.email', 'test@example.com');
   git(root, 'config', 'user.name', 'Test User');
   write(root, files);
   git(root, 'add', '--all');
   git(root, 'commit', '-m', 'init');
-  return { root, baseSha: git(root, 'rev-parse', 'HEAD') };
+  return { root, baseSha: git(root, 'rev-parse', 'HEAD'), branch: 'work', treeId: 't' };
 }
 
 const BODY = Array.from({ length: 12 }, (_, i) => `const line${i} = ${i};`).join('\n');

@@ -20,7 +20,7 @@
  */
 
 import { statSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { locateForRead } from '../library/worktree-path.js';
 
 /**
  * Maximum number of bytes we will even attempt to read from a host file.
@@ -108,17 +108,19 @@ function applyContextCap(text: string): string {
 
 /**
  * Attempt to read a candidate file path. Returns the stripped + capped text
- * on success, or null on any failure (file absent, unreadable, binary, or
- * exceeds the hard byte cap).
+ * on success, or null on any failure (file absent, unreadable, binary, a link out
+ * of the repo, or past the hard byte cap).
  *
  * LENIENT: all failures resolve to null; none throw into the caller.
  */
-function tryReadFile(filePath: string): string | null {
+function tryReadFile(repoRoot: string, name: string): string | null {
+  const located = locateForRead(repoRoot, name);
+  if (!located.ok) return null;
+  const filePath = located.full;
   try {
     // Size check before decode: skip files that exceed the hard read cap.
-    // statSync follows symlinks (resolves their target size), which is what we
-    // want — symlinked convention files are valid, but their resolved size still
-    // counts against the cap.
+    // A convention file may be a link to another file in the repo, and it is the
+    // size of that file which counts against the cap.
     let size: number;
     try {
       const st = statSync(filePath);
@@ -161,18 +163,16 @@ function tryReadFile(filePath: string): string | null {
 export function loadHostConventions(repoRoot: string): string {
   try {
     // Try AGENTS.md first — authoritative when present.
-    const agentsPath = join(repoRoot, 'AGENTS.md');
-    const agentsText = tryReadFile(agentsPath);
+    const agentsText = tryReadFile(repoRoot, 'AGENTS.md');
     if (agentsText !== null) return agentsText;
 
     // Fall back to CLAUDE.md.
-    const claudePath = join(repoRoot, 'CLAUDE.md');
-    const claudeText = tryReadFile(claudePath);
+    const claudeText = tryReadFile(repoRoot, 'CLAUDE.md');
     if (claudeText !== null) return claudeText;
 
     return '';
   } catch {
-    // Catch-all: any error (including join() failures) → empty string.
+    // Catch-all: any error → empty string.
     return '';
   }
 }

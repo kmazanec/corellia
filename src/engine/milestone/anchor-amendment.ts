@@ -23,7 +23,7 @@ import type { ReviewManifest } from '../../contract/review.js';
 import type { AcceptanceCriterion } from '../../library/acceptance-criteria.js';
 import { goalText } from '../../library/anchor-grounding.js';
 import { isJsSource, isTestFile } from '../../library/file-kinds.js';
-import { readGit } from '../../library/git-snapshot.js';
+import { runGit } from '../../library/repo-git.js';
 import { jsViews } from '../../library/js-source.js';
 import { testCases } from '../../library/test-cases.js';
 import { wordsOf } from '../../library/words.js';
@@ -99,7 +99,7 @@ function amendmentFor(
   const { file, anchor: from } = criterion.check as { file: string; anchor: string };
   const status = manifest.files.find((changed) => changed.path === file)?.status;
   if (status !== 'added' && status !== 'modified') return null;
-  const before = status === 'added' ? '' : readGit(worktree.root, ['show', `${worktree.baseSha}:${file}`]);
+  const before = status === 'added' ? '' : runGit(worktree.root, ['show', `${worktree.baseSha}:${file}`]);
   const builtElsewhere = manifest.symbols.some((delta) => delta.added.includes(from));
   if (before.includes(from) || builtElsewhere) return null;
 
@@ -165,7 +165,7 @@ function exercisedExports(manifest: ReviewManifest, root: string): ExercisedExpo
 /** The first line outside comments and strings that uses `name`, not counting imports. */
 function lineUsing(skeleton: string, name: string): number | null {
   const word = new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
-  const body = skeleton.replace(/^import\b[^;]*?\bfrom\b/gm, (statement) => statement.replace(/[^\n]/g, ' '));
+  const body = skeleton.replace(/^import\b(?:(?!\nimport\b)[^;])*?\bfrom\b/gm, (statement) => statement.replace(/[^\n]/g, ' '));
   const index = body.split('\n').findIndex((line) => word.test(line));
   return index === -1 ? null : index + 1;
 }

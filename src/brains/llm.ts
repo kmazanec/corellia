@@ -496,7 +496,7 @@ function stripControlTokens(s: string): string {
   // Then remove any remaining BARE prefix marker `<｜…｜` with no `>` (e.g.
   // `<｜DSML｜` immediately followed by JSON — run live-self-14794116). The bare
   // pass disallows `>` inside the marker so it can't swallow real following markup.
-  return s.replace(/<｜[^>]*?｜>/g, '').replace(/<｜[^｜>]*?｜/g, '');
+  return s.replace(/<｜[^<>]*?｜>/g, '').replace(/<｜[^｜>]*?｜/g, '');
 }
 
 // ---------------------------------------------------------------------------

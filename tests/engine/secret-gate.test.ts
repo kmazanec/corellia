@@ -3,10 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ToolImpl } from '../../src/contract/tool.js';
+import { pushBranchTool } from '../../src/engine/pr-tools.js';
 import { scanDiffForProcessLanguage } from '../../src/engine/process-clean.js';
 import { applyRootEmissionGate } from '../../src/engine/root-emission-gate.js';
-import { secretGatedPush, secretValueRefusal } from '../../src/engine/secret-gate.js';
+import { secretValueRefusal } from '../../src/engine/secret-gate.js';
 import { summarizeToolArgs } from '../../src/engine/tool-call-summary.js';
 import { noSecretValues } from '../../src/library/secret-diff.js';
 import { buildRegistry, leafTypeDef, makeGoal, MemoryEventStore, textArtifact } from './stubs.js';
@@ -35,43 +35,40 @@ function commit(root: string, message: string): string {
   return git(root, 'rev-parse', 'HEAD');
 }
 
-function repoWith(files: Record<string, string>): { root: string; baseSha: string } {
+function repoWith(files: Record<string, string>): { root: string; baseSha: string; branch: string } {
   const root = mkdtempSync(join(tmpdir(), 'corellia-secret-gate-'));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  git(root, 'init');
+  git(root, 'init', '-b', 'work');
   git(root, 'config', 'user.email', 'test@example.com');
   git(root, 'config', 'user.name', 'Test User');
   for (const [path, content] of Object.entries(files)) write(root, path, content);
-  return { root, baseSha: commit(root, 'init') };
+  return { root, baseSha: commit(root, 'init'), branch: 'work' };
 }
 
-function countingPush(): { tool: ToolImpl; calls: () => number } {
-  let calls = 0;
-  return {
-    calls: () => calls,
-    tool: {
-      def: { name: 'push_branch', description: 'Push.', parameters: { type: 'object', properties: {} } },
-      async execute() {
-        calls++;
-        return { ok: true, output: 'pushed' };
-      },
-    },
-  };
+/** `push_branch` against a remote that does not exist, so getting as far as git means every gate passed. */
+function push(tree: { root: string; baseSha: string; branch: string }) {
+  git(tree.root, 'remote', 'add', 'origin', '/nowhere/remote.git');
+  return pushBranchTool({
+    worktreeRoot: tree.root,
+    baseSha: tree.baseSha,
+    branch: tree.branch,
+    treeId: 't',
+    store: new MemoryEventStore(),
+    gitToken: { repo: null, token: async () => ({ ok: true, token: 'fake' }) },
+  }).execute(makeGoal({}), {});
 }
 
 describe('secret-value gate on push', () => {
   it('refuses an untracked leak before anything is committed or pushed', async () => {
     const tree = repoWith({ 'README.md': '# app\n' });
     write(tree.root, 'src/client.ts', `// client\n${LEAK}`);
-    const push = countingPush();
 
-    const result = await secretGatedPush(push.tool, tree).execute(makeGoal({}), {});
+    const result = await push(tree);
 
     expect(result.ok).toBe(false);
     expect(result.output).toContain('push_branch: secret-value gate rejected the diff');
     expect(result.output).toContain('src/client.ts:2: secret assignment');
     expect(result.output).not.toContain(VALUE);
-    expect(push.calls()).toBe(0);
     expect(git(tree.root, 'rev-parse', 'HEAD')).toBe(tree.baseSha);
   });
 
@@ -79,12 +76,8 @@ describe('secret-value gate on push', () => {
     const tree = repoWith({ 'src/legacy.ts': LEAK });
     write(tree.root, 'src/legacy.ts', '');
     write(tree.root, 'src/config.ts', `export const config = {\n  ${LEAK.replace('export const ', '')}};\n`);
-    const push = countingPush();
 
-    await expect(secretGatedPush(push.tool, tree).execute(makeGoal({}), {})).resolves.toEqual({
-      ok: true,
-      output: 'pushed',
-    });
+    expect((await push(tree)).output).toContain('push_branch: git push failed');
   });
 
   it('refuses a value that a later round removed, because history still carries it', () => {

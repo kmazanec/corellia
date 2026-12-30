@@ -12,7 +12,8 @@ import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
 import { isInScope } from './checks.js';
 import { isSource, isTestCode } from './file-kinds.js';
-import { PLAIN_DIFF, readGit, snapshotWorkingTree } from './git-snapshot.js';
+import { PLAIN_DIFF, snapshotWorkingTree } from './git-snapshot.js';
+import { runGit } from './repo-git.js';
 import { findSecretValues, type SecretScanOptions } from './secret-values.js';
 
 /** Where a secret value was added, and what kind. Never the value. */
@@ -32,12 +33,13 @@ export function scanOptionsFor(path: string): SecretScanOptions {
 
 /** Every secret value a unified diff introduces. Empty when the diff is clean. */
 export function scanDiffForSecretValues(diff: string): SecretOffense[] {
-  const { files, removed } = parseDiff(diff);
+  // A NUL makes a file binary to most tools, and two-byte text is full of them.
+  // Taking them out leaves the lines, and any value in them, readable.
+  const { files, removed } = parseDiff(diff.replaceAll('\0', ''));
   const offenses: SecretOffense[] = [];
 
   for (const file of files) {
     const added = file.added.map((line) => line.text).join('\n');
-    if (added.includes('\0')) continue;
     for (const match of findSecretValues(added, scanOptionsFor(file.path))) {
       if (!match.plausible || removed.includes(added.slice(match.start, match.end))) continue;
       offenses.push({ path: file.path, line: file.added[match.line - 1]!.number, kind: match.kind });
@@ -46,22 +48,45 @@ export function scanDiffForSecretValues(diff: string): SecretOffense[] {
   return offenses;
 }
 
+/** Every secret value in work that is not committed yet. Throws when git cannot produce the diff. */
+export function uncommittedSecretValues(root: string): SecretOffense[] {
+  return scanDiffForSecretValues(uncommittedDiff(root));
+}
+
 /**
- * Every secret value a tree would ship: in its uncommitted work, and in each commit
- * since its base. Commits are scanned one by one because a value that a later commit
+ * Every secret value in the commits from `base` to `head`: in what each changes and
+ * in its message. Commits are scanned one by one because a value that a later commit
  * removes still reaches the remote in the branch's history.
  *
- * Throws when git cannot produce the diff. Callers refuse in that case, since an
+ * Throws when git cannot produce a commit. Callers refuse in that case, since an
  * unread diff is not a clean one.
  */
-export function scanTreeForSecretValues(root: string, baseSha: string): SecretOffense[] {
-  const offenses = scanDiffForSecretValues(uncommittedDiff(root));
-  const commits = readGit(root, ['rev-list', '--reverse', '--no-merges', `${baseSha}..HEAD`]);
-  for (const commit of commits.split('\n').filter(Boolean)) {
-    const patch = readGit(root, ['show', '--format=', '--unified=0', '--text', ...PLAIN_DIFF, commit]);
-    offenses.push(...scanDiffForSecretValues(patch).map((offense) => ({ ...offense, commit })));
-  }
-  return offenses;
+export function committedSecretValues(root: string, base: string, head: string): SecretOffense[] {
+  const commits = runGit(root, ['rev-list', '--reverse', '--parents', `${base}..${head}`]);
+  return commits.split('\n').filter(Boolean).flatMap((line) => {
+    const [commit, ...parents] = line.split(' ') as [string, ...string[]];
+    return [...messageOffenses(root, commit), ...changeOffenses(root, commit, parents)].map((offense) => ({ ...offense, commit }));
+  });
+}
+
+function messageOffenses(root: string, commit: string): SecretOffense[] {
+  const raw = runGit(root, ['cat-file', 'commit', commit]).replaceAll('\0', '');
+  const message = raw.slice(raw.indexOf('\n\n') + 2);
+  return findSecretValues(message, { unquotedValues: true })
+    .filter((match) => match.plausible)
+    .map((match) => ({ path: 'commit message', line: match.line, kind: match.kind }));
+}
+
+/**
+ * What a commit adds that its parent has not. For a merge, that is what none of
+ * its parents has: the rest is scanned in the commit that wrote it.
+ */
+function changeOffenses(root: string, commit: string, parents: readonly string[]): SecretOffense[] {
+  const patch = ['--unified=0', '--text', ...PLAIN_DIFF];
+  if (parents.length < 2) return scanDiffForSecretValues(runGit(root, ['show', '--format=', ...patch, commit]));
+  const [first, ...others] = parents.map((parent) => scanDiffForSecretValues(runGit(root, ['diff', ...patch, parent, commit])));
+  const same = (a: SecretOffense) => (b: SecretOffense): boolean => a.path === b.path && a.line === b.line && a.kind === b.kind;
+  return first!.filter((offense) => others.every((offenses) => offenses.some(same(offense))));
 }
 
 const MAX_LISTED = 20;
@@ -108,7 +133,7 @@ function artifactOffenses(artifact: Artifact | null): SecretOffense[] {
 
 /** `--text` is set because a `.gitattributes` entry could otherwise hide a file as binary. */
 function uncommittedDiff(root: string): string {
-  return readGit(root, ['diff', '--unified=0', '--text', ...PLAIN_DIFF, 'HEAD', snapshotWorkingTree(root)]);
+  return runGit(root, ['diff', '--unified=0', '--text', ...PLAIN_DIFF, 'HEAD', snapshotWorkingTree(root)]);
 }
 
 // ---------------------------------------------------------------------------

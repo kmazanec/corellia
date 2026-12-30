@@ -15,8 +15,9 @@ export function researchTypes(): GoalTypeDef[] {
      * memory directly — the spawner promotes them.
      *
      * Tier: mid → high.
-     * Grants: web search/fetch; external docs read. No fs.write — findings
-     * are provisional artifacts, not durable state.
+     * Grants: web search/fetch. Nothing that reads the repo: what the question
+     * needs from it is in the spec, and a page must not be able to ask for more.
+     * No fs.write — findings are provisional artifacts, not durable state.
      * Per ADR-023: outputSchema drives structured emission.
      */
     {
@@ -27,7 +28,7 @@ export function researchTypes(): GoalTypeDef[] {
       tier: { default: 'mid', ladder: ['mid', 'high'] },
       deterministic: [artifactPresent, findingsSourceCheck],
       judgeType: null,
-      grants: ['web.search', 'web.fetch', 'retrieval.api'],
+      grants: ['web.search', 'web.fetch'],
       outputSchema: FINDINGS_SCHEMA,
     },
 
@@ -39,7 +40,7 @@ export function researchTypes(): GoalTypeDef[] {
      * record for the project.
      *
      * Tier: mid → high.
-     * Grants: web search/fetch; no writes.
+     * Grants: web search/fetch, for the same reasons as above.
      */
     {
       name: 'ground-fact',
@@ -49,7 +50,7 @@ export function researchTypes(): GoalTypeDef[] {
       tier: { default: 'mid', ladder: ['mid', 'high'] },
       deterministic: [factCitationVerified],
       judgeType: 'critique-doc',
-      grants: ['web.search', 'web.fetch', 'retrieval.api'],
+      grants: ['web.search', 'web.fetch'],
       outputSchema: FACT_DRAFT_SCHEMA,
       inputSchema: GROUND_FACT_SPEC_SCHEMA,
       validateInput: groundFactInput,

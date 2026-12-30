@@ -143,6 +143,11 @@ export function lintLibrary(defs: GoalTypeDef[], opts: LintOptions = {}): string
       }
     }
 
+    const carrierViolation = repoAndWebViolation(def);
+    if (carrierViolation !== null) {
+      violations.push(carrierViolation);
+    }
+
     // Tier ladder must not be empty
     if (def.tier.ladder.length === 0) {
       violations.push(
@@ -277,6 +282,21 @@ function kindGrantCeilingViolation(def: GoalTypeDef): string | null {
     }
   }
   return null;
+}
+
+/** Grants whose tools show what the repo holds, directly or through a command they run. */
+const READS_REPO = /^(?:fs\.read|retrieval\.|knowledge\.|repo\.command|test\.run_)/;
+
+/**
+ * A page can carry instructions, and an address can carry text away. A type that
+ * reads the repo and may fetch any address could be talked into sending one through
+ * the other, so no type does both. `asset.fetch` is not such a grant: it reaches only
+ * the hosts the commission or the operator listed.
+ */
+function repoAndWebViolation(def: GoalTypeDef): string | null {
+  const reads = def.grants.find((grant) => READS_REPO.test(grant));
+  if (reads === undefined || !def.grants.includes('web.fetch')) return null;
+  return `Type "${def.name}" can read the repo ("${reads}") and fetch any address ("web.fetch") — no type may hold both`;
 }
 
 function humanTouchpointViolation(def: GoalTypeDef): string | null {

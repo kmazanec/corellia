@@ -116,6 +116,25 @@ describe('sandbox finalization', () => {
     expect(existsSync(worktree.root)).toBe(false);
   });
 
+  it('collects accepted work even when git cannot list the files it touched', async () => {
+    const { worktree, store } = await openWorktree('unlisted');
+    writeFileSync(join(worktree.root, 'feature.txt'), 'delivered\n');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    cleanups.push(() => warn.mockRestore());
+
+    await finalizeSandboxedRun({
+      goal: makeGoal({ id: 'unlisted' }),
+      report: report(),
+      worktree: { ...worktree, baseSha: 'f'.repeat(40) },
+      store,
+      now: () => 1,
+    });
+
+    expect(await store.list({ type: 'worktree-collected' })).toHaveLength(1);
+    expect(await store.list({ type: 'files-touched' })).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not list the files unlisted touched'));
+  });
+
   it('ships the green subtree on a mixed green/blocked tree (A5 partial delivery)', async () => {
     const { repo, worktree, store } = await openWorktree('mixed');
     // Real green work exists in the worktree (a delivered file).
@@ -304,6 +323,7 @@ describe('delivering an issue', () => {
     vi.stubEnv('GITHUB_TOKEN', 'unused-by-a-local-remote');
     const push = pushBranchTool({
       worktreeRoot: worktree.root,
+      baseSha: worktree.baseSha,
       branch: worktree.branch,
       treeId: worktree.treeId,
       store,

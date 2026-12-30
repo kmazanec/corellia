@@ -16,6 +16,10 @@
  *
  * A match never carries the value. Callers put matches in refusals, events, and
  * transcripts, and all three are kept.
+ *
+ * The text can be one line of a megabyte, written to be slow to read. Each pattern
+ * therefore has one place to start in a run of characters it repeats, so the time
+ * a scan takes grows with the text and no line is too long to look at.
  */
 
 import { wordsOf } from './words.js';
@@ -60,16 +64,17 @@ const TOKEN_SHAPES: readonly { kind: string; re: RegExp }[] = [
   { kind: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
 ];
 
-const JWT = /\bey[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{10,})\.([A-Za-z0-9_-]{10,})/g;
+/** Found from the first dot, whose left side is read back to where the header begins. */
+const JWT = /\.(?<=\b(ey[A-Za-z0-9_-]{10,})\.)([A-Za-z0-9_-]{10,})\.([A-Za-z0-9_-]{10,})/g;
 /** Claims only a sample token carries. */
 const FAKE_CLAIMS = /@?example\.(?:com|org|net)|\bfake|\bdummy|john doe/i;
 const PRIVATE_KEY_HEADER = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----/g;
-const URL_PASSWORD = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"'`]{1,64}:([^\s/@"'`]{8,})@/gi;
+const URL_PASSWORD = /(?<=[a-z0-9+.-]):\/\/[^\s/:@"'`]{1,64}:([^\s/@"'`]{8,})@/gi;
 const BEARER = /\bBearer\s+([A-Za-z0-9._~+/-]{20,}=*)/g;
 
 /** `name = "value"`, `"name": "value"`, `name: string = 'value'`, `NAME=value`. */
 const ASSIGNMENT =
-  /([A-Za-z_$][\w$.-]*)["'`]?\s*(?::\s*[A-Za-z_][\w.<>[\]| ]{0,40}?(?==))?(?:={1,3}|:=|=>|:)\s*(?:(["'`])([^"'`\n]*)\2|([^\s"'`,;)}\]]+))/g;
+  /(?<![\w$.-])[\d.-]*([A-Za-z_$][\w$.-]*)["'`]?\s*(?::\s*[A-Za-z_][\w.<>[\]| ]{0,40}?(?==))?(?:={1,3}|:=|=>|:)\s*(?:(["'`])([^"'`\n]*)\2|([^\s"'`,;)}\]]+))/g;
 const MAY_NAME_A_SECRET = /pass|pwd|secret|token|key|credential/i;
 
 /** Encoded content that is random by nature and never a credential. */
@@ -89,13 +94,14 @@ export function findSecretValues(text: string, options: SecretScanOptions = {}):
   ].sort((a, b) => a.start - b.start || b.end - a.end);
 
   // `apiKey = "sk-..."` is found by both detectors; the token shape says more.
-  const distinct: Omit<SecretValueMatch, 'line'>[] = [];
+  // In text order, only the last match kept can reach into the next one.
+  const distinct: RawMatch[] = [];
   for (const match of matches) {
-    const overlapped = distinct.findIndex((kept) => match.start < kept.end && kept.start < match.end);
-    if (overlapped === -1) distinct.push(match);
-    else if (match.plausible && !distinct[overlapped]!.plausible) distinct[overlapped] = match;
+    const last = distinct.at(-1);
+    if (last === undefined || match.start >= last.end) distinct.push(match);
+    else if (match.plausible && !last.plausible) distinct[distinct.length - 1] = match;
   }
-  return distinct.map((match) => ({ ...match, line: lineAt(text, match.start) }));
+  return withLines(text, distinct);
 }
 
 /** `text` with every plausible secret value replaced by a note of its kind. */
@@ -126,20 +132,22 @@ function tokenShapeMatches(text: string): RawMatch[] {
 function jwtMatches(text: string): RawMatch[] {
   return [...text.matchAll(JWT)].map((m) => ({
     kind: 'JWT',
-    start: m.index,
+    start: m.index - m[1]!.length,
     end: m.index + m[0].length,
-    plausible: !isObviouslyFake(m[2]!) && !FAKE_CLAIMS.test(Buffer.from(m[1]!, 'base64url').toString('utf-8')),
+    plausible: !isObviouslyFake(m[3]!) && !FAKE_CLAIMS.test(Buffer.from(m[2]!, 'base64url').toString('utf-8')),
   }));
 }
 
 /** A header with no key body after it is a mention of the format, not a key. */
 function privateKeyMatches(text: string): RawMatch[] {
-  return [...text.matchAll(PRIVATE_KEY_HEADER)].map((m) => {
+  const headers = [...text.matchAll(PRIVATE_KEY_HEADER)];
+  return headers.map((m, i) => {
     const bodyStart = m.index + m[0].length;
-    const footer = text.indexOf('-----END', bodyStart);
-    const end = footer === -1 ? bodyStart : footer;
-    const body = text
-      .slice(bodyStart, footer === -1 ? bodyStart + 400 : footer)
+    const upToNext = text.slice(bodyStart, headers[i + 1]?.index);
+    const footer = upToNext.indexOf('-----END');
+    const end = footer === -1 ? bodyStart : bodyStart + footer;
+    const body = upToNext
+      .slice(0, footer === -1 ? 400 : footer)
       .replace(/\\[rn]|["'`+,\s]/g, '');
     const key = /[A-Za-z0-9+/=]{40,}/.exec(body)?.[0].slice(0, 64);
     return { kind: 'PEM private key', start: m.index, end, plausible: key !== undefined && !isObviouslyFake(key) };
@@ -265,8 +273,12 @@ function sequentialShare(value: string): number {
   return steps / (value.length - 1);
 }
 
-function lineAt(text: string, index: number): number {
+/** Each match with the line it starts on, counted in one pass over the text. */
+function withLines(text: string, matches: readonly RawMatch[]): SecretValueMatch[] {
   let line = 1;
-  for (let i = text.indexOf('\n'); i !== -1 && i < index; i = text.indexOf('\n', i + 1)) line++;
-  return line;
+  let newline = text.indexOf('\n');
+  return matches.map((match) => {
+    for (; newline !== -1 && newline < match.start; newline = text.indexOf('\n', newline + 1)) line++;
+    return { ...match, line };
+  });
 }

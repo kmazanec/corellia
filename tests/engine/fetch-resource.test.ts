@@ -5,7 +5,7 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -62,6 +62,15 @@ const allowed = { hosts: ['files.example.com'] };
 const acquired = () => store.list({ type: 'asset-acquired' });
 
 describe('a download', () => {
+  it('starts no program that the repo names in its git settings', async () => {
+    const ran = join(root, 'monitor-ran');
+    execFileSync('git', ['-C', root, 'add', '.gitignore']);
+    execFileSync('git', ['-C', root, 'config', 'core.fsmonitor', `touch ${ran}; false`]);
+    const { fetch } = openWith({ needs: allowed });
+    expect(await fetch(FORM_URL)).toMatchObject({ ok: true });
+    expect(existsSync(ran)).toBe(false);
+  });
+
   it('lands byte for byte and is recorded with its provenance', async () => {
     const { fetch, web } = openWith({ needs: allowed });
     const result = await fetch(FORM_URL);
@@ -162,6 +171,28 @@ describe('where a file may land', () => {
     expect(result.ok).toBe(false);
     expect(result.output).toContain(expected);
     expect(web.requests).toHaveLength(0);
+  });
+
+  it('not where a link leads, nor where one leads by the time the file has arrived', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'fetch-outside-'));
+    try {
+      symlinkSync(outside, join(root, 'public'));
+      const linked = openWith({ needs: allowed });
+      expect((await linked.fetch(FORM_URL)).ok).toBe(false);
+      expect(linked.web.requests).toHaveLength(0);
+      rmSync(join(root, 'public'));
+
+      const arrives = (async function* () {
+        symlinkSync(outside, join(root, 'public'));
+        yield new Uint8Array(FORM);
+      })();
+      const swapped = openWith({ needs: allowed, pages: { [FORM_URL]: { ...PDF, body: arrives } } });
+      expect((await swapped.fetch(FORM_URL)).output).toContain('a link leads out of it');
+      expect(existsSync(join(outside, 'f1040.pdf'))).toBe(false);
+      expect(await acquired()).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('only for a goal type that holds the grant', async () => {

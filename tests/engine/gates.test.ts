@@ -21,7 +21,11 @@
  *  17. fresh-pass brain-call count unchanged vs baseline (tightened).
  */
 
-import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Engine } from '../../src/engine/engine.js';
 import {
   MemoryEventStore,
@@ -41,12 +45,24 @@ import type { ChildPlan } from '../../src/contract/decision.js';
 import type { KnowledgeArtifact } from '../../src/contract/knowledge.js';
 import type { SandboxAssembly } from '../../src/engine/assembly.js';
 import { openExternalWorld } from '../../src/engine/external/world.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ── Fake sandbox assembly (for gate tests that require an active sandbox) ─────
 // the coverage gate requires an active sandbox/assembly to obtain a
 // real repoRoot. Tests that exercise gate behavior must inject a fake assembly.
 
-function fakeAssembly(repoRoot = '/repo'): SandboxAssembly {
+// Its worktree is a real, empty repo, because integration asks git what the tree changed.
+
+let repoRoot: string;
+beforeAll(() => {
+  repoRoot = mkdtempSync(join(tmpdir(), 'corellia-gates-'));
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  execFileSync('git', ['-C', repoRoot, 'init', '-q', '-b', 'test-branch']);
+  execFileSync('git', ['-C', repoRoot, ...identity, 'commit', '-q', '--allow-empty', '-m', 'init']);
+});
+afterAll(() => rmSync(repoRoot, { recursive: true, force: true }));
+
+function fakeAssembly(): SandboxAssembly {
   return {
     broker: {
       async execute() {
@@ -59,6 +75,7 @@ function fakeAssembly(repoRoot = '/repo'): SandboxAssembly {
       root: repoRoot,
       repoRoot,
       goalId: 'root',
+      baseSha: firstCommit(repoRoot),
     },
     checkContextFor(_goalId: string) {
       return undefined as never;
@@ -451,7 +468,7 @@ function knowledgeWiring(
   knowledge: KnowledgeForCoverage,
   validateResult = true,
   // Existence of scope regions in the working tree (ADR-029 Decision 2). These
-  // gate tests run against a fake repoRoot ('/repo') that has no real files, so
+  // gate tests run against an empty repo, so
   // existence is injected. Default true: the regions these tests scope are
   // conceptually present (they predate the existence signal and validate the
   // dive logic itself). A test exercising greenfield/new-scope suppression

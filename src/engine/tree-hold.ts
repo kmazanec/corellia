@@ -8,7 +8,7 @@
  * releasing its hold stops protecting the worktree then.
  */
 
-import { execFileSync } from 'node:child_process';
+import { runGit } from '../library/repo-git.js';
 
 const REASON_PREFIX = 'corellia-tree-live-until=';
 
@@ -23,7 +23,7 @@ export function holdArgs(treeDeadlineMs: number): string[] {
 /** Release a hold. Safe on a worktree that is not held or no longer exists. */
 export function releaseTree(repoRoot: string, worktreePath: string): void {
   try {
-    execFileSync('git', ['-C', repoRoot, 'worktree', 'unlock', worktreePath], { stdio: 'pipe' });
+    runGit(repoRoot, ['worktree', 'unlock', worktreePath]);
   } catch {
     // Not locked, or already gone.
   }

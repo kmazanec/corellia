@@ -17,6 +17,7 @@ import { createFileTools } from '../../src/engine/tools.js';
 import { diffBodiesWithinScope, worktreeFilesArtifact } from '../../src/engine/worktree.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { makeGoal } from './stubs.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 const FORM = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0xfe, 0x0d, 0x0a]);
 const PLACEHOLDER = `[binary file: ${FORM.length} bytes, sha256 ${sha256(FORM)}]`;
@@ -75,7 +76,7 @@ describe('quoting a file', () => {
 
   it('quotes only the opening of a very large text file', () => {
     write('data.csv', 'a,b,c\n'.repeat(200_000));
-    const body = readFileBody(join(repo, 'data.csv'));
+    const body = readFileBody(repo, 'data.csv');
     expect(body).toContain('[large file: 1200000 bytes');
     expect(body.length).toBeLessThan(21_000);
   });
@@ -84,7 +85,7 @@ describe('quoting a file', () => {
 describe('pushing a branch that vendors files', () => {
   async function push(store: InMemoryEventStore) {
     vi.stubEnv('GITHUB_TOKEN', 'not-a-real-token');
-    const tool = pushBranchTool({ worktreeRoot: repo, branch: 'work', treeId: 't', store });
+    const tool = pushBranchTool({ worktreeRoot: repo, baseSha: firstCommit(repo), branch: 'work', treeId: 't', store });
     return tool.execute(makeGoal({ type: 'open-pr' }), {});
   }
   async function recordDownload(store: InMemoryEventStore, path: string, content: string | Buffer) {

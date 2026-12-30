@@ -11,10 +11,10 @@ const SECRET_NAME = /secret|token|passw(?:or)?d|passphrase|credential|private_?k
 /** Names that point at a secret rather than hold one, e.g. a Kubernetes `secretName`. */
 const POINTER_NAME = /(?:name|ref|id|path|file|url)$/i;
 
-const URL_PASSWORD = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@"']*:([^\s@"'/]+)@/gi;
+const URL_PASSWORD = /(?<=[a-z0-9+.-]):\/\/[^\s/:@"']*:([^\s@"'/]+)@/gi;
 const VALUE = `(?:"([^"]*)"|'([^']*)'|([^\\s"'\`;|&,)}]+))`;
 /** `NAME=value`. Only `=`: in a checklist, "API token: create one…" is prose. */
-const ASSIGNMENT = new RegExp(`(?<![\\w$])([A-Za-z_][\\w-]*)\\s*=(?!=)\\s*${VALUE}`, 'g');
+const ASSIGNMENT = new RegExp(`(?<![\\w$])([A-Za-z_][\\w-]{0,127})\\s*=(?!=)\\s*${VALUE}`, 'g');
 const SECRET_FLAG = new RegExp(`--?(password|passwd|token|secret|api-?key|access-token|secret-key)\\s+${VALUE}`, 'g');
 
 /** Locations of secret values in a kit file, whatever its format, as `line <n>: <what>`. */

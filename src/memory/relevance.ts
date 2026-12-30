@@ -56,7 +56,7 @@ function scoreContent(topicTerms: ReadonlySet<string>, scope: readonly string[],
 
 /** The repo-relative paths a text cites, without line numbers. */
 function pathsIn(content: string): string[] {
-  return (content.match(/[\w.@-]+(?:\/[\w.@-]+)+/g) ?? []).map(trimPath);
+  return (content.match(/(?<![\w.@-])[\w.@-]+(?:\/[\w.@-]+)+/g) ?? []).map(trimPath);
 }
 
 /** Whether one path is, or sits inside, the other. A top-level directory is too broad to count. */

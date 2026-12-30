@@ -5,14 +5,15 @@
  * (constitution rule 5: deterministic gates are always applied in full).
  */
 
-import { normalize, isAbsolute, join } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
 import type { DeterministicCheck, CheckContext } from '../contract/goal-type.js';
 import type { Goal } from '../contract/goal.js';
 import type { Artifact } from '../contract/report.js';
+import { uncommittedPaths } from './changed-paths.js';
 import { isUnmodifiedDownload } from './declared-needs-checks.js';
 import { pathWithin } from './scope.js';
+import { locateForRead } from './worktree-path.js';
 
 // ---------------------------------------------------------------------------
 // Scope containment predicate — single definition used by filesWithinScope here
@@ -75,14 +76,16 @@ export const artifactPresent: DeterministicCheck = {
     // live-self-bd479522: the file_issue implement leaf wrote 14 files via tools but
     // emitted empty text, failed artifact-present, blocked, and its sound code was
     // not collected.)
-    const wroteToWorktree = ctx?.sandboxRoot !== undefined
-      && worktreeChangedWithinScope(ctx.sandboxRoot, goal.scope);
+    const { wroteToWorktree, unreadable } =
+      ctx?.sandboxRoot === undefined
+        ? { wroteToWorktree: false, unreadable: '' }
+        : writtenWithinScope(ctx.sandboxRoot, goal.scope);
 
     if (artifact === null) {
       if (wroteToWorktree) {
         return { ok: true, detail: 'No returned artifact, but the leaf wrote files within scope.' };
       }
-      return { ok: false, detail: 'No artifact was produced.' };
+      return { ok: false, detail: 'No artifact was produced.' + unreadable };
     }
     if (artifact.kind === 'files') {
       const files = artifact.files ?? [];
@@ -92,7 +95,7 @@ export const artifactPresent: DeterministicCheck = {
         }
         return {
           ok: false,
-          detail: 'Artifact has kind "files" but no files were provided.' + emptyDiagnosisDetail(artifact),
+          detail: 'Artifact has kind "files" but no files were provided.' + emptyDiagnosisDetail(artifact) + unreadable,
         };
       }
       return { ok: true, detail: `Artifact contains ${files.length} file(s).` };
@@ -105,40 +108,20 @@ export const artifactPresent: DeterministicCheck = {
       }
       return {
         ok: false,
-        detail: 'Artifact has kind "text" but the text body is empty.' + emptyDiagnosisDetail(artifact),
+        detail: 'Artifact has kind "text" but the text body is empty.' + emptyDiagnosisDetail(artifact) + unreadable,
       };
     }
     return { ok: true, detail: 'Artifact contains a non-empty text body.' };
   },
 };
 
-/**
- * True if the worktree at `root` has any change (tracked or untracked) under one
- * of the `scope` prefixes. A best-effort, side-effect-free signal that a leaf
- * delivered by writing files rather than by returning an artifact. Any git error
- * (no repo, detached state) returns false — the check then falls back to the
- * artifact-shape rule, exactly as before.
- */
-function worktreeChangedWithinScope(root: string, scope: string[]): boolean {
-  // Each git query runs independently: in a fresh repo with no commits `git diff
-  // HEAD` errors (no HEAD), but an untracked tool-written file must still count, so
-  // a failure of one query must not suppress the other.
-  const gitLines = (args: string[]): string[] => {
-    try {
-      return execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-        .trim().split('\n').filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const paths = [
-    ...gitLines(['diff', '--name-only', 'HEAD']),
-    ...gitLines(['ls-files', '--others', '--exclude-standard']),
-  ];
-  if (paths.length === 0) return false;
-  // No scope → any change counts. Otherwise require a change under a prefix.
-  if (scope.length === 0) return true;
-  return paths.some((p) => isInScope(p, scope));
+/** Whether the leaf left a change within `scope` in the worktree, or a sentence saying that git could not tell. */
+function writtenWithinScope(root: string, scope: string[]): { wroteToWorktree: boolean; unreadable: string } {
+  try {
+    return { wroteToWorktree: uncommittedPaths(root).some((path) => isInScope(path, scope)), unreadable: '' };
+  } catch {
+    return { wroteToWorktree: false, unreadable: ' Git could not say whether the leaf wrote files to the worktree.' };
+  }
 }
 
 /**
@@ -218,18 +201,19 @@ export function sandboxFileContains(path: string, needle: string): Deterministic
       ctx?: CheckContext,
     ): Promise<{ ok: boolean; detail: string }> {
       if (ctx?.sandboxRoot === undefined) return artifactCheck.run(goal, artifact, ctx);
-      if (isAbsolute(path) || normalize(path).split('/').includes('..')) {
-        return { ok: false, detail: `File path "${path}" must be a repo-relative path.` };
+      const located = locateForRead(ctx.sandboxRoot, path);
+      if (!located.ok) {
+        return { ok: false, detail: `File path "${path}" must be a repo-relative path that stays in the repo.` };
       }
       let content: string;
       try {
-        content = await readFile(join(ctx.sandboxRoot, path), 'utf8');
+        content = await readFile(located.full, 'utf8');
       } catch {
         // A bare existence check (empty needle) tolerates a DIRECTORY target —
         // criteria routinely assert "docs/iterations/ exists" (run 18).
         if (needle.length === 0) {
           try {
-            const st = await stat(join(ctx.sandboxRoot, path));
+            const st = await stat(located.full);
             if (st.isDirectory()) {
               return { ok: true, detail: `Directory "${path}" exists in the worktree.` };
             }

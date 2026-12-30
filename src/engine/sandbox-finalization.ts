@@ -20,6 +20,7 @@ import {
   collectTree,
   preserveTree,
   treeFilesTouchedVsScope,
+  type TouchedFile,
   type TreeWorktree,
 } from './worktree.js';
 
@@ -141,7 +142,8 @@ function standingFailuresNote(report: Report): string {
  * Record every file the tree touched vs its declared scope (C1). Computed while
  * the worktree still exists (collectTree removes it) so the diff is available,
  * and emitted as a `files-touched` event — the report surface a reviewer reads
- * to catch an out-of-scope edit without running `git show`.
+ * to catch an out-of-scope edit without running `git show`. The gates have passed
+ * the work by now, so a list git cannot give is reported and does not lose it.
  */
 async function recordFilesTouched(params: {
   goal: Goal;
@@ -149,19 +151,18 @@ async function recordFilesTouched(params: {
   store: EventStore;
   now: () => number;
 }): Promise<void> {
-  const files = treeFilesTouchedVsScope(
-    params.worktree.root,
-    params.worktree.baseSha,
-    params.goal.scope,
-  );
+  const { goal, worktree, store, now } = params;
+  let files: TouchedFile[];
+  try {
+    files = treeFilesTouchedVsScope(worktree.root, worktree.baseSha, goal.scope);
+  } catch (err) {
+    console.warn(
+      `[corellia] could not list the files ${goal.id} touched: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return;
+  }
   if (files.length === 0) return;
-  await params.store.append({
-    type: 'files-touched',
-    at: params.now(),
-    goalId: params.goal.id,
-    scope: params.goal.scope,
-    files,
-  });
+  await store.append({ type: 'files-touched', at: now(), goalId: goal.id, scope: goal.scope, files });
 }
 
 /**

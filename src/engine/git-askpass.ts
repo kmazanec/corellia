@@ -13,6 +13,7 @@ import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { NO_REPO_PROGRAMS } from '../library/repo-git.js';
 import { scrubEnv } from './scrub-env.js';
 
 /**
@@ -20,7 +21,7 @@ import { scrubEnv } from './scrub-env.js';
  * could ask the helper for the token, and a credential helper could answer in
  * the token's place or store it, so neither runs.
  */
-export const TOKEN_ONLY_ARGS: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper='];
+export const TOKEN_ONLY_ARGS: readonly string[] = [...NO_REPO_PROGRAMS, '-c', 'credential.helper='];
 
 /** The address a GitHub repo (`owner/name`) is fetched from and pushed to. Carries no credential. */
 export function githubRemote(repo: string): string {

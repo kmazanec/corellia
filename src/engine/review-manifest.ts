@@ -7,7 +7,8 @@ import type { ReviewFile, ReviewManifest, SymbolDelta, TestDelta } from '../cont
 import { isInScope } from '../library/checks.js';
 import { exportedSymbols } from '../library/exported-symbols.js';
 import { isContractFile, isJsSource, isTestFile } from '../library/file-kinds.js';
-import { PLAIN_DIFF, readGit, snapshotWorkingTree } from '../library/git-snapshot.js';
+import { PLAIN_DIFF, snapshotWorkingTree } from '../library/git-snapshot.js';
+import { runGit } from '../library/repo-git.js';
 import { testCases } from '../library/test-cases.js';
 
 interface ChangedFile extends ReviewFile {
@@ -60,7 +61,7 @@ const STATUS: Record<string, ReviewFile['status']> = { A: 'added', D: 'deleted',
 
 function changedFiles(root: string, base: string, head: string, scope: string[]): ChangedFile[] {
   const counts = lineCounts(root, base, head);
-  const fields = readGit(root, ['diff', '--name-status', '-z', ...PLAIN_DIFF, base, head]).split('\0');
+  const fields = runGit(root, ['diff', '--name-status', '-z', ...PLAIN_DIFF, base, head]).split('\0');
   const files: ChangedFile[] = [];
   for (let i = 0; i + 1 < fields.length; ) {
     const letter = fields[i++]!.charAt(0);
@@ -81,7 +82,7 @@ function changedFiles(root: string, base: string, head: string, scope: string[])
 
 /** Added and deleted lines by path. Git reports `-` for a binary file, which counts as zero. */
 function lineCounts(root: string, base: string, head: string): Map<string, { additions: number; deletions: number }> {
-  const fields = readGit(root, ['diff', '--numstat', '-z', ...PLAIN_DIFF, base, head]).split('\0');
+  const fields = runGit(root, ['diff', '--numstat', '-z', ...PLAIN_DIFF, base, head]).split('\0');
   const counts = new Map<string, { additions: number; deletions: number }>();
   for (let i = 0; i + 1 < fields.length; ) {
     const [additions, deletions, inline] = fields[i++]!.split('\t');
@@ -94,8 +95,8 @@ function lineCounts(root: string, base: string, head: string): Map<string, { add
 
 function readSides(root: string, base: string, head: string, file: ChangedFile): Sides {
   return {
-    before: file.status === 'added' ? '' : readGit(root, ['show', `${base}:${file.basePath}`]),
-    after: file.status === 'deleted' ? '' : readGit(root, ['show', `${head}:${file.path}`]),
+    before: file.status === 'added' ? '' : runGit(root, ['show', `${base}:${file.basePath}`]),
+    after: file.status === 'deleted' ? '' : runGit(root, ['show', `${head}:${file.path}`]),
   };
 }
 

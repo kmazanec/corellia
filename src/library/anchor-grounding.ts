@@ -9,7 +9,7 @@
 import type { DeterministicCheck } from '../contract/goal-type.js';
 import type { Goal } from '../contract/goal.js';
 import { parseAcceptanceCriteria } from './acceptance-criteria.js';
-import { readGit } from './git-snapshot.js';
+import { runGit } from './repo-git.js';
 
 /** A goal's title and every string in its spec, as written rather than JSON-escaped. */
 export function goalText(goal: Pick<Goal, 'title' | 'spec'>): string {
@@ -59,7 +59,7 @@ export const anchorsGrounded: DeterministicCheck = {
 /** Whole-word search of tracked and untracked files. A git failure is not a finding. */
 function inWorktree(root: string, anchor: string): boolean {
   try {
-    readGit(root, ['grep', '--quiet', '--untracked', '--fixed-strings', '--word-regexp', '-e', anchor]);
+    runGit(root, ['grep', '--quiet', '--untracked', '--fixed-strings', '--word-regexp', '-e', anchor]);
     return true;
   } catch (err) {
     return (err as { status?: number | null }).status !== 1;

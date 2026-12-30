@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
 import type { Artifact } from '../../contract/report.js';
+import { uncommittedPaths } from '../../library/changed-paths.js';
 import { readFileBody } from '../file-body.js';
 import { isInScope } from '../tools.js';
 
@@ -31,7 +30,7 @@ export function salvageWorktreeArtifact(
   const files: { path: string; content: string }[] = [];
   for (const path of changed) {
     try {
-      files.push({ path, content: readFileBody(join(root, path)) });
+      files.push({ path, content: readFileBody(root, path) });
     } catch {
       // A path that diff named but cannot be read (deleted, races) is skipped;
       // a deletion is not a salvageable file artifact.
@@ -42,21 +41,11 @@ export function salvageWorktreeArtifact(
 }
 
 function changedInScopePaths(root: string, scope: string[]): string[] {
-  const gitLines = (args: string[]): string[] => {
-    try {
-      return execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', encoding: 'utf-8' })
-        .trim()
-        .split('\n')
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
-  };
-  const paths = [
-    ...gitLines(['diff', '--name-only', 'HEAD']),
-    ...gitLines(['ls-files', '--others', '--exclude-standard']),
-  ];
-  const unique = [...new Set(paths)];
-  if (scope.length === 0) return unique;
-  return unique.filter((p) => isInScope(p, scope));
+  try {
+    return uncommittedPaths(root).filter((path) => isInScope(path, scope));
+  } catch {
+    // Git cannot say what changed. There is nothing to rebuild from, and the
+    // artifact the leaf returned is judged as it is.
+    return [];
+  }
 }

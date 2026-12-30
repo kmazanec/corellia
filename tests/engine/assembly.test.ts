@@ -569,6 +569,7 @@ describe('assembly — pull-request boundary', () => {
       buildRegistry(starterTypes()),
       store,
     );
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', '/nowhere/remote.git']);
     const goal = makeGoal({ id: 'pr-root/ship', type: 'open-pr', scope: [] });
     const previousToken = process.env['GITHUB_TOKEN'];
     process.env['GITHUB_TOKEN'] = 'fake-token';

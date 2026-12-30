@@ -16,7 +16,7 @@ const MAX_BODY_LENGTH = 65_000;
 
 export function reviewablePr(
   openPr: ToolImpl,
-  tree: { worktree: { root: string; baseSha: string }; rootGoalId: string; store: EventStore },
+  tree: { worktree: { root: string; baseSha: string; branch: string; treeId: string }; rootGoalId: string; store: EventStore },
 ): ToolImpl {
   return {
     def: {
@@ -39,11 +39,18 @@ function fitting(prose: string, max: number): string {
   return prose.length <= max ? prose : `${prose.slice(0, max - 1)}…`;
 }
 
+/** The commit the pull request shows: the last one pushed, whatever the worktree holds by now. */
+async function pushedCommit({ worktree, store }: Parameters<typeof reviewablePr>[1]): Promise<string> {
+  const pushes = await store.list({ type: 'branch-pushed' });
+  const commits = pushes.flatMap((e) => (e.type === 'branch-pushed' && e.treeId === worktree.treeId ? [e.sha] : []));
+  return commits.at(-1) ?? `refs/heads/${worktree.branch}`;
+}
+
 async function manifestSection(tree: Parameters<typeof reviewablePr>[1]): Promise<string> {
   try {
     // A pull request carries the whole tree, so the scope is the root's, not one leaf's.
     const scope = (await rootGoal(tree.store, tree.rootGoalId))?.scope ?? [];
-    return renderReviewManifest(buildReviewManifest({ worktree: tree.worktree, scope, head: 'HEAD' }));
+    return renderReviewManifest(buildReviewManifest({ worktree: tree.worktree, scope, head: await pushedCommit(tree) }));
   } catch {
     // A missing summary must not pass for an empty one.
     return '## Review manifest\n\n⚠️ The manifest could not be computed. Review the full diff.';

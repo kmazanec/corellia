@@ -196,8 +196,8 @@ To add a type, add its row under its kind. Cells after the ones above are prose.
 | --- | --- | --- | --- | --- | --- | --- |
 | **`map-repo`** (comprehend) | repo + category (`architecture \| stack \| conventions \| design-system \| deps \| test-scaffold \| credentials`) → that category's knowledge artifact `{generated_at_sha, confidence, status, pointers}` | per-category self-validation: spot queries pass, scaffold runs green, versions match the build | `fs.read`, `retrieval.api`, `test.run_scoped` (sandboxed, to validate the scaffold) | deterministic self-validation | mid → high | no |
 | **`deep-dive-region`** (comprehend) | region + question ("how does auth work / how guarded is it") → region facts (provisional) + coverage signal | every fact carries file:line anchors at SHA — self-checkable on read | `fs.read`, `retrieval.api` | facts verifiable-on-read; question answered | mid → high | no |
-| **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | `web.search`, `web.fetch`, `retrieval.api` | sources present → optional adversarial spot-check (judge delegation) | mid → high | yes |
-| **`ground-fact`** (research) | `{ id, question, sources? }` → an `ExternalFact`: one value, the passage that states it, and the digest of the page it was read from | the passage is on a page this goal fetched, and the value is in the passage — both checked by reading, not by a judge | `web.search`, `web.fetch`, `retrieval.api` | `factCitationVerified` (deterministic) → `critique-doc` on whether the passage answers the question that was asked | mid → high | yes |
+| **`research-external`** (research) | question + context → cited finding; proposed facts marked provisional | every claim carries a source; key claims spot-checked | `web.search`, `web.fetch` | sources present → optional adversarial spot-check (judge delegation) | mid → high | yes |
+| **`ground-fact`** (research) | `{ id, question, sources? }` → an `ExternalFact`: one value, the passage that states it, and the digest of the page it was read from | the passage is on a page this goal fetched, and the value is in the passage — both checked by reading, not by a judge | `web.search`, `web.fetch` | `factCitationVerified` (deterministic) → `critique-doc` on whether the passage answers the question that was asked | mid → high | yes |
 | **`investigate`** (diagnose) | anomaly/question + access pointers → synthesized root-cause finding with evidence chain | the evidence chain itself — each hypothesis, probe, observation as events | `fs.read`, `retrieval.api`, `spawn` (its probes are children: a region dive, external research, or a spike build for a repro), `docs.issues.write` (to file follow-on work it finds) | confidence threshold met; chain bounded by budget (the dependent-chain base case) | mid → high | no |
 
 `map-repo` is also the refresh type: merge-triggered refresh mints `map-repo`
@@ -311,6 +311,9 @@ definition, existing or proposed by an improvement PR:
 11. `asset.fetch` is held only by **make** types; among the starter types, only by
     `implement`. Which hosts it may reach is not in the type: the commission and
     the operator say, and the list is empty until one of them does.
+12. No type holds both `web.fetch` and a grant that reads the repo. A page can
+    carry instructions and an address can carry text away, so what a research
+    goal needs from the repo is put in its spec by the goal that spawns it.
 
 ## Seed harness content — imported field data
 

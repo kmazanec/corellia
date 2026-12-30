@@ -5,35 +5,10 @@
  * git diff mode understands, renames included, without touching the real index.
  */
 
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-
-/** Large enough for any reviewable diff. A larger one throws, it is not cut short. */
-const MAX_GIT_OUTPUT_BYTES = 256 * 1024 * 1024;
-
-/**
- * Run one git command in `root` and return its stdout. Throws when git fails.
- *
- * A repo's own config can name programs for git to run, so the child sees only what
- * git needs to start and none of the engine's credentials.
- */
-export function readGit(root: string, args: string[], indexFile?: string): string {
-  const { PATH, HOME, TMPDIR } = process.env;
-  return execFileSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: MAX_GIT_OUTPUT_BYTES,
-    env: {
-      ...(PATH !== undefined ? { PATH } : {}),
-      ...(HOME !== undefined ? { HOME } : {}),
-      ...(TMPDIR !== undefined ? { TMPDIR } : {}),
-      LC_ALL: 'C',
-      ...(indexFile !== undefined ? { GIT_INDEX_FILE: indexFile } : {}),
-    },
-  });
-}
+import { runGit } from './repo-git.js';
 
 /**
  * Write the working tree, untracked files included, as a tree object; return its id.
@@ -45,11 +20,11 @@ export function snapshotWorkingTree(root: string): string {
   const scratch = mkdtempSync(join(tmpdir(), 'corellia-index-'));
   try {
     const indexFile = join(scratch, 'index');
-    const realIndex = resolve(root, readGit(root, ['rev-parse', '--git-path', 'index']).trim());
+    const realIndex = resolve(root, runGit(root, ['rev-parse', '--git-path', 'index']).trim());
     // Starting from a copy keeps git's stat cache, so unchanged files are not re-read.
     if (existsSync(realIndex)) copyFileSync(realIndex, indexFile);
-    readGit(root, ['add', '--all'], indexFile);
-    return readGit(root, ['write-tree'], indexFile).trim();
+    runGit(root, ['add', '--all'], { indexFile });
+    return runGit(root, ['write-tree'], { indexFile }).trim();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { NO_REPO_PROGRAMS } from '../library/repo-git.js';
 
 /** The commit every bootstrapped repo starts at. Changes only with the constants below. */
 export const FIRST_COMMIT_SHA = '09e626850284b7e7cfc398d424c8d4304ebc9af3';
@@ -179,7 +180,7 @@ function git(root: string, args: string[], input?: string): string {
     const value = process.env[name];
     if (value !== undefined) env[name] = value;
   }
-  return execFileSync('git', ['-C', root, ...args], {
+  return execFileSync('git', ['-C', root, ...NO_REPO_PROGRAMS, ...args], {
     env,
     encoding: 'utf-8',
     stdio: ['pipe', 'pipe', 'pipe'],
