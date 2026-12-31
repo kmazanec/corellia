@@ -72,6 +72,31 @@ A target host needs only Docker (Engine + compose v2) and an SSH login. It needs
 The compose file (`compose.deploy.yaml`) is copied by the deploy script; you do
 not place it by hand.
 
+### From the server itself, in one command
+
+With no SSH key at hand, for example from the provider's web console, run this in
+a root shell on the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/<owner>/corellia/main/scripts/host-setup.sh | bash -s corellia.example.com
+```
+
+It shows what it found and what it would do, and asks before changing anything.
+Then it installs Docker if there is none, generates the `.env` (§4), starts the
+fleet with one `managed-worker` for `<owner>`'s repos (§9), and adds the domain to
+the host's Caddy if that runs as a system service (§10). It picks other loopback
+ports when 8080 or 8090 are in use, and puts the Caddyfile back if Caddy refuses
+the change. For a Caddy in a container it says what is left to do.
+
+No key is asked for. It ends with the console's address and the operator token;
+the GitHub App, the orgs' model keys, and the repos are then set up in the console
+(§10). For orgs to run on the host's own model key, add `OPENROUTER_API_KEY` to the
+`.env` and run the command again.
+
+Running it again upgrades to the newest published images and keeps the settings.
+`scripts/deploy.sh --fleet` (§3) works on the same directory. If the ports were
+moved, it reads them from the `.env`.
+
 ## 3. Deploy / upgrade — one command
 
 From a checkout of this repo (the script only needs `compose.deploy.yaml` and
