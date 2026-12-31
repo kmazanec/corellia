@@ -214,16 +214,24 @@ it is enforced by the same code-level mechanisms:
   model-supplied address, path, or command. The `file` in a `render-document`
   capture is validated against the goal's scope by `isInScope` (`checks.ts:23`),
   the same predicate that gates `filesWithinScope`.
-- **No ambient secrets.** Captures run under `scrubEnv()` (`assembly.ts:133`),
+- **No ambient secrets.** Captures run under `repoEnv()` (`src/engine/scrub-env.ts`),
   the same scrubbed child-process environment as `run_script` and `run_command`.
   Every key matching `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD`, or `_CREDENTIALS`
   is stripped; every `OPENROUTER_`, `POSTGRES_`, `AWS_`, `GOOGLE_`, `STRIPE_`
-  prefix is stripped. The capture runner inherits this scrubbed env; no capture
+  prefix is stripped, and so are the factory's own settings (`CORELLIA_` and the
+  like), which could change what the repo's program does. The capture runner inherits this scrubbed env; no capture
   code path reads the raw process environment.
 - **Time-bounded.** Each capture has a wall-clock timeout (defaulting to the
   same `DEFAULT_TIME_LIMIT_MS` as script runs, `script-runner.ts`). A capture
   that hangs — the server never becomes ready, the render never completes — is
-  killed by `runCapturedProcess` and fails deterministically.
+  killed by `runCapturedProcess` and fails deterministically. Scripts run in a
+  process group of their own (`src/library/bounded-process.ts`), which is killed
+  when the script ends or its time is up. A process that calls `setsid` escapes
+  that: the limit is on how long the factory waits, not on that process's life.
+- **Its own server.** A capture's server is started for that capture and stopped
+  before it is over (`src/library/capture-server.ts`). A port that already answers
+  before then is refused, since the answer would be another version's of the code
+  or another job's.
 - **Worktree-pinned.** Captures run in the tree's worktree (ADR-016); the
   capture runner is bound to the worktree root as cwd, exactly like
   `createScriptRunner` (`assembly.ts:221`) and `createCommandRunner`
@@ -311,11 +319,10 @@ the model chooses *which* declared thing runs, never *what* runs.
 
 - **Concurrent captures may contend on localhost ports.** ADR-016 already
   notes that concurrent leaves share one process environment (ports, tmp files).
-  A `screenshot-ui` capture binding a declared port collides with a concurrent
-  capture on the same port. The v1 mitigation is the same as for `run_script`
-  collisions: the capture times out and fails deterministically, surfacing as an
-  ordinary check failure. A future port-allocation pass can assign dynamic
-  ports; the capture definition's `port` field is the seam.
+  Captures of one process that declare the same port take turns. Two processes on
+  one machine cannot: the one that finds the port taken fails, saying so. A future
+  port-allocation pass can assign dynamic ports; the capture definition's `port`
+  field is the seam.
 
 - **The judge sees an image, not the source.** A `render-document` or
   `screenshot-ui` capture produces an image; the judge (a vision-capable model

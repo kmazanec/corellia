@@ -1,6 +1,6 @@
 import type { StepTranscript } from '../contract/brain.js';
 import type { EventStore } from '../contract/events.js';
-import type { Budget, Goal } from '../contract/goal.js';
+import type { Budget, Goal, Usage } from '../contract/goal.js';
 import type { GoalTypeDef } from '../contract/goal-type.js';
 import type { ToolBroker, ToolCall } from '../contract/tool.js';
 import {
@@ -9,14 +9,20 @@ import {
   readWithoutWriteNudge,
 } from './make-progress-nudge.js';
 import type { ScopeGrounding } from './leaf-grounding.js';
+import { REPORT_MEMORY_TOOL_DEF, type LeafTestimony } from './leaf-testimony.js';
 import { addNote, type Scratchpad } from './scratchpad.js';
 import {
   READ_ONLY_TOOL_NAMES,
   dupKey,
-  invalidateReadGuardForPath,
+  releaseGuardForCallId,
+  releaseReadsChangedByWrite,
+  isReadCall,
   type ReadOutputCache,
 } from './step-loop-guards.js';
 import { summarizeToolArgs } from './tool-call-summary.js';
+
+/** Tools that put file content in the worktree. */
+const FILE_WRITING_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'fetch_resource']);
 
 export interface StepToolRoutingState {
   remainingToolCalls: number;
@@ -24,7 +30,7 @@ export interface StepToolRoutingState {
   exploreReadCalls: number;
   /** Read-class calls made so far (any goal) — drives the read-without-write nudge. */
   readCalls: number;
-  /** write_file calls that succeeded so far — drives the read-without-write nudge. */
+  /** File-writing calls that succeeded so far — drives the read-without-write nudge. */
   writeCalls: number;
   /** Whether the read-without-write nudge has already fired this attempt. */
   readWithoutWriteNudged: boolean;
@@ -41,6 +47,8 @@ export interface StepToolRoutingParams {
   budget: Budget;
   transcript: StepTranscript;
   scratchpad: Scratchpad;
+  /** Collects what the leaf says about memory; absent, `report_memory` is not offered. */
+  testimony?: LeafTestimony | undefined;
   broker: ToolBroker;
   store: EventStore;
   now: () => number;
@@ -51,6 +59,8 @@ export interface StepToolRoutingParams {
   seenCalls: Set<string>;
   callKeyByCallId: Map<string, string>;
   readOutputCache: ReadOutputCache;
+  /** Charges the tree for a tool that paid a provider; the ceiling is checked after the next step. */
+  debitUsage: (usage: Usage) => void;
   state: StepToolRoutingState;
 }
 
@@ -65,6 +75,11 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
   for (const call of params.calls) {
     if (call.name === 'note') {
       await routeNoteToolCall(params, call);
+      continue;
+    }
+
+    if (params.testimony !== undefined && call.name === REPORT_MEMORY_TOOL_DEF.name) {
+      await routeTestimonyCall(params, call, params.testimony);
       continue;
     }
 
@@ -83,21 +98,23 @@ export async function routeStepToolCalls(params: StepToolRoutingParams): Promise
     // The broker is the single logger for dispatched calls (it appends the
     // tool-call event with the true outcome). The router does not re-log here.
     const result = await params.broker.execute(params.goal, call);
+    if (result.usage !== undefined) params.debitUsage(result.usage);
     state.remainingToolCalls--;
     state.toolCallsMade++;
-    if (READ_ONLY_TOOL_NAMES.has(call.name)) {
+    if (isReadCall(call.name)) {
       state.readCalls++;
       if (params.isExploreThenEmit) state.exploreReadCalls++;
-      if (result.ok) {
+      if (result.ok && READ_ONLY_TOOL_NAMES.has(call.name)) {
         params.readOutputCache.set(params.callKeyByCallId.get(call.id) ?? dupKey(call.name, call.args), result.output);
       }
+      if (!result.ok) releaseGuardForCallId(params.seenCalls, params.callKeyByCallId, call.id);
     }
-    const isWrite = call.name === 'write_file' || call.name === 'edit_file';
+    const isWrite = FILE_WRITING_TOOLS.has(call.name);
     if (isWrite && result.ok) {
       state.writeCalls++;
       const writtenPath = typeof call.args['path'] === 'string' ? call.args['path'] : undefined;
       if (writtenPath !== undefined) {
-        invalidateReadGuardForPath(params.seenCalls, writtenPath, params.readOutputCache);
+        releaseReadsChangedByWrite(params.seenCalls, writtenPath, params.readOutputCache);
       }
     }
 
@@ -157,6 +174,28 @@ async function routeNoteToolCall(params: StepToolRoutingParams, call: ToolCall):
   });
 }
 
+/**
+ * Record what the leaf says about memory. The lessons themselves reach the log
+ * only on the report, after their checks, so the event carries no text of theirs.
+ */
+async function routeTestimonyCall(
+  params: StepToolRoutingParams,
+  call: ToolCall,
+  testimony: LeafTestimony,
+): Promise<void> {
+  const { ok, reply } = testimony.record(call.args);
+  await params.store.append({
+    type: 'tool-call',
+    at: params.now(),
+    goalId: params.goal.id,
+    tool: call.name,
+    callId: call.id,
+    outcome: ok ? 'ran' : 'refused',
+    ...(ok ? {} : { reason: reply }),
+  });
+  params.transcript.push({ role: 'tool', callId: call.id, content: reply });
+}
+
 async function refuseDuplicateRead(params: StepToolRoutingParams, call: ToolCall): Promise<boolean> {
   if (!READ_ONLY_TOOL_NAMES.has(call.name)) {
     return false;
@@ -172,9 +211,9 @@ async function refuseDuplicateRead(params: StepToolRoutingParams, call: ToolCall
   // The read was already executed this attempt. Rather than refuse and make the
   // model reason around a bare error, hand back the prior result's cached output
   // (prefixed) so the leaf proceeds. Re-costing those tokens is exactly what
-  // scratchpad eviction already manages. If the cache has since been released
-  // (evicted / write-invalidated), the guard would have been released too and
-  // we'd never reach here — so a miss falls back to a plain refusal.
+  // scratchpad eviction already manages. A read that failed, was evicted, or may
+  // have changed with a write released its guard and its cache together, so a
+  // miss here means the first call never got an answer.
   const cached = params.readOutputCache.get(key);
   const content =
     cached !== undefined

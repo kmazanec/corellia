@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { get as httpGet } from 'node:http';
@@ -68,6 +68,31 @@ describe('startStaticServer', () => {
       const [status, body] = await fetchOnce(`http://127.0.0.1:${server.port}/..%2fsecret.txt`);
       expect(status).toBe(403);
       expect(body).not.toContain('top-secret');
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('a link in the served directory', () => {
+  it('is served when it stays in the worktree and refused when it leaves it or reaches .git', async () => {
+    const outside = tmpRoot();
+    writeFileSync(join(outside, 'secret.txt'), 'top-secret', 'utf8');
+    const root = tmpRoot();
+    mkdirSync(join(root, 'dist'));
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, '.git', 'config'), 'top-secret', 'utf8');
+    writeFileSync(join(root, 'logo.svg'), '<svg/>', 'utf8');
+    symlinkSync('../logo.svg', join(root, 'dist', 'logo.svg'));
+    symlinkSync('../.git', join(root, 'dist', 'repo'));
+    symlinkSync(join(outside, 'secret.txt'), join(root, 'dist', 'out.txt'));
+
+    const server = await startStaticServer(root, 'dist');
+    const get = (path: string) => fetchOnce(`http://127.0.0.1:${server.port}/${path}`);
+    try {
+      expect(await get('logo.svg')).toEqual([200, '<svg/>']);
+      expect(await get('out.txt')).toEqual([403, 'Forbidden']);
+      expect(await get('repo/config')).toEqual([403, 'Forbidden']);
     } finally {
       await server.stop();
     }

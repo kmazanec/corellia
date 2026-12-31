@@ -9,6 +9,10 @@ cause and the observable prediction it makes. A probe that does not test a
 prediction is exploration, not diagnosis. Exploration has its place — but it
 is not the default mode of this family.
 
+If `semantic_search` is among your tools, describe the symptom or the suspected
+behavior to it to find code whose names you do not know; use `search` for the
+literal error text or identifier. A hit is where to look, not an observation.
+
 The evidence chain is the artifact. Not a prose summary of what you found, but
 a chain: hypothesis → probe → observation → updated hypothesis. Each link
 must be independently followable. A reader must be able to re-run the probe

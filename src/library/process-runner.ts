@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
 import type { ScriptResult } from '../contract/tool.js';
+import { runBounded } from './bounded-process.js';
 
 /** Truncation cap for model-facing process output. */
 export const OUTPUT_TRUNCATION_CAP = 4096;
@@ -13,6 +13,8 @@ export interface CapturedProcessOptions {
   env?: NodeJS.ProcessEnv;
   shell: boolean;
   timeLimitMs: number;
+  /** Aborted to stop the process early. */
+  signal?: AbortSignal;
 }
 
 export function instantScriptFailure(message: string): ScriptResult {
@@ -31,81 +33,24 @@ export function truncateOutput(output: string): string {
   return output.slice(output.length - OUTPUT_TRUNCATION_CAP);
 }
 
-export function runCapturedProcess(options: CapturedProcessOptions): Promise<ScriptResult> {
-  return new Promise<ScriptResult>((resolve) => {
-    new CapturedProcessRun(options, resolve).start();
-  });
-}
-
-class CapturedProcessRun {
-  readonly #started = Date.now();
-  readonly #output = new BoundedOutputCapture(FULL_OUTPUT_CAPTURE_CAP);
-  readonly #options: CapturedProcessOptions;
-  readonly #resolve: (result: ScriptResult) => void;
-  #settled = false;
-  #timer: NodeJS.Timeout | undefined;
-
-  constructor(
-    options: CapturedProcessOptions,
-    resolve: (result: ScriptResult) => void,
-  ) {
-    this.#options = options;
-    this.#resolve = resolve;
-  }
-
-  start(): void {
-    const child = spawn(this.#options.command, [...(this.#options.args ?? [])], {
-      cwd: this.#options.cwd,
-      shell: this.#options.shell,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      ...(this.#options.env !== undefined ? { env: this.#options.env } : {}),
+export async function runCapturedProcess({ signal, ...options }: CapturedProcessOptions): Promise<ScriptResult> {
+  const started = Date.now();
+  const output = new BoundedOutputCapture(FULL_OUTPUT_CAPTURE_CAP);
+  const full = new AbortController();
+  const capture = (chunk: Buffer): void => {
+    if (output.append(chunk) === 'truncated') full.abort();
+  };
+  try {
+    const { code, timedOut } = await runBounded({
+      ...options,
+      signal: signal === undefined ? full.signal : AbortSignal.any([signal, full.signal]),
+      onStdout: capture,
+      onStderr: capture,
     });
-
-    child.stdout.on('data', (chunk: Buffer) => this.#capture(chunk, child));
-    child.stderr.on('data', (chunk: Buffer) => this.#capture(chunk, child));
-    this.#timer = this.#startTimer(child);
-    child.on('close', (code) => this.#finishClose(code));
-    child.on('error', (err) => this.#finishError(err));
-  }
-
-  #startTimer(child: ReturnType<typeof spawn>): NodeJS.Timeout {
-    const timer = setTimeout(() => {
-      if (!this.#settle()) return;
-      child.kill('SIGKILL');
-      this.#finish({ ok: false, exitStatus: null, timedOut: true });
-    }, this.#options.timeLimitMs);
-    timer.unref();
-    return timer;
-  }
-
-  #capture(chunk: Buffer, child: ReturnType<typeof spawn>): void {
-    if (this.#settled) return;
-    if (this.#output.append(chunk) !== 'truncated') return;
-    if (!this.#settle()) return;
-    child.kill('SIGKILL');
-    this.#finish({ ok: false, exitStatus: null, timedOut: false });
-  }
-
-  #finishClose(code: number | null): void {
-    if (!this.#settle()) return;
-    const exitStatus = code ?? null;
-    this.#finish({ ok: exitStatus === 0, exitStatus, timedOut: false });
-  }
-
-  #finishError(err: Error): void {
-    if (!this.#settle()) return;
-    this.#resolve(freezeProcessError(this.#started, err));
-  }
-
-  #settle(): boolean {
-    if (this.#settled) return false;
-    this.#settled = true;
-    if (this.#timer !== undefined) clearTimeout(this.#timer);
-    return true;
-  }
-
-  #finish(status: Pick<ScriptResult, 'ok' | 'exitStatus' | 'timedOut'>): void {
-    this.#resolve(freezeProcessResult(this.#started, this.#output, status));
+    const exitStatus = output.truncated ? null : code;
+    return freezeProcessResult(started, output, { ok: exitStatus === 0, exitStatus, timedOut });
+  } catch (err) {
+    return freezeProcessError(started, err as Error);
   }
 }
 

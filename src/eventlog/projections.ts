@@ -6,119 +6,13 @@
 
 import type { FactoryEvent } from '../contract/events.js';
 import type { Decision } from '../contract/decision.js';
-import type { MemoryPointer, Tier, Usage } from '../contract/goal.js';
-import type { MemoryQueryContext, MemoryView } from '../contract/memory.js';
+import type { Tier, Usage } from '../contract/goal.js';
 import type { SplitMemo } from '../contract/pattern.js';
+import { isJudged } from '../contract/verdict.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
+import { labelsBySubtree, type GoldenLabel } from './golden-labels.js';
 
-// ──────────────────────────────────────────────
-// projectMemory
-// ──────────────────────────────────────────────
-
-/** Internal bookkeeping per memory entry while folding the log. */
-interface MemorySlot {
-  pointer: MemoryPointer;
-  successCount: number;
-  failureCount: number;
-}
-
-/**
- * Fold memory-written and memory-reinforced events into a MemoryView.
- *
- * Promotion rule: after 2 reinforced-success events a pointer's provenance
- * becomes 'trusted'. Decay rule: after 2 reinforced-failure events the pointer
- * is evicted from the projection entirely.
- *
- * query(topic, scope, ctx) returns pointers whose content contains the topic
- * (case-insensitive substring), narrowed by layer: `project` and `global`
- * pointers always match on topic alone; a `type` pointer matches only when the
- * caller supplies `ctx.goalType` equal to the pointer's `namespace` — type
- * memory is "how *this operation* is done well," so it is retrieved only for
- * goals of that same operation (ADR-049). The scope parameter is accepted for
- * interface compliance but is not used for filtering in this skeleton — content
- * match is the sole topical relevance signal.
- */
-export function projectMemory(events: FactoryEvent[]): MemoryView {
-  const slots = new Map<string, MemorySlot>();
-
-  for (const e of events) {
-    if (e.type === 'memory-written') {
-      // Write initialises or replaces the slot; reset counters on overwrite.
-      slots.set(e.pointer.id, {
-        pointer: { ...e.pointer },
-        successCount: 0,
-        failureCount: 0,
-      });
-    } else if (e.type === 'memory-reinforced') {
-      const slot = slots.get(e.memoryId);
-      if (!slot) continue; // Reinforcement for an already-evicted memory — skip.
-
-      if (e.outcome === 'success') {
-        slot.successCount += 1;
-        if (slot.successCount >= 2) {
-          slot.pointer = { ...slot.pointer, provenance: 'trusted' };
-        }
-      } else {
-        slot.failureCount += 1;
-        if (slot.failureCount >= 2) {
-          slots.delete(e.memoryId);
-        }
-      }
-    }
-  }
-
-  return {
-    async query(topic: string, _scope: string[], ctx?: MemoryQueryContext): Promise<MemoryPointer[]> {
-      const lower = topic.toLowerCase();
-      const results: MemoryPointer[] = [];
-      for (const { pointer } of slots.values()) {
-        if (!pointer.content.toLowerCase().includes(lower)) continue;
-        if (!layerEligible(pointer, ctx)) continue;
-        results.push({ ...pointer });
-      }
-      return results;
-    },
-  };
-}
-
-/**
- * Whether a pointer's layer is eligible for a query with the given context.
- * `project`/`global` are always eligible; a `type` pointer is eligible only when
- * the query names the same goal-type namespace it was scoped to. This is what
- * keeps one operation's compounding wisdom out of an unrelated operation's
- * context (ADR-049).
- */
-function layerEligible(pointer: MemoryPointer, ctx: MemoryQueryContext | undefined): boolean {
-  if (pointer.layer === 'type') {
-    return ctx?.goalType !== undefined && pointer.namespace === ctx.goalType;
-  }
-  return true;
-}
-
-/**
- * Union several MemoryViews into one, concatenating their query results and
- * de-duplicating by pointer id (first view wins on a collision). This is how the
- * spawner retrieves across the per-project store AND the shared type/global store
- * (ADR-049) behind the single {@link MemoryView} the engine consumes — the layer
- * union DESIGN calls for, with provenance and layer labels intact on every
- * returned pointer.
- */
-export function unionMemoryViews(...views: MemoryView[]): MemoryView {
-  return {
-    async query(topic: string, scope: string[], ctx?: MemoryQueryContext): Promise<MemoryPointer[]> {
-      const seen = new Set<string>();
-      const merged: MemoryPointer[] = [];
-      for (const view of views) {
-        for (const pointer of await view.query(topic, scope, ctx)) {
-          if (seen.has(pointer.id)) continue;
-          seen.add(pointer.id);
-          merged.push(pointer);
-        }
-      }
-      return merged;
-    },
-  };
-}
+export { projectMemory } from '../memory/ledger.js';
 
 // ──────────────────────────────────────────────
 // projectPatternTrust
@@ -297,7 +191,7 @@ export function traceStats(events: FactoryEvent[]): Record<string, GoalTypeStats
 
       case 'judge-verdict':
         if (e.verdict.pass) s.passes += 1;
-        else s.failures += 1;
+        else if (isJudged(e.verdict)) s.failures += 1;
         break;
 
       case 'repair-applied':
@@ -567,7 +461,8 @@ function finalise(acc: Accumulator): UsageTotals {
  * Fold usage-bearing events into per-goal and per-tree token/dollar totals.
  *
  * Events that carry usage: produced (required), decided (optional),
- * judge-verdict (optional), repair-applied (optional), step (optional).
+ * judge-verdict (optional), repair-applied (optional), step (optional),
+ * tool-call (optional: a tool that itself paid a provider).
  * All other event members are visited but do not contribute to cost totals.
  * Satisfies the exhaustive-switch discipline from ADR-003.
  */
@@ -620,7 +515,8 @@ export function costSummary(events: FactoryEvent[]): CostSummary {
         break;
       }
 
-      case 'step': {
+      case 'step':
+      case 'tool-call': {
         if (e.usage !== undefined) {
           const t = ensure(e.goalId);
           addUsage(t, e.usage);
@@ -646,7 +542,6 @@ export function costSummary(events: FactoryEvent[]): CostSummary {
       case 'pattern-consulted':
       case 'pattern-recorded':
       case 'pattern-trust-signed':
-      case 'tool-call':
       case 'script-ran':
       case 'capture-ran':
       case 'worktree-created':
@@ -693,13 +588,13 @@ export interface ArtifactEntry {
 /** The full knowledge state projected from the event log. */
 export interface KnowledgeView {
   /**
-   * Latest artifact per repo × category key (`${repoRoot}::${category}`).
+   * Latest artifact per repo × category key (`${repo ?? repoRoot}::${category}`).
    * A subsequent knowledge-written for the same key replaces the previous one
    * and resets freshness to 'fresh'.
    */
   artifacts: Map<string, ArtifactEntry>;
   /**
-   * Latest dive facts per repo × region key (`${repoRoot}::${region}`).
+   * Latest dive facts per repo × region key (`${repo ?? repoRoot}::${region}`).
    * A subsequent knowledge-facts-written for the same key replaces the previous one.
    */
   diveFacts: Map<string, RegionFacts>;
@@ -715,6 +610,9 @@ export interface KnowledgeView {
  * without replacing the artifact. A knowledge-facts-written replaces the
  * previous RegionFacts for the same repo × region.
  *
+ * What was filed under a repo's name and what carries only the path it was
+ * learned at stay apart, since a path does not say which repo was there.
+ *
  * All other event members are visited but do not contribute. Exhaustive switch
  * ensures the union is covered as new members are added.
  */
@@ -725,19 +623,19 @@ export function projectKnowledge(events: FactoryEvent[]): KnowledgeView {
   for (const e of events) {
     switch (e.type) {
       case 'knowledge-written': {
-        const key = `${e.artifact.repoRoot}::${e.artifact.category}`;
+        const key = `${e.artifact.repo ?? e.artifact.repoRoot}::${e.artifact.category}`;
         artifacts.set(key, { artifact: { ...e.artifact, pointers: e.artifact.pointers.map((p) => ({ ...p })) }, freshness: 'fresh' });
         break;
       }
 
       case 'knowledge-facts-written': {
-        const key = `${e.facts.repoRoot}::${e.facts.region}`;
+        const key = `${e.facts.repo ?? e.facts.repoRoot}::${e.facts.region}`;
         diveFacts.set(key, { ...e.facts, facts: e.facts.facts.map((f) => ({ ...f, anchors: f.anchors.map((a) => ({ ...a })) })) });
         break;
       }
 
       case 'knowledge-checked': {
-        const key = `${e.repoRoot}::${e.category}`;
+        const key = `${e.repo ?? e.repoRoot}::${e.category}`;
         const entry = artifacts.get(key);
         if (entry) {
           artifacts.set(key, { ...entry, freshness: e.outcome });
@@ -803,22 +701,14 @@ export { renderTree } from './goal-tree.js';
 // goldenCandidates
 // ──────────────────────────────────────────────
 
-/**
- * The exogenous ground-truth outcome joined to a candidate from a `golden-label`
- * event: the label itself, who/what delivered it, and optional context.
- */
-export interface GoldenLabel {
-  outcome: 'merged' | 'rejected' | 'confirmed' | 'refuted';
-  source: string;
-  note?: string;
-  at: number;
-}
+export type { GoldenLabel } from './golden-labels.js';
 
 /**
  * One captured golden-set candidate: a reference to a judge run (by digest)
  * plus provenance fields (verdict, tier, model when available). When an
- * exogenous `golden-label` for the same tree (goalId) exists, `label` carries
- * the ground truth the candidate can be curated and calibrated against.
+ * exogenous `golden-label` covers the goal, on the goal itself or on an ancestor,
+ * `label` carries the ground truth the candidate can be curated and calibrated
+ * against.
  */
 export interface GoldenCandidate {
   goalId: string;
@@ -829,40 +719,30 @@ export interface GoldenCandidate {
   tier: import('../contract/goal.js').Tier;
   model?: string;
   at: number;
-  /** The exogenous outcome, joined by goalId. Absent until a label arrives. */
+  /** The exogenous outcome covering this goal. Absent until a label arrives. */
   label?: GoldenLabel;
 }
 
 /**
  * Fold `golden-candidate` events into a per-judgeType index, joining each
- * candidate to its exogenous `golden-label` (by `goalId`) when one exists.
+ * candidate to the exogenous `golden-label` that covers its goal, when one does.
  *
  * A tree's golden candidates and its outcome label are separate append-only
  * events (the label arrives later, from a merge/rejection or a human verdict —
- * ADR-024). This projection is the join: every candidate for a labeled tree
- * carries the label; the LAST label appended for a tree wins (a re-label
- * corrects an earlier one). Latest-appended order within each judgeType group
- * is preserved. Only `golden-candidate` and `golden-label` events contribute.
+ * ADR-024). This projection is the join: labelling a tree's root labels every
+ * verdict recorded anywhere in the tree, a label nearer to a verdict overrides
+ * the root's, and the last label appended to a goal wins (see
+ * {@link labelsBySubtree}). Latest-appended order within each judgeType group is
+ * preserved.
  */
 export function goldenCandidates(events: FactoryEvent[]): Record<string, GoldenCandidate[]> {
-  const labelByGoal = new Map<string, GoldenLabel>();
-  for (const e of events) {
-    if (e.type === 'golden-label') {
-      labelByGoal.set(e.goalId, {
-        outcome: e.outcome,
-        source: e.source,
-        at: e.at,
-        ...(e.note !== undefined ? { note: e.note } : {}),
-      });
-    }
-  }
-
+  const labelFor = labelsBySubtree(events);
   const result: Record<string, GoldenCandidate[]> = {};
 
   for (const e of events) {
     if (e.type === 'golden-candidate') {
       const bucket = result[e.judgeType];
-      const label = labelByGoal.get(e.goalId);
+      const label = labelFor(e.goalId);
       const candidate: GoldenCandidate = {
         goalId: e.goalId,
         judgeType: e.judgeType,

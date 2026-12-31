@@ -2,7 +2,7 @@
 type: log
 title: Corellia change log
 description: Reverse-chronological log of Corellia's build. Completed work references an iteration or ADR; undone work lives in docs/issues/.
-timestamp: 2026-09-23
+timestamp: 2026-12-30
 ---
 
 # Corellia log
@@ -13,6 +13,147 @@ the [iteration](iterations/index.md) or [ADR](adrs/index.md) that owns the detai
 
 This file replaces the former `STATUS.md`. Forward strategy is no longer a
 standalone roadmap — it lives as open issues.
+
+## 2026-12-30
+
+- **The factory follows its pull requests** (ADR-066). A failing check, a reviewer's comment, or
+  a conflict becomes a revision on the same branch until a person can merge it, and how it ended
+  labels every run that built it. Two reviews found 27 problems, 26 of them fixed.
+  `observe-pr-outcomes` and `follow-pr-through-review` → fixed-pending-live-proof. Filed:
+  `tree-dependencies-follow-the-branch`, `replay-stops-at-structural-floor`.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/23-seeing-a-pull-request-through.md).
+- **Bounded events and per-file diffs** landed in the console. Large events go out
+  shortened, with the whole one on demand, and each changed file opens to its changed
+  lines, credentials withheld. `operator-console-ui` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/21-bounded-events-and-diffs.md).
+- **A job names its model key, and a repo can be removed.** Org admins see which stored key
+  a job ran on. Removing a repo ends its waiting jobs, and workers delete their clones of it.
+  `org-model-api-keys` and `repo-selection-and-on-demand-workers` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md).
+- **A refused model key ends the run**, whoever owns it (ADR-018). Live run 10 went on for
+  two minutes after its key was refused, and logged verdicts no judge had given.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
+- **Two security reviews** of the wave found 22 problems, all fixed. Ids decide who a person
+  and a repo are, a job another worker took stops, a tool's path is judged by where it leads,
+  the commit that was scanned is the one pushed, and a job's ceiling covers all its runs.
+  `improvement-loop-on-the-queue` → fixed-pending-live-proof: an improvement job reads the
+  product repo's memory before it adds to it. Filed: `git-lfs-files-not-delivered`.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/20-security-reviews.md).
+- **Repo knowledge in deployment** landed (ADR-065). The daemon and workers map a repo
+  before they plan, and later jobs reuse the map from any clone or worker. Learning is held
+  to a third of a job's budget. `knowledge-gate-off-in-deployment` → partially-fixed: the
+  measured comparison remains. [Detail](iterations/2026-12-30-02-roadmap-wave/19-knowledge-in-deployment.md).
+- **Console settings screens** landed, live proof pending. Orgs, model keys, repos, spend
+  caps, billing, the factory's markup, and the proposal queue have pages, so a script is no
+  longer needed for them. Two checkouts at once now open one page.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md).
+- **Four issues proven by a run through the daemon**, and deleted
+  ([28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md), run 8).
+  `greenfield-criteria-grounding`: criteria for an empty directory froze without one
+  read. `daemon-declared-scripts`: they cite the commission's own `smoke` script, which
+  ran against the round's worktree. `factory-authors-iterations`: the delivery wrote its
+  record, catalog row, and log line. `out-of-scope-edit-enforcement`: the delivery listed
+  each file its goals touched against the scope; run 6 had shown writes outside it refused.
+- **Three issues closed**, two of them by the live runs in
+  [28.00](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
+  `event-log-conformance-check`: `corellia conform` passes on five real logs.
+  `descriptive-commit-messages`: both collected commits name the intent and the goals
+  behind it. `tier-band-semantics`: settled by ADR-061 and held by lint, so no run was
+  needed.
+- **Spend caps and metered billing** landed as an API (ADR-063). Monthly caps on an org,
+  its users, and its house-key use hold jobs at claim and lower their ceilings. An org
+  with a payment method can run on the house key at cost plus a markup, billed through
+  Stripe. Issue `metered-billing-house-key` awaits a run against a Stripe test account.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/17-metered-billing-and-caps.md).
+- **The loop tells the truth** landed (ADR-008, 010, 031, 032 amended; live proof
+  pending). A commission's own checks bind, failures older than the tree are reported
+  and not charged to it, and a question for a person waits 24 hours for one, in the
+  daemon and on the job queue alike.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/14-the-loop-tells-the-truth.md).
+- **Console work views** landed (live proof pending). Each job has an artifacts page
+  built from its events, goal types have stats limited to the jobs the reader may see,
+  queued jobs say why they wait, and the commission form takes outside needs and
+  greenfield. `operator-console-ui` stays partially-fixed.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/15-console-work-views.md).
+- **Listener channels and triage** landed (ADR-055, live proof pending). Findings of
+  finished jobs, merges, failing CI, and labelled issues wait as proposals; approving
+  one queues one job on the terms a commission would run on. A merge proposes a refresh
+  of just the repo knowledge it outdated. `listener-missing-channels` →
+  fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/13-listener-channels.md).
+- **The structure flywheel turns** (ADR-011 amended, live proof pending). A split that
+  delivered is shown to the next goal of its shape, however worded; one whose trees
+  failed is not. Memos hold no text from any repo, so every worker shares them.
+  `corellia patterns` shows what is ready to sign. `structure-flywheel-barely-turns` →
+  fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/16-the-structure-flywheel.md).
+- **Repo-agnostic workers** landed (ADR-064, live proof pending). A managed worker
+  clones any registered repo with the job's own token and opens its PR against the
+  registered default branch. An outage delays a job instead of blocking it.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md).
+- **Org settings and the repo registry** landed as an API (ADR-054). Org admins save
+  model keys, checked with the provider and sealed, and a factory admin grants the
+  house key. Admins enable and configure repos, which follow GitHub's renames and
+  revocations. A commission without an enabled repo and a usable key is refused before
+  it is queued. Screens and the live proof remain.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md).
+- **Observability and replay** landed. A LangSmith trace adapter shares one projection
+  with OTLP. `corellia replay` re-runs today's engine over a recorded run and reports
+  the first difference. Outcome labels reach the Postgres log and cover the whole tree.
+  Issue `observability-pluggable-tracing` awaits a trace sent to a real backend.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/09-observability-and-replay.md).
+- **Memory governance** landed (ADR-060, live proof pending). Leaves state lessons and
+  name the memories they used, and only those are credited. Every write is checked
+  for contradiction, and a trusted memory is never displaced by a new claim.
+  `corellia consolidate` merges near-duplicates.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/10-memory-governance.md).
+- **Semantic retrieval** landed (ADR-057, live proof pending). Leaves can search the
+  target repo by meaning and get ranked pointers. Off until an embedding model is
+  configured, because it sends repo text to a provider.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/08-semantic-retrieval.md).
+- **Greenfield and the deploy kit** landed (ADR-059). `greenfield: true` takes an
+  empty directory to a scaffolded, test-green branch; `prepare-deploy` writes a
+  config, a script, and a checklist that a human runs. `greenfield-bootstrap` →
+  fixed-pending-live-proof; `deployment-to-live-url` → partially-fixed (a provider
+  adapter remains). [Detail](iterations/2026-12-30-02-roadmap-wave/06-greenfield-and-deploy-kit.md).
+- **Four deterministic gates** landed (live proof pending): a secret-value scan on
+  build leaves, pushes, and emission; risk matching by path segment; a review
+  manifest in the log and the PR body; and grounded criterion anchors that may move
+  once on evidence (ADR-062). Issues `secret-value-diff-gate`,
+  `collect-review-manifest`, and `frozen-anchor-criteria-guess-identifiers` →
+  fixed-pending-live-proof. [Detail](iterations/2026-12-30-02-roadmap-wave/04-gates.md).
+- **Improvement loop on the queue** landed (ADR-056): a blocked job queues one
+  improvement job, which waits for product work and stops with the envelope.
+  `improve-factory` can reach a PR (scripted model). Repo-specific lessons are not
+  yet stored; no live run yet. [Detail](iterations/2026-12-30-02-roadmap-wave/03-improvement-loop-on-the-queue.md).
+- **The outside world** landed (ADR-058, live proof pending). `fetch_resource`
+  vendors a file from an allow-listed host; `ground-fact` records a value with a
+  verified citation. Issues `external-asset-acquisition` and
+  `ground-fact-external-knowledge` → fixed-pending-live-proof.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/05-external-world.md).
+- **GitHub App identity** landed (live proof pending). People sign in to the
+  console with GitHub and see or steer only the jobs of repos they can read or
+  push to. The deploy stack publishes on loopback only. ADR-052.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/01-github-app-identity.md).
+- **Per-job credentials** landed (ADR-053, live proof pending). A worker runs
+  each org job on that org's model key and a GitHub token for its one repo; a
+  missing or refused credential ends the job `blocked` with a reason. The
+  console half of `org-model-api-keys` remains.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/02-per-job-credentials.md).
+- **The factory runs its own backlog** (live proof pending). Issues are
+  commissioned by slug, deliveries record their evidence, and lint checks docs
+  routing, catalogs, and goal-type bands (ADR-061; ADR-034/035 amended).
+  [Detail](iterations/2026-12-30-02-roadmap-wave/07-factory-runs-its-own-backlog.md).
+- **The milestone loop ran live.** One commission delivered and one halted
+  honestly on an impossible requirement; seven engine defects found and fixed.
+  The pull request half of the proof remains.
+  [Detail](iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md).
+- **A plan for autonomy** — [autonomy.md](autonomy.md) ranks what would make the
+  factory run itself, from an audit of the design against the code; 15 issues.
+- **Resolved issue `test-suite-parallel-load-timeouts`** — the suite's deadline
+  is now one 60s hang detector instead of a dozen per-test speed limits, and
+  every test file runs in its own process so env mutation cannot cross files.
+  Three full suites run at the same time on a four-core machine all exit 0.
 
 ## 2026-09-24
 
@@ -83,7 +224,7 @@ standalone roadmap — it lives as open issues.
   write files it had no tool for, never shown the declared check names the gate
   enforces, and never told its scope didn't exist. All three fixed in the step
   loop; live proof pending. Filed
-  [daemon-declared-scripts](issues/daemon-declared-scripts.md) (daemon trees can
+  daemon-declared-scripts (daemon trees can
   mint only `{ file }` criteria). Detail:
   [iteration 22](iterations/2026-09-23-00-greenfield-criteria-grounding/index.md).
 
@@ -105,7 +246,7 @@ standalone roadmap — it lives as open issues.
   `author-acceptance-criteria` cannot ground verify-on-read criteria for an
   empty-scope deliverable — it surveys the host repo 50-92 reads until the
   deadline (0/0 criteria, six runs). Filed as
-  [greenfield-criteria-grounding](issues/greenfield-criteria-grounding.md)
+  greenfield-criteria-grounding
   (severity high; the spec-grounded greenfield mode is the proposed fix).
   Destroyed three fully-proven issues per OKF discipline:
   deploy-the-factory-end-to-end, per-project-event-log-path,
@@ -198,7 +339,7 @@ standalone roadmap — it lives as open issues.
   fixed-pending-live-proof; the proving runs (commission through the daemon,
   CI→GHCR push, clean-host deploy, OTLP into a real collector) are operator
   steps. Detail: [iteration 21](iterations/2026-07-06-19-cloud-ready-wave/index.md).
-  New issue filed: [test-suite-parallel-load-timeouts](issues/test-suite-parallel-load-timeouts.md).
+  New issue filed: `test-suite-parallel-load-timeouts`.
 
 - **Live-tail commission runs 10–12 — the provider-robustness wave.** Each run
   died one layer deeper, each layer fixed and committed: run 10 confirmed the

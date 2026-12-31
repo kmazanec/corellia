@@ -59,3 +59,25 @@ the earned-autonomy tuning the design calls for, without paying noise now.
   `src/library/constitution.ts` (lints).
 - Tuning sensitivity or promoting 'medium' to gating is policy-table work,
   not engine work — keep it that way.
+
+## Amendment (2026-12-30): the gate asks before it denies
+
+No front door ever installed an authority, so every gated goal was denied and the
+gate had no way to open. It still fails safe, and now it asks first.
+
+- **The order.** An `onGate` handler given to the engine rules first, then the grants
+  a person has given this commission. If neither has ruled, the gate asks
+  ([ADR-008](ADR-008-listener-owns-brief.md)) and denies at the deadline. With nobody
+  to ask, it denies at once.
+- **What is asked.** The brief names the sensitive paths, or the gated type, that the
+  goal wants (`DecisionBrief.authority`). `grant` answers it, alone or with a note
+  after punctuation. Any other answer is a refusal.
+- **What a grant covers.** Those paths and everything under them, and those types, for
+  every goal of that commission. It is not tied to one goal id, because the work
+  starts again after an answer and may be split differently. A second question adds to
+  the first grant. Commissioning the same id afresh starts with none.
+- **What is recorded.** `gate-decision` for each goal let through or refused; nothing
+  while the question is open.
+
+Sensitivity is matched on whole path segments and words, not substrings, so
+`author.md` no longer matches `auth` (`src/library/risk.ts`).

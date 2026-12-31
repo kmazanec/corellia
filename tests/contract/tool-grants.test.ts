@@ -5,7 +5,7 @@
  *   - GRANT_TOOL_MAP carries `push_branch → repo.branch` and `open_pr → repo.pr`.
  *   - The broker refuses push_branch / open_pr for a type that lacks repo.branch
  *     / repo.pr (structural no-merge guarantee, AC 6).
- *   - The broker grants push_branch / open_pr to `improve-factory`, the one
+ *   - The broker grants push_branch / open_pr to `open-pr`, the one
  *     type in the starter library that holds repo.branch + repo.pr.
  *   - `branch-pushed` and `pr-opened` FactoryEvent members round-trip through
  *     InMemoryEventStore (AC 5).
@@ -105,15 +105,15 @@ afterEach(async () => {
 });
 
 // ---------------------------------------------------------------------------
-// improve-factory is granted (has repo.branch + repo.pr)
+// open-pr is granted (has repo.branch + repo.pr)
 // ---------------------------------------------------------------------------
 
-describe('broker grants push_branch and open_pr to improve-factory', () => {
+describe('broker grants push_branch and open_pr to open-pr', () => {
   const goal = {
-    id: 'g-improve',
-    type: 'improve-factory',
+    id: 'g-ship',
+    type: 'open-pr',
     parentId: null as null,
-    title: 'improve the factory',
+    title: 'ship the change',
     spec: {},
     intent: 'production' as const,
     scope: [],
@@ -121,13 +121,13 @@ describe('broker grants push_branch and open_pr to improve-factory', () => {
     memories: [],
   };
 
-  it('grants push_branch to improve-factory', async () => {
+  it('grants push_branch to open-pr', async () => {
     const result = await broker.execute(goal, { id: 'c1', name: 'push_branch', args: {} });
     expect(result.ok).toBe(true);
     expect(result.output).toContain('stub push_branch');
   });
 
-  it('grants open_pr to improve-factory', async () => {
+  it('grants open_pr to open-pr', async () => {
     const result = await broker.execute(goal, {
       id: 'c2',
       name: 'open_pr',

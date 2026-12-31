@@ -9,9 +9,10 @@
 # Like the factory image, it runs TypeScript through tsx (no emit step); tsx is
 # a runtime dependency of the server workspace, so the runtime stage installs
 # only that workspace's production dependencies. It needs no git and no target
-# repo: the control plane only reads the shared Postgres and writes job rows.
+# repo: the control plane works on the shared Postgres and runs no jobs.
 #
-# Runtime: FRONT_DOOR_TOKEN and DATABASE_URL (see console/server/src/main.ts);
+# Runtime: FRONT_DOOR_TOKEN and DATABASE_URL, plus CORELLIA_PUBLIC_URL and
+# CORELLIA_SECRET_KEY to sign in with GitHub (see console/server/src/main.ts);
 # listens on CONSOLE_PORT (default 8090) and serves the SPA at /.
 # ──────────────────────────────────────────────────────────────────────────────
 

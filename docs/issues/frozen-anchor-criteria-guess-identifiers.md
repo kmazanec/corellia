@@ -4,7 +4,7 @@ title: "frozen {file, anchor} acceptance criteria guess identifier names the imp
 description: Criteria are minted at round 0, before any code exists, so file/anchor checks encode guesses about identifiers ("live-view.ts contains EventStore", "the test contains follow"). A legitimate implementation that names things differently can then never pass — run 22 ended 9/11 with every goal green, blocked only by two such anchor mismatches.
 tags: [engine, acceptance-criteria, milestone-loop, anchors, author-acceptance-criteria, adr-032]
 timestamp: 2026-07-07
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: bug
 severity: medium
 ---
@@ -62,3 +62,22 @@ weakening the claim.
 ## Resolution
 
 **2026-09-23 — partially-fixed.** Backlog audit (2026-09-23): the author skill restricts anchors to literal strings the spec fixes (`src/library/skills/author.md`) and `fixtures/anchor-mismatch/` pins the gate. Remaining: a mechanical authoring-time guard rejecting anchors found in neither spec nor worktree, and a way to amend a stale anchor mid-loop.
+
+**2026-12-30 — fixed-pending-live-proof.** Both remaining parts landed (ADR-062).
+
+- **Author time.** `anchorsGrounded` (`src/library/anchor-grounding.ts`) rejects a
+  criterion whose anchor is in neither the spec nor the worktree, and the refusal says
+  how to repair it.
+- **Mid-loop.** `src/engine/milestone/anchor-amendment.ts` moves a stale anchor to the
+  export that replaced it, once per criterion, on evidence from git, a test, and the
+  round's scripts, and only if `judge-acceptance` passes. The claim never changes. Each
+  move is a `criterion-amended` event and is named in the collect commit.
+
+The guard alone would not have stopped run 22: `EventStore` and `follow` are both words
+this repo already contains, so they count as grounded. The amendment is what covers that
+case. The branch from run 22 is no longer in the repo, so it was not replayed.
+
+Known limit: amendments apply only when the renamed thing is a TypeScript or JavaScript
+export. Elsewhere a stale anchor stays unmet.
+
+Remaining: a live run that converges with an amended criterion.

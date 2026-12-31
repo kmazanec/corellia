@@ -12,7 +12,7 @@
  *     exit 0 (ADR-026 preserve-don't-await policy)
  *
  * Substrate selection (AC 7): see src/daemon/config.ts → buildStore().
- * Standing envelope (F-63 seam): see src/daemon/config.ts → buildStandingEnvelope().
+ * Standing envelope: see src/daemon/config.ts → buildStandingEnvelope().
  *
  * Daemon entrypoint path (for F-66 container build):
  *   src/daemon/daemon.ts
@@ -25,13 +25,14 @@
  */
 
 import { loadDotEnv } from '../env.js';
-import { PgEventStore } from '../substrate/pg-event-store.js';
 import { Listener } from '../listener/listener.js';
 import { preserveInFlight } from './preserve.js';
 import { FrontDoorServer } from './http-server.js';
 import { maybeStartRepl } from './repl.js';
 import { buildStore, buildStandingEnvelope, buildPatternStore } from './config.js';
 import { selectEngine } from './engine-selection.js';
+import { ownRepoEnvelope } from './improvement-loop.js';
+import { deriveRepoSlug } from './live-engine.js';
 
 // ── Load env ─────────────────────────────────────────────────────────────────
 
@@ -50,11 +51,15 @@ const token: string = tokenEnv;
 
 // ── Substrate selection (AC 7) ────────────────────────────────────────────────
 
-const { store, close: closeStore } = buildStore();
+const { store, close: closeStore, pg: pgStore } = buildStore();
 
-// ── Standing envelope (F-63 seam) ─────────────────────────────────────────────
+// ── Standing envelope ─────────────────────────────────────────────────────────
 
-const standingEnvelope = buildStandingEnvelope();
+const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
+const standingEnvelope = ownRepoEnvelope(buildStandingEnvelope(), {
+  bound: deriveRepoSlug(repoRoot),
+  factory: process.env['FACTORY_REPO_SLUG'] || undefined,
+});
 if (standingEnvelope) {
   console.log('[daemon] standing envelope:', JSON.stringify(standingEnvelope));
 }
@@ -100,10 +105,9 @@ let repl: ReturnType<typeof maybeStartRepl>;
 function startTick(): void {
   tickTimer = setInterval(() => {
     void listener.tick().then(
-      ({ bounced }) => {
-        if (bounced.length > 0) {
-          console.log(`[daemon] tick bounced: ${bounced.join(', ')}`);
-        }
+      ({ bounced, denied }) => {
+        if (bounced.length > 0) console.log(`[daemon] tick bounced: ${bounced.join(', ')}`);
+        if (denied.length > 0) console.log(`[daemon] tick denied, unanswered: ${denied.join(', ')}`);
       },
       (err: unknown) => {
         console.log(`[daemon] tick failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -123,8 +127,8 @@ function startTick(): void {
  *
  * Policy: preserve-don't-await (ADR-026). We record the preservation event and
  * exit immediately — we never wait for an in-flight engine.run() to finish.
- * On restart, the parked-intent events in the store show the intents as parked;
- * the worktrees are left on disk for inspection.
+ * On restart, the intents the store shows as parked are taken up again, so their
+ * questions can still be answered; the worktrees are left on disk for inspection.
  *
  * We derive the TreeWorktree descriptor from the running intent id using the
  * same sanitizeTreeId() function the engine uses, so the event matches what
@@ -150,7 +154,6 @@ async function onSigterm(): Promise<void> {
   }
 
   const status = listener.status();
-  const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
 
   // Preserve each running intent's worktree.
   await preserveInFlight(status.running, repoRoot, store, 'SIGTERM: daemon shutting down');
@@ -188,21 +191,25 @@ process.on('SIGTERM', () => {
 
 async function start(): Promise<void> {
   // Ensure schema exists for Pg (no-op for JSONL).
-  if (store instanceof PgEventStore) {
-    await store.ensureSchema();
-  }
+  await pgStore?.ensureSchema();
 
   // Build the split-memo pattern store (async: Pg schema or event-log rehydration),
   // then wire the engine + listener + server on top of it.
   const patternHandle = await buildPatternStore(store);
   closePatternStore = patternHandle.close;
 
+  const repoRoot = process.env['CORELLIA_REPO_ROOT'] ?? process.cwd();
   listener = new Listener({
     engine: selectEngine({ store, patterns: patternHandle.patterns }),
     store,
-    repoRoot: process.env['CORELLIA_REPO_ROOT'] ?? process.cwd(),
+    repoRoot,
+    holder: 'daemon',
+    ...(standingEnvelope ? { standingEnvelope } : {}),
   });
-  server = new FrontDoorServer({ listener, token });
+  server = new FrontDoorServer({ listener, token, repoRoot });
+
+  const restored = await listener.restoreParks();
+  if (restored.length > 0) console.log(`[daemon] still waiting on an answer: ${restored.join(', ')}`);
 
   await server.listen(port, host);
   startTick();

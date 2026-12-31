@@ -1,0 +1,39 @@
+diff --git a/package-lock.json b/package-lock.json
+index 1111111..2222222 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -40,0 +41,4 @@
++    "node_modules/left-pad": {
++      "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
++      "integrity": "sha512-XI5MPzVNApjAyhQzphX8BkmKsKUxD4LdyK24iZeQGinBN9yTQT3bFlCBy/aVx2HrNcqQGsdot8ghrjyrvMCoEA=="
++    },
+diff --git a/deploy/app.env b/deploy/app.env
+index 1111111..2222222 100644
+--- a/deploy/app.env
++++ b/deploy/app.env
+@@ -1,2 +1,4 @@
+ LOG_LEVEL=info
+ RELEASE_SHA=9f8e7d6c5b4a39281706f5e4d3c2b1a098765432
++PAYMENTS_REGION=eu-west-1
++DATABASE_URL=postgres://app:${DB_PASSWORD}@db.internal:5432/app
+diff --git a/src/payments/client.ts b/src/payments/client.ts
+index 1111111..2222222 100644
+--- a/src/payments/client.ts
++++ b/src/payments/client.ts
+@@ -10,4 +10,8 @@ export interface PaymentsConfig {
+ export const defaults = {
+   merchantId: '3f2b8c1e-7a4d-4e6b-9c0f-5d1a2b3c4e5f',
+-  retries: 2,
++  retries: 3,
++  icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
++  webhookSecret: requireEnv('PAYMENTS_WEBHOOK_SECRET'),
++  signingKey: process.env.PAYMENTS_SIGNING_KEY,
+ };
+diff --git a/tests/payments/client.test.ts b/tests/payments/client.test.ts
+index 1111111..2222222 100644
+--- a/tests/payments/client.test.ts
++++ b/tests/payments/client.test.ts
+@@ -1,2 +1,3 @@
+ import { createClient } from '../../src/payments/client.js';
+ 
++const client = createClient({ apiKey: 'sk-fake-000000000000000000000001' });

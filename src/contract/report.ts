@@ -57,8 +57,17 @@ export interface Report {
   proof: string[];
   /** Lessons encountered, offered up for eval-gated promotion to memory by the parent. */
   lessons: string[];
-  /** Ids of the memories this goal actually used — the causal signal for reinforcement and decay. */
+  /**
+   * Ids of the memories this goal says it used — the causal signal for
+   * reinforcement and decay. Being given a memory is not using it.
+   */
   memoriesUsed: string[];
+  /**
+   * Set when `lessons` and `memoriesUsed` were already promoted and credited at
+   * an edge below this report, so a parent forwards them without acting on them
+   * again. Absent means the receiving edge still has to route them.
+   */
+  memoryRouted?: true;
   /** Friction reports; out-of-tree work the goal could not do, escalated as blockers. */
   blockers: string[];
   /** Out-of-scope discoveries — proposed root goals (tickets), never in-tree fixes. */
@@ -80,6 +89,23 @@ export interface Report {
    * failure) is made downstream at collection. Absent means no child blocked.
    */
   partialDelivery?: PartialDelivery;
+  /**
+   * Acceptance checks that were failing before the work began and still are, for
+   * the same reasons. They were not counted as met, and they did not stop the
+   * delivery (ADR-032). Absent when there were none.
+   */
+  standingFailures?: StandingFailure[];
+}
+
+/** One acceptance check this work neither broke nor repaired. */
+export interface StandingFailure {
+  criterionId: string;
+  /** The declared script the check runs. Absent for a check on a file. */
+  script?: string;
+  /** The file the check reads. Absent for a check that runs a script. */
+  file?: string;
+  /** What fails in it, as its runner names each failure. */
+  failures: string[];
 }
 
 /** One child module that blocked producing nothing usable, for the report. */

@@ -47,6 +47,14 @@ Failures resolve at the layer that owns their cause:
    entirely and surface as a blocker-grade failure: no ladder rung fixes a
    revoked key, so the goal blocks with a decision brief.
 
+A key the provider calls invalid, out of credit, or not allowed ends the whole
+run, whoever owns it, since every other goal in the tree needs it too
+(`src/credentials/watched-keys.ts`). It is not sent again in that run. No goal,
+repair, or assessment starts after it, the tree is preserved, and the last
+`blocked` event says whose key it is and what to do. The next run tries the key
+afresh. A verdict that stands in for one no judge gave (`isJudged`) is not
+evidence about the work.
+
 ## Rationale
 
 The attempt ladder prices *judgment* failures; infrastructure failures have

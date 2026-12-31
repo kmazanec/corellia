@@ -11,12 +11,13 @@
  * records the park without any post-hoc event scanning.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Listener } from '../../src/listener/listener.js';
 import { Engine } from '../../src/engine/engine.js';
+import type { DecisionBrief } from '../../src/contract/decision.js';
 import type { EventStore, FactoryEvent } from '../../src/contract/events.js';
 import type { Goal, MemoryPointer } from '../../src/contract/goal.js';
 import type { Report } from '../../src/contract/report.js';
@@ -621,10 +622,7 @@ describe('answer queues when scope is contested on resume', () => {
 
     // 'contest' is running; now call answer() — 'parked-one' should queue.
     const pResume = listener.answer('parked-one', 'go ahead');
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(listener.status().queued).toContain('parked-one');
+    await vi.waitFor(() => expect(listener.status().queued).toContain('parked-one'));
 
     // Unlock 'contest'.
     unlockContest();
@@ -760,6 +758,34 @@ function makeCapTmp(): string {
   capTmpDirs.push(d);
   return d;
 }
+
+describe('declared external needs at receive', () => {
+  function recordingListener() {
+    const store = new MemStore();
+    const seen: Goal[] = [];
+    const engine = {
+      async run(goal: Goal): Promise<Report> {
+        seen.push(goal);
+        return successReport(goal.id);
+      },
+    } as unknown as InstanceType<typeof import('../../src/engine/engine.js').Engine>;
+    return { listener: new Listener({ engine, store }), seen };
+  }
+
+  it('rides the root goal', async () => {
+    const { listener, seen } = recordingListener();
+    const external = { assets: [{ url: 'https://example.com/a.pdf', path: 'public/a.pdf' }] };
+    await listener.commission(makeInput('needs', ['public/'], { external }));
+    expect(seen[0]?.external).toEqual(external);
+  });
+
+  it('is refused before anything runs when it is malformed', async () => {
+    const { listener, seen } = recordingListener();
+    const external = { assets: [{ url: 'http://example.com/a.pdf', path: 'public/a.pdf' }] };
+    await expect(listener.commission(makeInput('needs', ['public/'], { external }))).rejects.toThrow(/https/);
+    expect(seen).toEqual([]);
+  });
+});
 
 describe('capability check at receive: declaredScripts + repoRoot', () => {
   it('bounces at receive when a declared script is absent, with zero subtree-spend events', async () => {
@@ -941,5 +967,30 @@ describe('per-commission spend ceiling', () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0]!.spendCeilingUsd).toBeUndefined();
+  });
+});
+
+describe('Listener — a run that fails after raising a brief', () => {
+  it('does not park the next run of the same intent on that brief', async () => {
+    const store = new MemStore();
+    let onBrief: ((brief: DecisionBrief) => Promise<unknown>) | undefined;
+    let runs = 0;
+    const engine = {
+      _setActiveOnBrief: (handler: typeof onBrief) => {
+        onBrief = handler;
+      },
+      run: async (goal: Goal): Promise<Report> => {
+        runs += 1;
+        if (runs > 1) return successReport(goal.id);
+        await onBrief!({ question: 'Which way?', options: ['a', 'b'], links: [goal.id], deadlineMs: 0, onTimeout: 'park' });
+        throw new Error('the run could not go on');
+      },
+    } as unknown as Engine;
+    const listener = new Listener({ engine, store });
+    const input = makeInput('again', ['src/again']);
+
+    await expect(listener.commission(input)).rejects.toThrow('could not go on');
+    await listener.commission(input);
+    expect(listener.status().parked).toEqual([]);
   });
 });

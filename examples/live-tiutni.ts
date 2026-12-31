@@ -103,7 +103,9 @@ console.log(`Target repo:  ${repoRoot} (tiutni — local only, no PR)`);
 console.log(`Scope:        ${SCOPE.join(', ')}`);
 console.log('');
 
-const { store } = buildStore();
+const { store, close: closeStore } = buildStore();
+// Once nothing is left to run, improvement trees included, send the last trace batch.
+process.once('beforeExit', () => void closeStore());
 const runNonce = randomBytes(4).toString('hex');
 const intentId = `live-tiutni-${runNonce}`;
 
@@ -123,7 +125,7 @@ const engine = buildLiveEngine({
   goldenCapture: true,
 });
 
-const listener = new Listener({ engine, store });
+const listener = new Listener({ engine, store, unattended: true });
 
 const commission: CommissionInput = {
   id: intentId,
@@ -165,6 +167,7 @@ try {
   console.error('═══ LIVE:TIUTNI RUN FAILED ═════════════════════════════════════════════');
   console.error('Error:', err instanceof Error ? (err.stack ?? err.message) : String(err));
   const events = await store.list();
+  await closeStore();
   if (events.length > 0) {
     console.error('\nPartial goal tree:');
     console.error(renderTree(events));

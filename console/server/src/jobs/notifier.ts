@@ -22,14 +22,20 @@ export class PgNotifier {
   }
 
   async start(): Promise<void> {
+    if (this.#closed) return;
+    let client: pg.PoolClient | undefined;
     try {
-      const client = await this.#pool.connect();
-      client.on('notification', () => this.#onNotify());
-      client.on('error', () => this.#reconnect(client));
-      for (const ch of CHANNELS) await client.query(`LISTEN ${ch}`);
-      this.#client = client;
+      client = await this.#pool.connect();
+      const connected = client;
+      connected.on('notification', () => this.#onNotify());
+      connected.on('error', () => this.#reconnect(connected));
+      for (const ch of CHANNELS) await connected.query(`LISTEN ${ch}`);
+      // Closed meanwhile: a connection kept now would never be given back, and the pool could not end.
+      if (this.#closed) return connected.release(true);
+      this.#client = connected;
       this.#retryMs = 500;
     } catch (err) {
+      client?.release(true);
       console.error('[console] LISTEN failed; polling only until it reconnects:', err instanceof Error ? err.message : err);
       this.#scheduleRetry();
     }

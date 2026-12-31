@@ -4,10 +4,14 @@ import type { Goal, Kind, MemoryPointer } from '../contract/goal.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Report } from '../contract/report.js';
 import { subdivide } from './budget.js';
+import type { ExternalWorld } from './external/world.js';
 import { diveFactsAsMemories, type FactsForRegions } from './knowledge-memory.js';
 import { classifyFatalDeps, injectStructuralFloor } from './dive-floor-handoff.js';
 import type { RegionScanner } from './structural-floor.js';
 import { blockedReport } from './reports.js';
+
+/** Runs one child to its report. `comprehension` says it spends from the tree's comprehension purse. */
+export type RunChild = (goal: Goal, comprehension?: boolean) => Promise<Report>;
 
 export async function buildSplitChildGoals(params: {
   parent: Goal;
@@ -75,11 +79,12 @@ export async function runSplitChildren(params: {
   store: EventStore;
   now: () => number;
   repoRoot: string;
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   regionScanner: RegionScanner | undefined;
   kindOf: (typeName: string) => Kind | undefined;
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<Report[]> {
   const reportByLocalId = new Map<string, Promise<Report>>();
   const childByLocalId = new Map(params.children.map((child, index) => [
@@ -118,11 +123,12 @@ async function runOneSplitChild(params: {
   store: EventStore;
   now: () => number;
   repoRoot: string;
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   regionScanner: RegionScanner | undefined;
   kindOf: (typeName: string) => Kind | undefined;
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
   dependencyReports: () => Promise<Report[]>;
   dependencyPlans: (ChildPlan | undefined)[];
 }): Promise<Report> {
@@ -176,7 +182,10 @@ async function runOneSplitChild(params: {
       headSha: params.headSha,
     });
 
-    const report = await params.runChild(childGoalWithFacts);
+    // Facts the child relies on are read now, after the lookups it waited for.
+    const childGoalReady = (await params.externalWorld?.withFacts(childGoalWithFacts)) ?? childGoalWithFacts;
+
+    const report = await params.runChild(childGoalReady, params.child.comprehension);
     const extraFindings = [...degradedFindings, ...floor.findings];
     return extraFindings.length > 0
       ? { ...report, findings: [...report.findings, ...extraFindings] }

@@ -48,6 +48,7 @@ export function openRouterConfig(env: NodeJS.ProcessEnv = process.env): LlmBrain
   return {
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKey,
+    env,
     // High-band headroom: structured authoring calls (author-acceptance-criteria)
     // compose large artifacts over big prompts and are slower per token; the flat
     // 120s default aborted every attempt (run ee51401d, and daemon proof runs 2-4:

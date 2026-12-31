@@ -32,6 +32,17 @@ export type KnowledgeCategory =
   | 'test-scaffold'
   | 'credentials';
 
+/** Every {@link KnowledgeCategory}, in the order lists of them are shown. */
+export const KNOWLEDGE_CATEGORIES = [
+  'architecture',
+  'stack',
+  'conventions',
+  'design-system',
+  'deps',
+  'test-scaffold',
+  'credentials',
+] as const satisfies readonly KnowledgeCategory[];
+
 /**
  * A single pointer into the repo: where to look, not what is there. The `note`
  * orients the reader to why this location matters; the body is fetched by
@@ -48,7 +59,7 @@ export interface KnowledgePointer {
 
 /**
  * One materialized unit of project memory: the latest knowledge of a given
- * `category` about a `repoRoot`, anchored to the SHA it was generated against.
+ * `category` about a repo, anchored to the SHA it was generated against.
  *
  * `confidence` is the producer's self-assessment; `status` is the freshness/trust
  * lifecycle — `provisional` until corroborated, `trusted` once it has earned it.
@@ -60,8 +71,14 @@ export interface KnowledgePointer {
  * short prose orientation (a few sentences), not a dump of file contents.
  */
 export interface KnowledgeArtifact {
-  /** Absolute root of the repo this artifact describes. */
+  /** The checkout this artifact was learned in, on the machine that learned it. */
   repoRoot: string;
+  /**
+   * What the repo's knowledge is filed under, the same in every checkout of it
+   * (see `knowledgeKey`). An artifact without one is found by nobody but the job
+   * that wrote it: a path does not say which repo was there.
+   */
+  repo?: string;
   /** Which kind of knowledge this artifact holds. */
   category: KnowledgeCategory;
   /** The repo SHA this artifact was generated against — the freshness anchor. */
@@ -101,8 +118,10 @@ export interface DiveFact {
  * falls out of the log per ADR-003/ADR-019.
  */
 export interface RegionFacts {
-  /** Absolute root of the repo the region belongs to. */
+  /** The checkout the dive read, on the machine that ran it. */
   repoRoot: string;
+  /** What the repo's knowledge is filed under, as on a {@link KnowledgeArtifact}. */
+  repo?: string;
   /** The region the dive examined (e.g. a directory or module path). */
   region: string;
   /** The repo SHA the dive ran against. */

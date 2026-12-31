@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { preserveInFlight } from '../../src/daemon/preserve.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import {
   openTreeWorktree,
@@ -21,6 +22,7 @@ import {
   sanitizeTreeId,
   worktreeFilesArtifact,
 } from '../../src/engine/worktree.js';
+import { latestAttemptPath } from '../../src/engine/tree-attempts.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -64,6 +66,19 @@ function readExclude(repoRoot: string): string {
 // ---------------------------------------------------------------------------
 
 describe('open worktree', () => {
+  it('refuses a path with no commit to branch from, and writes nothing there', async () => {
+    const plain = mkdtempSync(join(tmpdir(), 'corellia-wt-'));
+    const unborn = mkdtempSync(join(tmpdir(), 'corellia-wt-'));
+    cleanups.push(() => [plain, unborn].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+    execFileSync('git', ['init', '--quiet'], { cwd: unborn, stdio: 'pipe' });
+
+    for (const dir of [plain, unborn]) {
+      await expect(openTreeWorktree(dir, 'root', new InMemoryEventStore())).rejects.toThrow(/greenfield/);
+      expect(existsSync(join(dir, '.corellia'))).toBe(false);
+    }
+    expect(existsSync(join(plain, '.git'))).toBe(false);
+  });
+
   it('branch exists in the repo after open', async () => {
     const repo = makeTempRepo();
     const store = new InMemoryEventStore();
@@ -194,6 +209,70 @@ describe('ignored files and the diff scope check', () => {
   });
 });
 
+describe('running the same goal again', () => {
+  it('opens a new attempt and leaves the earlier one as salvage', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    const first = await openTreeWorktree(repo, 'again', store);
+    writeFileSync(join(first.root, 'salvage.txt'), 'kept\n');
+
+    const second = await openTreeWorktree(repo, 'again', store);
+    const third = await openTreeWorktree(repo, 'again', store);
+
+    expect([second.treeId, third.treeId]).toEqual([`${first.treeId}-2`, `${first.treeId}-3`]);
+    expect(existsSync(join(second.root, 'salvage.txt'))).toBe(false);
+    expect(readFileSync(join(first.root, 'salvage.txt'), 'utf-8')).toBe('kept\n');
+  });
+
+  it('skips a name whose branch outlived its worktree', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    const first = await openTreeWorktree(repo, 'collected', store);
+    await collectTree({ ...first, repoRoot: repo, goalId: 'collected' }, store);
+
+    const second = await openTreeWorktree(repo, 'collected', store);
+
+    expect(second.treeId).toBe(`${first.treeId}-2`);
+  });
+
+  it('takes the queue\'s count into the name, and still finds a tree made before by its number', async () => {
+    const store = new InMemoryEventStore();
+    const [here, elsewhere] = [makeTempRepo(), makeTempRepo()];
+    const first = await openTreeWorktree(here, 'again', store, undefined, 1);
+    const second = await openTreeWorktree(elsewhere, 'again', store, undefined, 2);
+    expect([first.treeId, second.treeId]).toEqual([sanitizeTreeId('again'), `${first.treeId}-2`]);
+
+    // Back in the first checkout for its third run, the tree it left there is the one it is resumed on.
+    expect(latestAttemptPath(here, sanitizeTreeId('again'))).toBe(first.root);
+    const third = await openTreeWorktree(here, 'again', store, undefined, 3);
+    expect(third.treeId).toBe(`${first.treeId}-3`);
+    expect(latestAttemptPath(here, sanitizeTreeId('again'))).toBe(third.root);
+  });
+
+  it('collects a tree that was held for its run', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    const wt = await openTreeWorktree(repo, 'held', store, Date.now() + 60_000);
+
+    await collectTree({ ...wt, repoRoot: repo, goalId: 'held' }, store);
+
+    expect(existsSync(wt.root)).toBe(false);
+  });
+
+  it('names the newest attempt when a shutdown preserves a running goal', async () => {
+    const repo = makeTempRepo();
+    const store = new InMemoryEventStore();
+    await openTreeWorktree(repo, 'running', store);
+    const second = await openTreeWorktree(repo, 'running', store);
+
+    await preserveInFlight(['running'], repo, store, 'SIGTERM');
+
+    expect(await store.list({ type: 'worktree-preserved' })).toMatchObject([
+      { treeId: second.treeId, branch: second.branch, path: second.root },
+    ]);
+  });
+});
+
 describe('dependency link', () => {
   it('links the repo root node_modules into a fresh worktree when present', async () => {
     const repo = makeTempRepo();
@@ -202,6 +281,21 @@ describe('dependency link', () => {
     const store = new InMemoryEventStore();
     const wt = await openTreeWorktree(repo, 'link-goal', store);
     expect(existsSync(join(wt.root, 'node_modules', 'fixture-pkg', 'index.js'))).toBe(true);
+  });
+
+  it('links a workspace package\'s own node_modules, and never reports the link as a change', async () => {
+    const repo = makeTempRepo();
+    mkdirSync(join(repo, 'packages', 'web', 'node_modules', 'nested-pkg'), { recursive: true });
+    writeFileSync(join(repo, 'packages', 'web', 'node_modules', 'nested-pkg', 'index.js'), 'module.exports = 1;\n');
+    writeFileSync(join(repo, 'packages', 'web', 'package.json'), '{}\n');
+    writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+    execFileSync('git', ['-C', repo, 'add', '.'], { stdio: 'pipe' });
+    execFileSync('git', ['-C', repo, 'commit', '-m', 'workspace'], { stdio: 'pipe' });
+
+    const wt = await openTreeWorktree(repo, 'workspace-goal', new InMemoryEventStore());
+
+    expect(existsSync(join(wt.root, 'packages', 'web', 'node_modules', 'nested-pkg', 'index.js'))).toBe(true);
+    expect(diffWithinScope(wt.root, ['src/'])).toEqual({ ok: true, changedCount: 0 });
   });
 
   it('links the repo root .venv into a fresh worktree when present (Python toolchain)', async () => {

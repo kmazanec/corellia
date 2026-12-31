@@ -3,15 +3,20 @@ import type { Decision } from '../../contract/decision.js';
 import type { EventStore } from '../../contract/events.js';
 import type { Goal, Tier, Usage } from '../../contract/goal.js';
 import type { GoalTypeDef, Registry } from '../../contract/goal-type.js';
+import type { SplitStep } from '../../contract/pattern.js';
 import type { Report } from '../../contract/report.js';
 import type { Verdict } from '../../contract/verdict.js';
+import { splitSteps } from '../../flywheel/pattern-key.js';
+import { plannedChildren } from '../../library/coverage.js';
 import {
   runKnowledgeCoverageSplitGate,
   type KnowledgeCoverageGateway,
 } from '../coverage/split-gate.js';
 import { debitAttempt } from '../budget-events.js';
 import { blockedReport } from '../reports.js';
-import { renormalizeShares, validateSplit } from '../split-validation.js';
+import { validateSplit } from '../split-validation.js';
+import { undividedRegion } from './comprehension-split.js';
+import { mendSplit } from './mend-split.js';
 import {
   mustDecomposeCorrectionContext,
   rejectedSplitSatisfyReport,
@@ -29,7 +34,13 @@ type SplitDecision = Extract<Decision, { kind: 'split' }>;
 const SPLIT_STRUCTURE_CHECK = 'split-structure';
 
 export type SplitAcceptanceResult =
-  | { kind: 'accepted'; decision: Decision; decideUsage: Usage | undefined }
+  | {
+      kind: 'accepted';
+      decision: Decision;
+      decideUsage: Usage | undefined;
+      /** The split as it was decided, without the comprehension children this repo's knowledge calls for. Empty when it did not split. */
+      steps: SplitStep[];
+    }
   | { kind: 'emitted'; report: Report }
   | { kind: 'ceiling' };
 
@@ -45,6 +56,8 @@ export async function acceptSplitDecision(params: {
   now: () => number;
   repoRoot?: string;
   knowledge?: KnowledgeCoverageGateway;
+  /** The target repo has no project yet, so the split must scaffold one first. */
+  emptyTarget?: boolean;
   goldenCapture: boolean;
   brainConfig?: { modelByTier?: Record<string, string> };
   debitUsage: (usage: Usage) => void;
@@ -63,18 +76,21 @@ export async function acceptSplitDecision(params: {
   let decideUsage = params.decideUsage;
   let budget = params.goal.budget;
   let priorVerdict: Verdict | undefined;
+  let steps: SplitStep[] = [];
+  const resolveType = (type: string) =>
+    params.registry.has(type) ? params.registry.get(type) : undefined;
 
   while (decision.kind === 'split') {
-    // Over-allocated budgetShares are mechanically repairable — models often
-    // return relative weights (e.g. five children at 1.0 each) rather than
-    // fractions of the whole. Renormalize before validating, exactly as the
-    // coverage gate does, instead of bouncing the split to a re-decide
-    // (observed: live-tail run 2026-07-01, "budgetShares sum to 5.0000").
-    decision = { ...decision, children: renormalizeShares(decision.children) };
-    const structErr = validateSplit(
-      decision.children,
-      (type) => (params.registry.has(type) ? params.registry.get(type) : undefined),
-    );
+    const undivided = undividedRegion(params.goal, params.typeDef, decision.children);
+    if (undivided !== null) {
+      await appendStructureVerdict(params, invalidSplitStructureVerdict(undivided), decision);
+      decision = { kind: 'satisfy' };
+      break;
+    }
+
+    const mended = mendSplit(decision.children, params);
+    decision = { ...decision, children: mended.children };
+    const structErr = mended.problem ?? validateSplit(decision.children, resolveType);
     if (structErr !== null) {
       budget = await debitAttempt({
         budget,
@@ -83,18 +99,7 @@ export async function acceptSplitDecision(params: {
         now: params.now,
       });
       const failVerdict = invalidSplitStructureVerdict(structErr);
-      // Event the rejection: without this the run's own record shows only the
-      // re-decision, not WHY the proposed split was thrown away (observed:
-      // live-tail re-run 2026-07-01, an 8-event log that could not explain its
-      // own block). Deterministic verdict, so no usage.
-      await params.store.append({
-        type: 'judge-verdict',
-        at: params.now(),
-        goalId: params.goal.id,
-        judgeType: SPLIT_STRUCTURE_CHECK,
-        verdict: failVerdict,
-        tier: params.tier,
-      });
+      await appendStructureVerdict(params, failVerdict, decision);
 
       if (isomorphicSplitFailure(priorVerdict, failVerdict)) {
         const report = blockedReport(
@@ -123,6 +128,7 @@ export async function acceptSplitDecision(params: {
       continue;
     }
 
+    steps = splitSteps(decision.children);
     const coverageResult = await augmentSplitForCoverage(params, decision);
     if (coverageResult.kind === 'blocked') {
       return { kind: 'emitted', report: coverageResult.report };
@@ -190,7 +196,7 @@ export async function acceptSplitDecision(params: {
     }
   }
 
-  return { kind: 'accepted', decision, decideUsage };
+  return { kind: 'accepted', decision, decideUsage, steps: decision.kind === 'split' ? steps : [] };
 }
 
 async function augmentSplitForCoverage(
@@ -247,7 +253,7 @@ async function reDecideAfterSplitFailure(
   verdict: Verdict,
 ): Promise<{ decision: Decision; decideUsage: Usage }> {
   const priorAttempt = {
-    artifact: splitPlanArtifact(decision.children),
+    artifact: splitPlanArtifact(plannedChildren(decision.children)),
     verdict,
   };
   // Carry mustDecompose into the re-decide: without it the prompt offers
@@ -285,6 +291,27 @@ async function reDecideAfterSplitFailure(
   );
   params.debitUsage(corrected.usage);
   return { decision: corrected.value, decideUsage: corrected.usage };
+}
+
+/**
+ * Event a rejected proposal: without this the run's own record shows only what
+ * was decided next, not why the proposed split was thrown away. The check is
+ * deterministic, so there is no usage.
+ */
+async function appendStructureVerdict(
+  params: { goal: Goal; tier: Tier; store: EventStore; now: () => number },
+  verdict: Verdict,
+  rejected: SplitDecision,
+): Promise<void> {
+  await params.store.append({
+    type: 'judge-verdict',
+    at: params.now(),
+    goalId: params.goal.id,
+    judgeType: SPLIT_STRUCTURE_CHECK,
+    verdict,
+    tier: params.tier,
+    proposal: rejected.children,
+  });
 }
 
 async function appendDecided(

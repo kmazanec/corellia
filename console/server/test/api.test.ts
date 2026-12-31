@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../src/api/app.js';
+import { withArtifacts } from '../src/dev/sample-artifacts.js';
 import { sampleRun } from '../src/factory.js';
 import { MemoryEventSource } from '../src/events/event-source.js';
 import { ReadModel } from '../src/read-model/read-model.js';
+import { readSse } from './read-sse.js';
 
 const TOKEN = 'test-token';
 const auth = { authorization: `Bearer ${TOKEN}` };
@@ -13,34 +15,6 @@ async function setup(outcome: 'done' | 'running' = 'done') {
   const model = new ReadModel(source);
   await model.sync();
   return { source, model, app: createApp({ model, token: TOKEN }) };
-}
-
-/** Read SSE messages from a streaming response until `count` arrive. */
-export async function readSse(res: Response, count: number): Promise<{ event: string; id?: string; data: string }[]> {
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  const messages: { event: string; id?: string; data: string }[] = [];
-  let buf = '';
-  while (messages.length < count) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let end: number;
-    while ((end = buf.indexOf('\n\n')) >= 0) {
-      const block = buf.slice(0, end);
-      buf = buf.slice(end + 2);
-      const msg: { event: string; id?: string; data: string } = { event: 'message', data: '' };
-      for (const line of block.split('\n')) {
-        if (line.startsWith('event: ')) msg.event = line.slice(7);
-        else if (line.startsWith('id: ')) msg.id = line.slice(4);
-        else if (line.startsWith('data: ')) msg.data += line.slice(6);
-      }
-      if (block.startsWith(':')) continue;
-      messages.push(msg);
-    }
-  }
-  await reader.cancel();
-  return messages;
 }
 
 const controllers: AbortController[] = [];
@@ -85,6 +59,17 @@ describe('control plane API', () => {
     expect((await app.request('/api/jobs/job-1/events?limit=0', { headers: auth })).status).toBe(400);
   });
 
+  it('serves the changed lines of one file, or says there are none', async () => {
+    const model = new ReadModel(new MemoryEventSource(withArtifacts(sampleRun({ jobId: 'job-1', title: 'Add a widget', startAt: 1_000, outcome: 'done' }))));
+    await model.sync();
+    const get = (path: string) => createApp({ model, token: TOKEN }).request(`/api/jobs/job-1/artifacts${path}`, { headers: auth });
+    const { changes } = (await (await get('')).json()) as { changes: { files: { items: { path: string; diff: string }[] } } };
+    expect(changes.files.items).toContainEqual(expect.objectContaining({ path: 'README.md', diff: 'whole' }));
+    expect(await (await get('/diff?path=README.md')).json()).toEqual({ patch: expect.stringContaining('\n-Every webhook'), cut: false });
+    expect((await get('/diff?path=nope')).status).toBe(404);
+    expect((await get('/diff')).status).toBe(400);
+  });
+
   it('returns one goal for the inspector', async () => {
     const { app } = await setup();
     const res = await app.request('/api/jobs/job-1/goals/job-1.1', { headers: auth });
@@ -94,26 +79,29 @@ describe('control plane API', () => {
     expect(body.events.length).toBeGreaterThan(3);
   });
 
-  it('streams a job: replays from Last-Event-ID, then follows new events live', async () => {
+  it('streams a job: replays from shortly before Last-Event-ID, then follows new events live, late ones too', async () => {
     const { app, source, model } = await setup('running');
-    const total = model.cursor;
+    const event = (detail: string) => ({ type: 'transport-retry' as const, at: 99_000, goalId: 'job-1.3', detail });
+    for (const seq of [5_000, 5_002]) source.push(event(`provider ${seq}`), seq);
+    await model.sync();
     const ctrl = new AbortController();
     controllers.push(ctrl);
     const res = await app.request('/api/jobs/job-1/stream', {
-      headers: { ...auth, 'last-event-id': String(total - 2) },
+      headers: { ...auth, 'last-event-id': '5001' },
       signal: ctrl.signal,
     });
     expect(res.headers.get('content-type')).toContain('text/event-stream');
 
-    const pending = readSse(res, 4);
-    source.push({ type: 'transport-retry', at: 99_000, goalId: 'job-1.3', detail: 'provider 529' });
+    const pending = readSse(res, 5);
+    source.push(event('newest'), 5_003);
+    source.push(event('late'), 4_999);
     await model.sync();
     const messages = await pending;
 
-    expect(messages.map((m) => m.event)).toEqual(['event', 'event', 'caught-up', 'event']);
-    expect(messages.filter((m) => m.event === 'event').map((m) => Number(m.id))).toEqual([total - 1, total, total + 1]);
-    expect(JSON.parse(messages[2]!.data)).toEqual({ seq: total });
-    expect(JSON.parse(messages[3]!.data)).toMatchObject({ seq: total + 1, event: { type: 'transport-retry' } });
+    expect(messages.map((m) => m.event)).toEqual(['event', 'event', 'caught-up', 'event', 'event']);
+    expect(messages.filter((m) => m.event === 'event').map((m) => Number(m.id))).toEqual([5_000, 5_002, 5_003, 4_999]);
+    expect(JSON.parse(messages[2]!.data)).toEqual({ seq: 5_002 });
+    expect(JSON.parse(messages[4]!.data)).toMatchObject({ seq: 4_999, event: { type: 'transport-retry', detail: 'late' } });
   });
 
   it('streams job summaries for the dashboard', async () => {

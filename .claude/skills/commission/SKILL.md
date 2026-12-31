@@ -85,8 +85,10 @@ interface CommissionInput {
   scope: string[];       // path prefixes this intent OWNS (admission checks prefix-overlap)
   budget: Budget;        // { attempts, tokens, toolCalls, wallClockMs }
   intent?: Intent;       // 'production' | 'spike' | 'characterization'  (default 'production')
-  declaredScripts?: DeclaredScripts;  // optional capability pre-check
+  declaredScripts?: DeclaredScripts;  // checks the tree must pass; entry points are verified at receive
+  optionalChecks?: string[];  // declared names the tree may use but need not pass
   repoRoot?: string;     // required iff declaredScripts present
+  external?: ExternalNeeds;  // optional files to vendor and values to look up (ADR-058)
 }
 ```
 
@@ -119,11 +121,11 @@ This skill accepts intent from three sources. Pick by what the user gives you:
 
    **On issue lifecycle:** issues are *ephemeral* — destroyed once implemented. You
    are producing a plan, not building, so **do NOT change the issue now.** Instead,
-   note in the commission artifact (a comment) which issue it came from
-   (`// from docs/issues/<slug>.md`). On a successful factory delivery the engine
-   deletes that issue and its catalog row itself (`deleteProvenanceIssue`). If the
-   work instead lands partially, or is hand-built, whoever lands it moves the issue
-   along its lifecycle in the same change
+   note in the commission artifact which issue it came from
+   (`// from docs/issues/<slug>.md`) in the spec's `provenance` field. On delivery
+   the engine moves that issue itself: deleted when all of the work landed,
+   `partially-fixed` when some of it blocked. If the work is hand-built, whoever
+   lands it moves the issue along its lifecycle in the same change
    ([docs/issues/index.md § Lifecycle](../../docs/issues/index.md)). Capture → plan
    → build → move/delete.
 
@@ -171,6 +173,15 @@ Ask only what you need; infer sensible defaults and state them. Cover:
 6. **declaredScripts** (optional) — if the commission promises specific script
    entry points (build/test/run commands), declare them so the listener
    capability-checks them at receive (missing entries bounce with zero spend).
+   Every one is an acceptance criterion: the tree is not done until it passes.
+   List any that is only a tool, such as a code generator, in `optionalChecks`.
+
+7. **external** (optional) — ask whether the outcome depends on a file somebody
+   else publishes (a form, a dataset) or on a value the world decides (a rate, a
+   limit, a published threshold). List files under `external.assets` with their
+   URL and an in-scope path, and values under `external.facts` as a question with
+   one right answer. The factory downloads and looks up only what is declared
+   here or by the plan it makes, and checks every declared one.
 
 If the intent is ambiguous in a way that changes the artifact, **ask** — do not
 guess the scope or the done-condition. A vague commission is the failure mode this

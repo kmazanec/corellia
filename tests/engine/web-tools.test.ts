@@ -16,16 +16,16 @@ import {
   webSearchTool,
   webTools,
   searchProviderConfigured,
-  classifyContentType,
-  extractText,
+  WEB_FETCH_MAX_BYTES,
+} from '../../src/engine/web-tools.js';
+import { classifyContentType, extractText } from '../../src/engine/web-extract.js';
+import { WEB_FETCH_MAX_REDIRECTS } from '../../src/engine/guarded-fetch.js';
+import {
   isBlockedAddress,
   extraBlockedHosts,
-  WEB_FETCH_MAX_BYTES,
-  WEB_FETCH_MAX_REDIRECTS,
-  type WebFetchResponse,
-  type WebFetchTransport,
   type HostResolver,
-} from '../../src/engine/web-tools.js';
+} from '../../src/engine/web-security.js';
+import type { WebFetchResponse, WebFetchTransport } from '../../src/engine/web-transport.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -50,12 +50,16 @@ interface Canned {
   body: string;
 }
 
+async function* bodyOf(text: string): AsyncIterable<Uint8Array> {
+  yield Buffer.from(text, 'utf-8');
+}
+
 function response(c: Canned): WebFetchResponse {
   const headers = new Map(Object.entries(c.headers).map(([k, v]) => [k.toLowerCase(), v]));
   return {
     status: c.status,
     headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
-    text: async () => c.body,
+    body: bodyOf(c.body),
   };
 }
 
@@ -327,6 +331,14 @@ describe('web_search — provider gating', () => {
     expect(res.ok).toBe(true);
     expect(urls[0]).toBe('https://s.example/?q=pinned%20version');
     expect(res.output).toContain('a.test');
+  });
+
+  it('web_search never shows the provider URL, whose template may hold an API key', async () => {
+    const env = { WEB_SEARCH_URL: 'https://s.example/?api_key=SEKRET&q={query}' };
+    const good = webSearchTool({ transport: stubTransport(ok('[]', 'application/json')).transport, resolve: publicResolver, env });
+    const bad = webSearchTool({ transport: stubTransport({ status: 500, headers: {}, body: '' }).transport, resolve: publicResolver, env });
+    expect((await good.execute(goal, { query: 'x' })).output).not.toContain('SEKRET');
+    expect((await bad.execute(goal, { query: 'x' })).output).not.toContain('SEKRET');
   });
 
   it('webSearchTool throws if constructed without a configured provider', () => {

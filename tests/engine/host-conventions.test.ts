@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, chmodSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadHostConventions } from '../../src/engine/host-conventions.js';
@@ -217,6 +217,16 @@ describe('loadHostConventions — failure modes (all return empty string)', () =
     writeFileSync(join(dir, 'AGENTS.md'), oversized, 'utf8');
     const result = loadHostConventions(dir);
     expect(result).toBe('');
+  });
+
+  it('a link is followed to another file in the repo, and ignored when it leaves it', () => {
+    const outside = makeTempDir();
+    writeFileSync(join(outside, 'private.md'), 'private notes\n', 'utf8');
+    const dir = makeTempDir();
+    symlinkSync(join(outside, 'private.md'), join(dir, 'AGENTS.md'));
+    writeFileSync(join(dir, 'CONVENTIONS.md'), 'use tabs\n', 'utf8');
+    symlinkSync('CONVENTIONS.md', join(dir, 'CLAUDE.md'));
+    expect(loadHostConventions(dir)).toContain('use tabs');
   });
 
   it('nonexistent repoRoot → returns empty string, does not throw', () => {

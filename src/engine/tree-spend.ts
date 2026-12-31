@@ -1,4 +1,6 @@
+import type { FactoryEvent } from '../contract/events.js';
 import type { Usage } from '../contract/goal.js';
+import type { FinishedSplit } from '../flywheel/settle-splits.js';
 
 /**
  * Per-tree spend ceiling default (learning phase, ADR-017).
@@ -45,13 +47,27 @@ export interface TreeState {
    * tree, not one per branch that trips it).
    */
   ceilingEmitted?: boolean;
+  /** The splits whose children have reported, counted for the flywheel when the tree ends. */
+  splits: FinishedSplit[];
+  /**
+   * The question of an authority gate this run cannot get past, whatever a later
+   * round does (see `noteClosedGates`). The work behind it is not done, so the
+   * tree ends with the round in hand.
+   */
+  closedGate?: string;
+  /** What may be spent learning about the repo, once anything is (see `comprehensionPurse`). */
+  comprehension?: TreeState;
+  /** Why the tree may start nothing more: its credentials were refused, its job was lost, or its pull request moved. Null while it may go on. */
+  stopped?: () => Error | null;
+  /** The tree this is the purse of. What is spent from a purse is spent from its tree too. */
+  within?: TreeState;
 }
 
 export function createTreeState(
   ceilingUsd = DEFAULT_SPEND_CEILING_USD,
   deadline = Number.POSITIVE_INFINITY,
 ): TreeState {
-  return { spentUsd: 0, ceilingUsd, deadline };
+  return { spentUsd: 0, ceilingUsd, deadline, splits: [] };
 }
 
 /**
@@ -63,6 +79,7 @@ export function hasReachedTreeDeadline(treeState: TreeState, now: number): boole
 }
 
 export function debitTreeState(treeState: TreeState, usage: Usage): void {
+  if (treeState.within !== undefined) debitTreeState(treeState.within, usage);
   if (usage.costUsd !== undefined) {
     treeState.spentUsd += usage.costUsd;
     return;
@@ -75,6 +92,18 @@ export function debitTreeState(treeState: TreeState, usage: Usage): void {
   treeState.spentUsd += tokens * WORST_CASE_PRICE_PER_TOKEN;
 }
 
+/** What the calls logged in `events` count for against a ceiling, priced as {@link debitTreeState} prices them. */
+export function debitedUsd(events: readonly FactoryEvent[]): number {
+  const state = createTreeState();
+  for (const event of events) {
+    if ('usage' in event && event.usage !== undefined) debitTreeState(state, event.usage);
+  }
+  return state.spentUsd;
+}
+
 export function hasReachedSpendCeiling(treeState: TreeState): boolean {
-  return treeState.spentUsd >= treeState.ceilingUsd;
+  return (
+    treeState.spentUsd >= treeState.ceilingUsd ||
+    (treeState.within !== undefined && hasReachedSpendCeiling(treeState.within))
+  );
 }

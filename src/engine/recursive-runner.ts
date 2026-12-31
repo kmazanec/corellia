@@ -1,17 +1,19 @@
 import type { Brain } from '../contract/brain.js';
-import type { Decision, DecisionBrief } from '../contract/decision.js';
+import type { ChildPlan, Decision, DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
-import type { Goal, Usage } from '../contract/goal.js';
+import type { Goal, Kind, Usage } from '../contract/goal.js';
 import type { CheckContext, Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { Artifact, Report } from '../contract/report.js';
-import type { RiskClass, SensitivityFact } from '../contract/risk.js';
+import type { SensitivityFact } from '../contract/risk.js';
 import type { ToolBroker } from '../contract/tool.js';
 import { createAttemptRunner } from './attempt/loop.js';
+import { noteClosedGates, type GateAuthority } from './authority-gate.js';
 import {
   ceilingReachedOnce,
   ceilingReport,
+  raiseBrief,
   runBlock,
 } from './blocking.js';
 import {
@@ -19,15 +21,21 @@ import {
   type CheckpointShaMemo,
   type CheckpointVerifyGateway,
 } from './checkpoint-verify.js';
+import { affordableComprehension } from './comprehension-purse.js';
 import {
   resolveDecisionPhase,
   type DecisionPhaseResult,
 } from './decision/phase.js';
 import { enterGoal } from './goal-entry.js';
+import type { ExternalWorld } from './external/world.js';
+import type { RoundChecks } from './milestone/round-assessment.js';
 import type { EngineKnowledge } from './options.js';
+import { memoryRoutingFor, routeReportMemory } from './report-memory.js';
+import { blockedReport } from './reports.js';
 import { runSplitDispatch } from './split-dispatch.js';
 import { createSplitRunner } from './split-runner.js';
 import { fsRegionScanner } from './region-scanner.js';
+import { emptyTargetShape, isEmptyTarget } from './decision/scaffold-first.js';
 import {
   debitTreeState,
   hasReachedSpendCeiling,
@@ -67,13 +75,16 @@ export function createRecursiveRunner(deps: {
   goldenCapture: boolean;
   enforceToolCallBudget: boolean;
   sensitivity: readonly SensitivityFact[];
-  onGate: ((goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>) | undefined;
+  onGate: GateAuthority | undefined;
   onBrief: () => ((brief: DecisionBrief) => Promise<BriefResolution>) | undefined;
   patterns: PatternStore | undefined;
   knowledge: EngineKnowledge | undefined;
   effectiveBroker: () => ToolBroker | undefined;
   activeWorktree: () => TreeWorktree | undefined;
+  externalWorld: () => ExternalWorld | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
+  /** How a round's acceptance criteria are run; omit to run them in the sandbox. */
+  roundChecks?: RoundChecks;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
   decideSkillBlock: (goalType: string) => string | undefined;
@@ -94,6 +105,9 @@ async function runRecursiveGoal(
   goal: Goal,
   treeState: TreeState,
 ): Promise<Report> {
+  const stopped = treeState.stopped?.();
+  if (stopped) return blockedReport(stopped.message);
+
   const entry = await enterRecursiveGoal(deps, goal, treeState);
   if (entry.kind === 'ceiling') {
     return runCeilingReport(deps, goal, treeState);
@@ -126,7 +140,7 @@ function enterRecursiveGoal(
     now: deps.now,
     sensitivity: deps.sensitivity,
     onGate: deps.onGate,
-    onBrief: deps.onBrief(),
+    onBrief: noteClosedGates(deps.onBrief(), treeState, 'entry'),
     hasReachedCeiling: () => hasReachedSpendCeiling(treeState),
   });
 }
@@ -172,13 +186,13 @@ function dispatchDecision(
   }
 }
 
-function runSatisfyDecision(
+async function runSatisfyDecision(
   deps: RecursiveRunnerDeps,
   goal: Goal,
   treeState: TreeState,
   decision: ReadySatisfyDecision,
 ): Promise<Report> {
-  return createAttemptRunner({
+  const report = await createAttemptRunner({
     registry: deps.registry,
     brain: deps.brain,
     store: deps.store,
@@ -188,11 +202,11 @@ function runSatisfyDecision(
     checkContextFor: deps.checkContextFor,
     sensitivity: deps.sensitivity,
     onGate: deps.onGate,
-    onBrief: deps.onBrief,
+    onBrief: () => noteClosedGates(deps.onBrief(), treeState, 'emission'),
     enforceToolCallBudget: deps.enforceToolCallBudget,
     goldenCapture: deps.goldenCapture,
     persistLeafKnowledge: deps.persistLeafKnowledge,
-    runBlock: (blockGoal, brief) => runBlockFor(deps, blockGoal, brief),
+    runBlock: (blockGoal, brief, memoriesUsed) => runBlockFor(deps, blockGoal, brief, memoriesUsed),
     ceilingReport: (ceilingGoal, ceilingTreeState) =>
       runCeilingReport(deps, ceilingGoal, ceilingTreeState),
   }).runAttemptLoop({
@@ -203,6 +217,12 @@ function runSatisfyDecision(
     entryRisk: decision.entry.entryRisk,
     treeState,
   });
+  // A leaf's memory streams are routed at its parent's integrate edge. A root has
+  // no parent, so what it used and learned is routed here.
+  if (goal.parentId === null) {
+    await routeReportMemory(goal, report, memoryRoutingFor(deps, treeState, deps.activeWorktree()?.repoRoot));
+  }
+  return report;
 }
 
 function runSplitDecision(
@@ -211,14 +231,14 @@ function runSplitDecision(
   treeState: TreeState,
   decision: ReadySplitDecision,
 ): Promise<Report> {
-  const splitRunner = createSplitRunnerFor(deps);
+  const splitRunner = createSplitRunnerFor(deps, treeState, decision.entry.typeDef.kind);
   return runSplitDispatch({
     goal,
     typeDef: decision.entry.typeDef,
     decision: decision.decision,
     terracedLoserFindings: decision.terracedLoserFindings,
-    goalShape: decision.goalShape,
-    patterns: deps.patterns,
+    pattern: decision.pattern,
+    splits: treeState.splits,
     store: deps.store,
     now: deps.now,
     runMilestone: (children) => splitRunner.runMilestone(goal, children, treeState),
@@ -227,7 +247,7 @@ function runSplitDecision(
   });
 }
 
-function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
+function createSplitRunnerFor(deps: RecursiveRunnerDeps, tree: TreeState, kind: Kind) {
   return createSplitRunner({
     memory: deps.memory,
     registry: deps.registry,
@@ -237,15 +257,20 @@ function createSplitRunnerFor(deps: RecursiveRunnerDeps) {
     ...(deps.sharedStore !== undefined ? { sharedStore: deps.sharedStore } : {}),
     now: deps.now,
     activeWorktree: deps.activeWorktree,
+    externalWorld: deps.externalWorld,
     factsForRegions: deps.knowledge?.factsForRegions,
     headSha: deps.knowledge?.headSha,
-    checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),
+    // A goal that learns relies on no artifact, so it has none to keep fresh.
+    checkpointKnowledge: kind === 'learn' ? undefined : checkpointGatewayFrom(knowledgeWithinMeans(deps, tree)),
     checkpointShaMemo: deps.checkpointShaMemo,
     regionScanner: fsRegionScanner(),
     checkContextFor: deps.checkContextFor,
+    roundChecks: deps.roundChecks,
     persistLeafKnowledge: deps.persistLeafKnowledge,
     runChild: deps.runChild,
     decideSkillBlock: deps.decideSkillBlock,
+    raiseBrief: (goal, brief) =>
+      raiseBrief({ goal, brief, store: deps.store, now: deps.now, onBrief: deps.onBrief() }),
     ceilingReachedOnce: (goal, treeState) =>
       ceilingReachedOnce({
         goal,
@@ -264,6 +289,8 @@ async function decideGoal(
   entry: Extract<Awaited<ReturnType<typeof enterGoal>>, { kind: 'ready' }>,
 ) {
   const brainConfig = (deps.brain as { config?: { modelByTier?: Record<string, string> } }).config;
+  const emptyTarget = isEmptyTarget(goal, deps.activeWorktree());
+  const knowledge = knowledgeWithinMeans(deps, treeState);
   const decision = await resolveDecisionPhase({
     goal,
     typeDef: entry.typeDef,
@@ -276,12 +303,14 @@ async function decideGoal(
     goldenCapture: deps.goldenCapture,
     ...(brainConfig !== undefined ? { brainConfig } : {}),
     skillForGoalType: deps.decideSkillBlock,
-    repoShapeForGoal: deps.repoShapeHint,
+    repoShapeForGoal: emptyTarget ? emptyTargetShape : deps.repoShapeHint,
+    emptyTarget,
     ...(deps.activeWorktree()?.repoRoot !== undefined
       ? { repoRoot: deps.activeWorktree()!.repoRoot }
       : {}),
-    ...(deps.knowledge !== undefined ? { knowledge: deps.knowledge } : {}),
-    checkpointKnowledge: checkpointGatewayFrom(deps.knowledge),
+    // An empty repo has nothing to comprehend, so the coverage gate has nothing to ask for.
+    ...(knowledge !== undefined && !emptyTarget ? { knowledge } : {}),
+    checkpointKnowledge: checkpointGatewayFrom(knowledge),
     checkpointShaMemo: deps.checkpointShaMemo,
     debitUsage: (usage: Usage) => debitTreeState(treeState, usage),
     hasReachedCeiling: () => hasReachedSpendCeiling(treeState),
@@ -291,6 +320,15 @@ async function decideGoal(
     : decision;
 }
 
+type AffordableKnowledge = EngineKnowledge & { affordable: (plans: ChildPlan[]) => ChildPlan[] };
+
+/** The knowledge wiring, starting only what the tree has the money and time to learn. */
+function knowledgeWithinMeans(deps: RecursiveRunnerDeps, tree: TreeState): AffordableKnowledge | undefined {
+  return deps.knowledge === undefined
+    ? undefined
+    : { ...deps.knowledge, affordable: (plans) => affordableComprehension(tree, plans, deps.now()) };
+}
+
 /**
  * The checkpoint verify-on-read gateway is the freshness slice of the full
  * knowledge wiring: re-read facts (`query`/`headSha`) and, on drift, self-validate
@@ -298,7 +336,7 @@ async function decideGoal(
  * checkpoint, so the decide and integrate edges run exactly as before.
  */
 function checkpointGatewayFrom(
-  knowledge: EngineKnowledge | undefined,
+  knowledge: AffordableKnowledge | undefined,
 ): CheckpointVerifyGateway | undefined {
   return knowledge === undefined
     ? undefined
@@ -307,6 +345,7 @@ function checkpointGatewayFrom(
         headSha: knowledge.headSha,
         validate: knowledge.validate,
         mintComprehension: knowledge.mintComprehension,
+        affordable: knowledge.affordable,
       };
 }
 
@@ -318,6 +357,7 @@ function runBlockFor(
   deps: RecursiveRunnerDeps,
   goal: Goal,
   brief: DecisionBrief,
+  memoriesUsed: string[] = [],
 ): Promise<Report> {
   return runBlock({
     goal,
@@ -325,6 +365,7 @@ function runBlockFor(
     store: deps.store,
     now: deps.now,
     onBrief: deps.onBrief(),
+    memoriesUsed,
   });
 }
 

@@ -36,11 +36,15 @@ export async function checkpointVerifyArtifacts(params: {
   const validatedOk = new Set<KnowledgeCategory>();
   const refreshedCategories = new Set<KnowledgeCategory>();
 
+  const { repo } = params.knowledge;
+  const filedUnder = repo !== undefined ? { repo } : {};
+
   for (const artifact of params.knowledge.artifacts) {
     if (artifact.generatedAtSha === params.knowledge.headSha) continue;
 
     const fullArtifact: KnowledgeArtifact = {
       repoRoot: params.repoRoot,
+      ...filedUnder,
       category: artifact.category,
       generatedAtSha: artifact.generatedAtSha,
       confidence: 'medium',
@@ -55,6 +59,7 @@ export async function checkpointVerifyArtifacts(params: {
         at: params.now(),
         goalId: params.goal.id,
         repoRoot: params.repoRoot,
+        ...filedUnder,
         category: artifact.category,
         sha: artifact.generatedAtSha,
         outcome: 'stale-validated',
@@ -69,6 +74,7 @@ export async function checkpointVerifyArtifacts(params: {
       at: params.now(),
       goalId: params.goal.id,
       repoRoot: params.repoRoot,
+      ...filedUnder,
       category: artifact.category,
       sha: artifact.generatedAtSha,
       outcome: 'invalid',

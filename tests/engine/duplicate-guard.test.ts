@@ -536,3 +536,60 @@ describe('duplicate guard — write_file invalidates guard for written path (AC 
     expect((r3Event as { outcome: string } | undefined)?.outcome).toBe('ran');
   });
 });
+
+// ---------------------------------------------------------------------------
+// A repeat is a duplicate only while its earlier answer still holds
+// ---------------------------------------------------------------------------
+
+describe('duplicate guard — a repeat whose earlier answer no longer holds runs again', () => {
+  /** Run the calls one step at a time and return the ids that reached the broker. */
+  async function dispatched(calls: ToolCall[], results: ToolResult[]): Promise<string[]> {
+    const broker = new FakeBroker(results, new MemoryEventStore());
+    const engine = new Engine({
+      registry: buildRegistry([toolGrantedType()]),
+      brain: scriptedStepBrain([...calls.map((call) => toolCallsStep(call)), artifactStep()]),
+      store: new MemoryEventStore(),
+      memory: new NoopMemoryView(),
+      broker,
+    });
+    await engine.run(makeGoalWithBudget(20));
+    return broker.calls.map(({ call }) => call.id);
+  }
+
+  const list = (id: string, path: string): ToolCall => ({ id, name: 'list_dir', args: { path } });
+  const readRange = (id: string, path: string): ToolCall => ({
+    id,
+    name: 'read_file',
+    args: { path, offset: 10, limit: 5 },
+  });
+
+  it('a read that failed may be asked again', async () => {
+    const failed: ToolResult = { callId: 'r1', ok: false, output: 'ENOENT' };
+    expect(await dispatched([readCall('r1', 'src/a.ts'), readCall('r2', 'src/a.ts')], [failed, successResult('r2')]))
+      .toEqual(['r1', 'r2']);
+  });
+
+  it('a ranged read of a file runs again after the file is written', async () => {
+    expect(
+      await dispatched(
+        [readRange('r1', 'src/a.ts'), writeCall('w1', './src/a.ts'), readRange('r2', 'src/a.ts')],
+        [successResult('r1'), successResult('w1'), successResult('r2')],
+      ),
+    ).toEqual(['r1', 'w1', 'r2']);
+  });
+
+  it('a directory listing runs again after any write, and a read of another file does not', async () => {
+    expect(
+      await dispatched(
+        [
+          list('l1', 'src'),
+          readRange('r1', 'src/b.ts'),
+          writeCall('w1', 'src/a.ts'),
+          list('l2', 'src'),
+          readRange('r2', 'src/b.ts'),
+        ],
+        [successResult('l1'), successResult('r1'), successResult('w1'), successResult('l2'), successResult('r2')],
+      ),
+    ).toEqual(['l1', 'r1', 'w1', 'l2']);
+  });
+});

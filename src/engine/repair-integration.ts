@@ -2,8 +2,8 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { MemoryView } from '../contract/memory.js';
-import type { Report } from '../contract/report.js';
-import type { Finding, Verdict } from '../contract/verdict.js';
+import type { Artifact, Report } from '../contract/report.js';
+import { isJudged, type Finding, type Verdict } from '../contract/verdict.js';
 import {
   appendChildSpawnedEvents,
   buildSplitChildGoals,
@@ -21,6 +21,7 @@ import {
  */
 
 const REPAIR_LOCAL_ID = 'repair-integration';
+const MAX_LISTED_FILES = 60;
 
 export interface IntegrationRepairOutcome {
   /** Whether a repair child was spawned and run (the cue for the caller to re-judge). */
@@ -32,10 +33,11 @@ export interface IntegrationRepairOutcome {
  * repairable when it carries at least one gating finding and NONE of its findings
  * is `escalated`. An escalated finding needs a frozen-contract change or a
  * re-architecture — the human's call, not a fixer's — so it skips the rung
- * straight to block, exactly as the verdict contract prescribes.
+ * straight to block, exactly as the verdict contract prescribes. A stand-in for a
+ * verdict found nothing, so it leaves nothing to fix.
  */
 export function isRepairableIntegrationVerdict(verdict: Verdict | undefined): boolean {
-  if (verdict === undefined || verdict.pass) return false;
+  if (verdict === undefined || verdict.pass || !isJudged(verdict)) return false;
   if (verdict.findings.some((finding) => finding.escalated === true)) return false;
   return verdict.findings.some((finding) => finding.gating);
 }
@@ -53,6 +55,8 @@ export async function repairIntegration(params: {
   goal: Goal;
   verdict: Verdict | undefined;
   children: ChildPlan[];
+  /** The work the judge failed. */
+  assembled: Artifact | null;
   memory: MemoryView;
   store: EventStore;
   now: () => number;
@@ -63,7 +67,7 @@ export async function repairIntegration(params: {
   }
   const verdict = params.verdict!;
 
-  const repairPlan = integrationRepairPlan(params.goal, verdict, params.children);
+  const repairPlan = integrationRepairPlan(params.goal, verdict, params.children, params.assembled);
   const [repairGoal] = await buildSplitChildGoals({
     parent: params.goal,
     children: [repairPlan],
@@ -99,12 +103,13 @@ function integrationRepairPlan(
   goal: Goal,
   verdict: Verdict,
   children: ChildPlan[],
+  assembled: Artifact | null,
 ): ChildPlan {
   return {
     localId: REPAIR_LOCAL_ID,
     type: 'implement',
     title: `Repair integration seam for "${goal.title}"`,
-    spec: { description: repairDescription(goal, verdict) },
+    spec: { description: repairDescription(goal, verdict) + assembledFiles(assembled) },
     dependsOn: [],
     scope: unionScope(children),
     budgetShare: 1,
@@ -142,6 +147,15 @@ function repairDescription(goal: Goal, verdict: Verdict): string {
     `localized fixes below and leave the rest of the assembled work intact.\n\n` +
     `Integration findings:\n${findingsBlock}`
   );
+}
+
+/** Where the assembled work is: findings often name a file without its directory. */
+function assembledFiles(assembled: Artifact | null): string {
+  const paths = (assembled?.files ?? []).map((file) => file.path);
+  if (paths.length === 0) return '';
+  const listed = paths.slice(0, MAX_LISTED_FILES).map((path) => `- ${path}`);
+  if (paths.length > listed.length) listed.push(`- and ${paths.length - listed.length} more`);
+  return `\n\nThe assembled work changed these files:\n${listed.join('\n')}`;
 }
 
 function renderFinding(finding: Finding): string {

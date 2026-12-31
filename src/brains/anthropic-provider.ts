@@ -60,7 +60,7 @@ export function directModelId(openRouterId: string): string {
  *    request `model`, and the direct API rejects an `anthropic/`-prefixed id.
  *  - `wire: 'anthropic'` → the Messages API codec.
  *  - `endpoint` → api.anthropic.com with `apiKeyEnv: ANTHROPIC_API_KEY`, so the
- *    brain reads the direct key at the fetch site (the OpenRouter key is not used).
+ *    brain sends the direct key from the same `env` (the OpenRouter key is not used).
  *
  * `pins` (the `modelByTier` map) are remapped in lockstep: a band pinned to an
  * Anthropic id gets the direct id, so the brain's pin lookup still finds the row.

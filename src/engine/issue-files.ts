@@ -11,6 +11,7 @@ import {
   type IssueKind,
   type IssueSeverity,
 } from '../library/issue-backlog.js';
+import { isIssueSlug } from '../library/issue-provenance.js';
 
 export const REQUIRED_ISSUE_FIELDS = [
   'slug', 'title', 'description', 'tags', 'kind', 'severity',
@@ -28,6 +29,8 @@ export type IssueFileArgs = {
   evidence: string;
   proposedDirection: string;
   acceptanceHint: string;
+  /** The paths the work would touch, so the issue can be commissioned as filed. */
+  scope?: string[];
 };
 
 type ParseResult =
@@ -87,8 +90,16 @@ function parseIssueFileArgs(args: Record<string, unknown>): ParseResult {
   }
 
   const slug = String(args['slug']);
-  if (!/^[a-zA-Z0-9][-a-zA-Z0-9]*$/.test(slug)) {
+  if (!isIssueSlug(slug)) {
     return { ok: false, error: '"slug" must be a safe kebab-case identifier (alphanumeric + hyphens, no leading hyphen)' };
+  }
+
+  const scope = args['scope'];
+  if (scope !== undefined) {
+    const scopeError = validateStringList('scope', scope);
+    if (scopeError !== null) {
+      return { ok: false, error: scopeError };
+    }
   }
 
   return {
@@ -104,6 +115,7 @@ function parseIssueFileArgs(args: Record<string, unknown>): ParseResult {
       evidence: String(args['evidence']),
       proposedDirection: String(args['proposedDirection']),
       acceptanceHint: String(args['acceptanceHint']),
+      ...(scope !== undefined ? { scope: scope as string[] } : {}),
     },
   };
 }
@@ -112,7 +124,7 @@ function validateRequiredFields(args: Record<string, unknown>): string | null {
   for (const field of REQUIRED_ISSUE_FIELDS) {
     const value = args[field];
     if (field === 'tags') {
-      const tagsError = validateTags(value);
+      const tagsError = validateStringList('tags', value);
       if (tagsError !== null) {
         return tagsError;
       }
@@ -125,13 +137,13 @@ function validateRequiredFields(args: Record<string, unknown>): string | null {
   return null;
 }
 
-function validateTags(value: unknown): string | null {
+function validateStringList(field: string, value: unknown): string | null {
   if (!Array.isArray(value) || value.length === 0) {
-    return '"tags" must be a non-empty array of strings';
+    return `"${field}" must be a non-empty array of strings`;
   }
-  for (const tag of value) {
-    if (typeof tag !== 'string' || tag.length === 0) {
-      return 'each tag in "tags" must be a non-empty string';
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length === 0) {
+      return `each entry in "${field}" must be a non-empty string`;
     }
   }
   return null;
@@ -157,11 +169,12 @@ function renderFrontmatter(args: IssueFileArgs): string {
     'type: issue',
     `title: ${yamlValue(args.title)}`,
     `description: ${yamlValue(args.description)}`,
-    `tags: ${yamlTags(args.tags)}`,
+    `tags: ${yamlList(args.tags)}`,
     `timestamp: ${new Date().toISOString()}`,
     'status: open',
     `kind: ${args.kind}`,
     `severity: ${args.severity}`,
+    ...(args.scope !== undefined ? [`scope: ${yamlList(args.scope)}`] : []),
     '---',
   ].join('\n');
 }
@@ -269,8 +282,8 @@ function yamlValue(raw: string): string {
   return raw;
 }
 
-function yamlTags(tags: string[]): string {
-  return `[${tags.join(', ')}]`;
+function yamlList(items: string[]): string {
+  return `[${items.join(', ')}]`;
 }
 
 function errorMessage(err: unknown): string {

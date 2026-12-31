@@ -58,20 +58,21 @@ event) attaches that outcome to the run's captured candidates, and the
 >   it (an operator, a future PR-merge listener). Rendered in the log viewer
 >   (`src/eventlog/render.ts`).
 > - **CLI:** `corellia label <tree> <outcome> [--note ...] [--source ...] [<path>]`
->   appends one `golden-label` to the store the daemon writes
->   (`src/eventlog/label-cli.ts`, dispatched from `scripts/corellia.ts`). The tree
->   ref is the `goalId` every `golden-candidate` already carries.
-> - **Projection join:** `goldenCandidates` (`src/eventlog/projections.ts`) now
->   joins each candidate to its tree's `golden-label` by `goalId` (last label
->   wins, so a re-label corrects), exposing `candidate.label`. A companion
->   `labeledGoldenCandidates` returns only the labeled pairs — the curation-ready
->   set.
+>   appends one `golden-label` to the named JSONL file, else to the store the
+>   daemon and its workers write, Postgres included (`src/eventlog/label-cli.ts`,
+>   dispatched from `scripts/corellia.ts`). The tree ref is a goal id, usually the
+>   root's.
+> - **Projection join:** `goldenCandidates` (`src/eventlog/projections.ts`) joins
+>   each candidate to the label on its own goal, else on its nearest labelled
+>   ancestor (last label on a goal wins, so a re-label corrects), exposing
+>   `candidate.label`. A companion `labeledGoldenCandidates` returns only the
+>   labeled pairs — the curation-ready set.
 >
-> **Deviation from the sketch:** labels are keyed by `goalId` (the tree/candidate
-> reference the log already uses everywhere) rather than a synthetic
-> `candidateRef` — a tree's candidates and its outcome share one join key, so one
-> `label <tree>` command labels every candidate that tree produced, which is the
-> unit an operator actually knows about at merge time. The PR-merge listener path
+> **Deviation from the sketch:** labels are keyed by `goalId` (the reference the
+> log already uses everywhere) rather than a synthetic `candidateRef`. A label
+> covers the goal's whole subtree, by recorded parentage, so one `label <root>`
+> command labels every candidate that tree produced, which is the unit an operator
+> actually knows about at merge time. The PR-merge listener path
 > is left as the future `source` (the event and projection already accept it); only
 > the human-verdict CLI writer is built now.
 >
@@ -85,3 +86,12 @@ event) attaches that outcome to the run's captured candidates, and the
 > confirming proof.
 
 **2026-09-23 — fixed-pending-live-proof.** Backlog audit (2026-09-23): the fix note above was landed on main but the status was never moved off `open`. Remaining proof: an operator labelling real golden candidates from a merged/rejected PR.
+
+**2026-12-30 — fixed-pending-live-proof.** Two gaps closed. `corellia label` always
+opened a JSONL file, so it could not label the Postgres log that workers write; it
+now uses the daemon's store selection (`openEventLog` in `src/daemon/config.ts`).
+And the projection joined by exact goal id, so labelling a root missed every
+verdict recorded on its descendants; a label now covers the subtree unless a nearer
+one overrides it (`src/eventlog/golden-labels.ts`). Proved in
+`tests/eventlog/label-cli.test.ts`, against Postgres too, and
+`tests/eventlog/projections.test.ts`. The remaining proof is unchanged.

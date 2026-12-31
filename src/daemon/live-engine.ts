@@ -18,25 +18,33 @@
  *   - InMemoryEventStore (JSONL or Pg substrate is the daemon's concern;
  *     the live harness scripts supply their own store).
  *   - SandboxConfig.prBoundary: supply repoSlug when open_pr tools are needed
- *     (improve-factory goal type); omit for product deliver runs.
- *   - Knowledge wiring: optional; enable for eyes/comprehension runs.
+ *     (the open-pr goal type); omit for runs that never open a PR.
+ *   - Knowledge wiring: optional (ADR-065).
+ *   - semantic_search: only when CORELLIA_EMBEDDINGS_MODEL is set (ADR-057).
  *
  * @module daemon/live-engine
  */
 
 import { Engine } from '../engine/engine.js';
 import { LlmBrain } from '../brains/llm.js';
+import { houseModelKeys } from '../brains/model-env.js';
 import { openRouterConfig } from '../brains/openrouter.js';
+import type { Brain } from '../contract/brain.js';
 import { createRegistry } from '../library/registry.js';
 import { starterTypes } from '../library/starter-types.js';
 import {
   assembleKnowledgeWiring,
+  learnedRecorder,
   rebindKnowledgeScan,
   type SandboxConfig,
 } from '../engine/assembly.js';
-import { projectMemory, unionMemoryViews } from '../eventlog/projections.js';
-import { buildSharedStore } from './config.js';
+import { watchKeys } from '../credentials/watched-keys.js';
+import type { JobBinding } from '../engine/options.js';
+import { memoryViewOver } from '../memory/ledger.js';
+import { buildExternalAccess, buildSharedStore } from './config.js';
+import { semanticSearchFromEnv } from './semantic-search.js';
 import type { EventStore } from '../contract/events.js';
+import type { GoalTypeDef } from '../contract/goal-type.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { FetchTransport } from '../engine/pr-tools.js';
 import { extractRepoSlug } from '../engine/pr-tools.js';
@@ -52,6 +60,30 @@ import { execFileSync } from 'node:child_process';
 export function buildLiveRegistry() {
   const types = rebindKnowledgeScan(starterTypes());
   return { registry: createRegistry(types), types };
+}
+
+// ── Brain ──────────────────────────────────────────────────────────────────────
+
+/**
+ * The brain a live engine thinks with, on the model keys and settings in `env`.
+ *
+ * @throws If OPENROUTER_API_KEY is missing from `env`.
+ */
+export function buildLiveBrain(env: NodeJS.ProcessEnv = process.env, fetchImpl?: typeof fetch): Brain {
+  const { types } = buildLiveRegistry();
+  // The names a split may use for its children. Judges are left out: the engine
+  // runs them at the edges, never as goals.
+  const childTypes = types.filter((t) => t.kind !== 'judge').map((t) => t.name);
+  return new LlmBrain(
+    { ...openRouterConfig(env), ...(fetchImpl !== undefined ? { fetchImpl } : {}) },
+    childTypes,
+  );
+}
+
+/** The operator's own brain, for one run: a key they have since replaced or topped up is tried again by the next. */
+function operatorRun(): JobBinding {
+  const keys = watchKeys(houseModelKeys(process.env), 'factory');
+  return { brain: buildLiveBrain(process.env, keys.fetch), refusal: keys.refusal };
 }
 
 // ── Options ────────────────────────────────────────────────────────────────────
@@ -70,10 +102,13 @@ export interface LiveEngineOptions {
   sharedStore?: EventStore;
   /** SandboxConfig for the target repo. Must include repoRoot. */
   sandbox: SandboxConfig;
+  /** The brain to think with; defaults to {@link buildLiveBrain} on the process environment. */
+  brain?: Brain;
   /**
-   * When true, enable the knowledge COVERAGE GATE (comprehension minting, artifact
-   * persist). Enable for comprehension / eyes runs; disable for deliver / implement
-   * runs where coverage is not the goal.
+   * When true, enable the knowledge COVERAGE GATE over the checkout in `sandbox`:
+   * a split waits for a map of what it does not know about the repo. An engine
+   * whose checkout changes with each job is given its gate with the job instead
+   * (`Engine.bindJob`). What a learn goal learns is recorded either way.
    *
    * Note this is the gate only. The five read-only retrieval TOOLS (find_symbol,
    * find_exemplar, conventions_for, stack_versions, impact) are a per-leaf
@@ -96,11 +131,21 @@ export interface LiveEngineOptions {
   fetchTransport?: FetchTransport;
   /**
    * The split-memo pattern store (the flywheel). When supplied, the decide path
-   * consults it — walking a trusted memo verbatim and recording split outcomes —
-   * so recurring structure compounds into reusable memos. Omit to disable the
+   * shows the brain the split that has worked for goals of this shape, holds it to
+   * a signed one, and counts how each tree's splits ended. Omit to disable the
    * flywheel (every split is derived fresh). The daemon supplies buildPatternStore().
    */
   patterns?: PatternStore;
+}
+
+/**
+ * A sandbox with the tools every live tree has: the read-only retrieval tools,
+ * and the outside world as the operator's environment allows it. The tools are a
+ * per-leaf capability, grant-checked on each call, so having them is not the
+ * coverage gate, which {@link LiveEngineOptions.knowledge} turns on.
+ */
+export function withLiveTools(sandbox: SandboxConfig): SandboxConfig {
+  return { ...sandbox, knowledge: true, external: { ...buildExternalAccess(), ...sandbox.external } };
 }
 
 // ── Builder ────────────────────────────────────────────────────────────────────
@@ -111,7 +156,8 @@ export interface LiveEngineOptions {
  * Call this from live harness scripts and from a live daemon entrypoint that
  * needs real LLM processing. The result is a fully wired Engine that:
  *
- *   1. Uses LlmBrain via OpenRouter (OPENROUTER_API_KEY must be set).
+ *   1. Uses LlmBrain via OpenRouter (OPENROUTER_API_KEY must be set), unless
+ *      given a brain.
  *   2. Opens git worktrees under targetRepo/.corellia/worktrees/ for sandboxed runs.
  *   3. Registers push_branch + open_pr when prBoundary is configured.
  *   4. Optionally enables the knowledge coverage gate.
@@ -120,25 +166,18 @@ export interface LiveEngineOptions {
  * For the daemon's null stub replacement, see daemon.ts's buildNullEngine()
  * comment — this builder is the intended production replacement.
  *
- * @throws If OPENROUTER_API_KEY is missing from the environment.
+ * @throws If no brain is given and OPENROUTER_API_KEY is missing from the environment.
  */
 export function buildLiveEngine(opts: LiveEngineOptions): Engine {
-  const { registry, types } = buildLiveRegistry();
-  const brain = new LlmBrain(openRouterConfig(), types.map((t) => t.name));
+  const { registry } = buildLiveRegistry();
+  const brain = opts.brain ?? buildLiveBrain();
 
   // The shared store holds the compounding type/global layers (ADR-049); the
-  // per-project store holds the project layer. Retrieval unions both views so a
-  // child sees this repo's project memory plus its goal-type's type namespace and
-  // the global layer — with provenance and layer labels intact per view.
+  // per-project store holds the project layer. Retrieval reads both, so a child
+  // sees this repo's project memory plus its goal-type's type namespace and the
+  // global layer, each labeled with its layer and provenance.
   const sharedStore = opts.sharedStore ?? buildSharedStore().store;
-
-  const memory = {
-    query: async (topic: string, scope: string[], ctx?: import('../contract/memory.js').MemoryQueryContext) =>
-      unionMemoryViews(
-        projectMemory(await opts.store.list()),
-        projectMemory(await sharedStore.list()),
-      ).query(topic, scope, ctx),
-  };
+  const memory = memoryViewOver([opts.store, sharedStore]);
 
   const engineOpts = {
     registry,
@@ -146,12 +185,16 @@ export function buildLiveEngine(opts: LiveEngineOptions): Engine {
     store: opts.store,
     sharedStore,
     memory,
-    // Always register the read-only retrieval tools in the broker. They are a
-    // per-leaf capability (grant-checked per call), not a run-mode choice, so a
-    // leaf granted retrieval.api can always use them. The coverage GATE below is
-    // the run-mode choice, kept separate behind opts.knowledge.
-    sandbox: { ...opts.sandbox, knowledge: true },
+    sandbox: withLiveTools({
+      // Whoever brings the brain holds the model keys, and so brings the index too.
+      ...(opts.brain === undefined
+        ? semanticSearchFromEnv(opts.sandbox.repoRoot, deriveRepoSlug(opts.sandbox.repoRoot))
+        : {}),
+      ...opts.sandbox,
+    }),
     goldenCapture: opts.goldenCapture ?? true,
+    recordLearned: learnedRecorder(opts.store, registry),
+    ...(opts.brain === undefined ? { bindRun: operatorRun } : {}),
     ...(opts.patterns !== undefined ? { patterns: opts.patterns } : {}),
   };
 

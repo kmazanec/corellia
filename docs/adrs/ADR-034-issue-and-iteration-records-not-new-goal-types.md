@@ -365,3 +365,32 @@ They are not runtime mechanisms and do not have goal-type contract fields.
    - A machine-readable statement of the finding-routing rule: durable design decision → ADR; unplanned/undone work → issue; how-the-build-unfolded → iteration record; one-line completed-work summary → log.
    - This is a declaration (advisory, like the existing comment-documented invariants), not a runtime check — it guides the model's behavior and is readable by any goal that consults the constitution.
    - The OKF conformance lint is the structural enforcement; the routing rule is the semantic guidance. Together they make the doc discipline a property the factory enforces, not just follows.
+
+## Amendment (2026-12-30): mechanisms (b), (c), and (d) as they run
+
+**(d) commissions, not just parses.** The parser had no caller. A slug now
+reaches it from the front door (`POST /intents` with `{ "issue": "<slug>" }`),
+from `corellia commission <slug>`, and from that command's `--queue`, which puts
+the finished commission on the job queue (`src/listener/issue-commission.ts`).
+Two parts of the contract above change:
+
+- **An issue may own its scope.** With no person in the loop there is no
+  interview to supply one, so an issue may carry an optional `scope: [path, …]`
+  frontmatter field, `file_issue` accepts it, and a caller may override it. A
+  commission with neither is refused: an empty scope means the whole repo.
+- **Refusal lists every gap at once**: missing fields, missing or placeholder
+  sections, no scope. An issue already `fixed-pending-live-proof` is refused
+  because there is nothing left to build, and a `partially-fixed` one carries its
+  `## Resolution` so landed work is not built again.
+
+**(c) keeps an issue that was partly delivered.** The contract said deletion fires
+only on a whole delivery; the code deleted on a partial one too. A partial
+delivery now moves the issue to `partially-fixed`, naming the modules that
+blocked.
+
+**(b) carries evidence.** The record holds the run's goals, spend, rounds, verdict
+counts, blockers, and pull request, projected from the event log
+(`src/eventlog/run-evidence.ts`); its log line cites the ADRs the work changed. A
+repo opts in by having `docs/iterations/`, so a product repo that keeps no such
+records gets none. The PR is opened by a goal inside the tree, before delivery is
+recorded, so the branch is pushed once more after the record is committed.

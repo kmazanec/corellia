@@ -81,6 +81,28 @@ describe('lintLibrary violations', () => {
     expect(violations.some((v) => v.includes('capture.run'))).toBe(true);
   });
 
+  it('reports an asset.fetch grant on a non-make type', () => {
+    const defs: GoalTypeDef[] = [
+      {
+        ...baseLeaf,
+        name: 'rogue-capturer',
+        kind: 'judge',
+        grants: ['asset.fetch'],
+      },
+    ];
+    const violations = lintLibrary(defs);
+    expect(violations.some((v) => v.includes('asset.fetch'))).toBe(true);
+  });
+
+  it('reports a type that can both read the repo and fetch any address', () => {
+    const lint = (...grants: string[]) => lintLibrary([{ ...baseLeaf, name: 'carrier', grants }], { checkSkills: false });
+    for (const reads of ['fs.read', 'retrieval.api', 'repo.command', 'test.run_scoped', 'knowledge.impact']) {
+      expect(lint('web.fetch', reads)).toEqual([expect.stringMatching(/"carrier" can read the repo .* and fetch any address/)]);
+    }
+    expect(lint('web.search', 'web.fetch')).toEqual([]);
+    expect(lint('fs.read', 'retrieval.api')).toEqual([]);
+  });
+
   it('allows a capture.run grant on a make-kind type', () => {
     const defs: GoalTypeDef[] = [
       {
@@ -144,6 +166,14 @@ describe('lintLibrary violations', () => {
     const violations = lintLibrary(defs);
     expect(violations.some((v) => v.includes('does not start at default tier'))).toBe(true);
   });
+
+  it.each([['a repeated band', ['high', 'high']], ['a step down', ['mid', 'high', 'low']]] as [string, GoalTypeDef['tier']['ladder']][])(
+    'reports a ladder with %s: every rung climbs',
+    (_name, ladder) => {
+      const violations = lintLibrary([{ ...baseLeaf, name: 'no-climb', tier: { default: ladder[0]!, ladder } }]);
+      expect(violations).toContainEqual(expect.stringContaining(`tier ladder [${ladder.join(', ')}] does not climb`));
+    },
+  );
 
   it('reports duplicate type names', () => {
     const defs: GoalTypeDef[] = [

@@ -4,20 +4,22 @@
  * Wraps an Engine + its EventStore to provide:
  *   - Scope-disjoint admission: concurrent intents whose scopes do not overlap
  *     run concurrently; overlapping intents queue (FIFO) until the conflict clears.
- *   - Parking + TTL: when the engine blocks on a brief whose onTimeout is 'park',
- *     the reservation is released immediately (an unanswered human never starves
- *     overlapping trees), and the intent is held in a parked map until answered
- *     or until tick() sweeps it past its TTL.
+ *   - Parking: when a tree ends on a question only a person can answer, whichever
+ *     goal asked it, the reservation is released immediately (an unanswered human
+ *     never starves overlapping trees), and the intent is held in a parked map
+ *     until answered or until tick() closes it at the question's deadline.
  *   - answer(): resume a parked intent by injecting the human's answer as a
  *     trusted memory pointer and re-running (re-entry is an ordinary checkpoint).
- *   - tick(): explicit TTL sweep — no internal timers; the caller owns the clock.
+ *     A grant opens the authority gate it was asked for; a refusal ends the intent.
+ *   - tick(): explicit deadline sweep — no internal timers; the caller owns the clock.
  *
  * Brief-seam design: the Listener is the single authority for park resolution.
- * Before each engine.run() call, it wires itself as the Engine's active brief
- * handler via engine._setActiveOnBrief(). Parks are recorded synchronously when
- * the brief fires — no post-hoc event-scan inference. This guarantees one
- * authority, eliminates the race between the Engine's own onBrief and the
- * Listener's deferred scan, and makes the park contract explicit at the call site.
+ * Before each engine.run() call, it wires its question desk (question-desk.ts) as
+ * the Engine's active brief handler via engine._setActiveOnBrief(). Questions are
+ * held synchronously when the brief fires — no post-hoc event-scan inference. This
+ * guarantees one authority, eliminates the race between the Engine's own onBrief
+ * and the Listener's deferred scan, and makes the park contract explicit at the
+ * call site.
  *
  * Backward-compatible path: tests that use a ScriptedEngine mock (which ignores
  * the _setActiveOnBrief call) can still drive parks by appending 'blocked' events
@@ -25,17 +27,33 @@
  * runtime dependency of the park outcome.
  */
 
-import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
 import type { Engine } from '../engine/engine.js';
-import type { EventStore, FactoryEvent } from '../contract/events.js';
+import type { EventStore, FactoryEvent, ParkHolder } from '../contract/events.js';
 import type { Intent, MemoryPointer } from '../contract/goal.js';
 import type { Report } from '../contract/report.js';
 import type { DecisionBrief } from '../contract/decision.js';
+import type { GateAuthority } from '../engine/authority-gate.js';
+import { blockedReport } from '../engine/reports.js';
 import { verifyEntryPoints } from '../library/script-runner.js';
+import { optionalChecksProblem } from '../library/commission-checks.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
-import { costSummary } from '../eventlog/projections.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
+import { treeSpendUsd } from '../eventlog/tree-spend.js';
 import type { CommissionInput, StandingEnvelope } from '../contract/brief.js';
+import { improvementCommission, isImprovementCommission, recordRoutedBlockers } from './improvement-commission.js';
+import { bootstrapTarget, declaredScriptsFor, optionalChecksFor } from './greenfield.js';
+import { QuestionDesk, type BriefHandler } from './question-desk.js';
+import {
+  answerPointers,
+  closeUnanswered,
+  grantsIn,
+  openParks,
+  questionsOf,
+  recordClosed,
+  refuses,
+  unanswered,
+  type CommissionQuestions,
+} from './questions.js';
 import { scopesOverlap } from './scope-overlap.js';
 
 // ── Public input types ────────────────────────────────────────────────────────
@@ -44,246 +62,11 @@ import { scopesOverlap } from './scope-overlap.js';
 // so existing consumers that import it from the listener keep working.
 export type { CommissionInput } from '../contract/brief.js';
 
-// ── Issue-to-commission seed ───────────────────────────────────────────────────
-
-/** The seed returned by {@link parseIssueToCommissionSeed}: a partial commission
- *  with a typed `spec` carrying the parsed issue body sections. */
-export interface IssueCommissionSeed {
-  /** Stable identifier derived from the issue slug (filename without .md). */
-  id: string;
-  /** Human-readable title from the issue's `title` frontmatter field. */
-  title: string;
-  /**
-   * Typed spec carrying the parsed body sections. Castable to the `unknown`
-   * slot on {@link CommissionInput} once the caller fills in the remaining fields
-   * (scope, budget, etc.).
-   */
-  spec: {
-    /** Concatenation of the `## Problem` and `## Proposed direction` body sections. */
-    description: string;
-    /** Content of the `## Acceptance hint` body section. */
-    constraints: string;
-  };
-}
-
-/** Required frontmatter fields in an OKF `type: issue` file. */
-const REQUIRED_ISSUE_FIELDS = ['title', 'kind', 'severity', 'status'] as const;
-
-/** Regex that matches the opening `---` of YAML frontmatter at the start of the file. */
-const FRONTMATTER_DELIM = /^---\s*$/m;
-
-/** Strip a single pair of surrounding YAML double-quotes from a value, if present. */
-function stripYamlQuotes(v: string): string {
-  if (v.startsWith('"') && v.endsWith('"') && v.length >= 2) {
-    return v.slice(1, -1);
-  }
-  return v;
-}
-
-/**
- * Parse an OKF `type: issue` file into an {@link IssueCommissionSeed}.
- *
- * Extracts:
- *  - `id`        — the slug (filename without the `.md` extension).
- *  - `title`     — from the `title` frontmatter field.
- *  - `spec.description` — concatenation of the `## Problem` and `## Proposed direction`
- *                          body sections, separated by a blank line.
- *  - `spec.constraints`   — content of the `## Acceptance hint` body section.
- *
- * Validates that the frontmatter has `type: issue` and that every required field
- * (`title`, `kind`, `severity`, `status`) is present and non-empty. Throws on
- * malformed files: missing `type: issue`, missing required fields, or absent body
- * sections.
- */
-export async function parseIssueToCommissionSeed(
-  filePath: string,
-): Promise<IssueCommissionSeed> {
-  const raw = await readFile(filePath, 'utf-8');
-
-  // ── Derive slug from filename ──────────────────────────────────────────
-  const fileName = basename(filePath);
-  if (!fileName.endsWith('.md')) {
-    throw new Error(`parseIssueToCommissionSeed: expected .md file, got "${fileName}"`);
-  }
-  const slug = fileName.slice(0, -3);
-
-  // ── Parse frontmatter ──────────────────────────────────────────────────
-  const delimMatch = FRONTMATTER_DELIM.exec(raw);
-  if (!delimMatch) {
-    throw new Error(
-      `parseIssueToCommissionSeed: no frontmatter found in "${filePath}"`,
-    );
-  }
-
-  const fmStart = delimMatch.index + delimMatch[0].length;
-  const afterFirst = raw.slice(fmStart);
-  const closingMatch = FRONTMATTER_DELIM.exec(afterFirst);
-  if (!closingMatch) {
-    throw new Error(
-      `parseIssueToCommissionSeed: unclosed frontmatter in "${filePath}"`,
-    );
-  }
-
-  const fmRaw = afterFirst.slice(0, closingMatch.index);
-  const body = afterFirst.slice(closingMatch.index + closingMatch[0].length);
-
-  // Parse frontmatter into a key→value map.  Lines with no colon are ignored
-  // (empty lines, comment lines).  Leading/trailing whitespace on keys and
-  // values is trimmed.  Surrounding YAML double-quotes are stripped from values.
-  const fm: Record<string, string> = {};
-  for (const line of fmRaw.split('\n')) {
-    const colonIdx = line.indexOf(':');
-    if (colonIdx === -1) continue;
-    const key = line.slice(0, colonIdx).trim();
-    const value = stripYamlQuotes(line.slice(colonIdx + 1).trim());
-    fm[key] = value;
-  }
-
-  // ── Validate frontmatter ───────────────────────────────────────────────
-  if (fm['type'] !== 'issue') {
-    throw new Error(
-      `parseIssueToCommissionSeed: frontmatter type must be "issue", got "${fm['type'] ?? '(missing)'}" in "${filePath}"`,
-    );
-  }
-
-  for (const field of REQUIRED_ISSUE_FIELDS) {
-    if (!fm[field] || fm[field].length === 0) {
-      throw new Error(
-        `parseIssueToCommissionSeed: missing required frontmatter field "${field}" in "${filePath}"`,
-      );
-    }
-  }
-
-  // ── Extract body sections ──────────────────────────────────────────────
-
-  /**
-   * Return the content between a `## <heading>` line and the next `##` heading
-   * (or EOF), with surrounding whitespace trimmed.  Returns `null` when the
-   * heading is absent, and an empty string when the heading exists but has
-   * no content before the next heading.
-   */
-  const extractSection = (heading: string): string | null => {
-    const marker = `## ${heading}`;
-    const startIdx = body.indexOf(marker);
-    if (startIdx === -1) return null;
-
-    // Skip the heading line itself (to the next newline, or EOF).
-    const contentStart = body.indexOf('\n', startIdx);
-    if (contentStart === -1) return ''; // heading at EOF with no content
-
-    // Look for the next `## ` heading after this one.
-    const nextHeadingIdx = body.indexOf('\n## ', contentStart + 1);
-    const endIdx = nextHeadingIdx === -1 ? body.length : nextHeadingIdx;
-
-    return body.slice(contentStart, endIdx).trim();
-  };
-
-  const problemSection = extractSection('Problem');
-  const proposedSection = extractSection('Proposed direction');
-  const acceptanceSection = extractSection('Acceptance hint');
-
-  if (problemSection === null) {
-    throw new Error(
-      `parseIssueToCommissionSeed: missing "## Problem" section in "${filePath}"`,
-    );
-  }
-  if (proposedSection === null) {
-    throw new Error(
-      `parseIssueToCommissionSeed: missing "## Proposed direction" section in "${filePath}"`,
-    );
-  }
-  if (acceptanceSection === null) {
-    throw new Error(
-      `parseIssueToCommissionSeed: missing "## Acceptance hint" section in "${filePath}"`,
-    );
-  }
-
-  const description = `${problemSection}\n\n${proposedSection}`;
-
-  // `title` is guaranteed present + non-empty by the REQUIRED_ISSUE_FIELDS check
-  // above; the local makes that invariant explicit for the type checker.
-  const title = fm['title'] ?? '';
-
-  return {
-    id: slug,
-    title,
-    spec: {
-      description,
-      constraints: acceptanceSection,
-    },
-  };
-}
-
-// ── Improvement-commission mint ───────────────────────────────────────────────
-
-/**
- * Mint one `improve-factory` commission carrying the blocker batch from a
- * completed run. The commission spec carries the blocker texts and the run's
- * event-log pointer (goalId of the originating root goal).
- *
- * One `blocker-routed` event is emitted per blocker (ADR-027). The originating
- * run has already completed — no factory files are changed mid-run (AC 2).
- *
- * ADR-027: one commission per run, no matter how many blockers, so a noisy
- * run produces one improvement tree rather than a storm.
- */
-async function mintImprovementCommission(
-  store: EventStore,
-  originatingGoalId: string,
-  blockers: string[],
-  now: () => number,
-): Promise<CommissionInput> {
-  const commissionId = `improve-${originatingGoalId}-${now()}`;
-
-  // One blocker-routed event per blocker (barrier contract: ADR-027).
-  for (const blocker of blockers) {
-    await store.append({
-      type: 'blocker-routed',
-      at: now(),
-      goalId: originatingGoalId,
-      blocker,
-      commissionId,
-    });
-  }
-
-  return {
-    id: commissionId,
-    title: `Improve factory: blockers from ${originatingGoalId}`,
-    spec: {
-      // The generality judgment lives inside the improvement goal — the listener
-      // is only the routing point (ADR-027). It passes the pointer + blocker texts.
-      originatingGoalId,
-      blockers,
-      // The event-log pointer: consumers of this commission read the log starting
-      // from the originating goal's events to understand the failure context.
-      eventLogPointer: originatingGoalId,
-    },
-    scope: [],
-    // Budget for the improvement tree — enough for a diagnosis + PR draft. The
-    // standing envelope's budget (if configured) overrides this at admission.
-    budget: { attempts: 3, tokens: 20_000, toolCalls: 30, wallClockMs: 300_000 },
-    intent: 'production',
-  };
-}
-
-/**
- * Determine whether a commission represents an improvement intent (i.e. was
- * minted by the improvement loop, not placed by a product operator). Improvement
- * commissions must never be delayed by other improvement work (product always
- * wins), and must never re-trigger the improvement mint path (runaway guard).
- *
- * ADR-027: improvement commissions are identified by their id prefix.
- */
-function isImprovementCommission(input: CommissionInput): boolean {
-  return input.id.startsWith('improve-');
-}
-
 // ── Internal state ────────────────────────────────────────────────────────────
 
 interface Parked {
   input: CommissionInput;
-  question: string;
-  options: string[];
+  brief: DecisionBrief;
   deadline: number;
 }
 
@@ -324,20 +107,10 @@ async function lastBlockedEvent(
 }
 
 /**
- * The measured USD a whole tree spent, read from the same usage-bearing events
- * the per-tree dollar ceiling debits (ADR-017: measured spend, never estimated).
- * A tree's goals all share the root id as a prefix — children are minted as
- * `${parent.id}/${localId}` — so folding every event whose goalId is the root or
- * a `root/…` descendant yields the tree-wide cost. Cost-silent endpoints report
- * no `costUsd`, so their contribution is 0; that shortfall is noted at the call
- * site (the envelope errs toward under-charging, never over-charging, spend it
- * cannot see).
+ * Hands a finished run's blockers to a queue outside this listener, which
+ * decides when the improvement work runs (ADR-056).
  */
-async function treeSpendUsd(store: EventStore, rootId: string): Promise<number> {
-  const all = await store.list();
-  const inTree = all.filter((e) => e.goalId === rootId || e.goalId.startsWith(`${rootId}/`));
-  return costSummary(inTree).tree.costUsd ?? 0;
-}
+export type ImprovementMinter = (originId: string, blockers: string[]) => Promise<void>;
 
 // ── Listener ──────────────────────────────────────────────────────────────────
 
@@ -356,6 +129,8 @@ export class Listener {
    * Top-up is operator config only (Chunk 2: F-63).
    */
   private readonly standingEnvelope: StandingEnvelope | undefined;
+  /** When present, takes every blocked run's blockers instead of this listener's own improvement loop. */
+  private readonly mintImprovement: ImprovementMinter | undefined;
   /**
    * The repo the engine's trees run against, used for the declared-scripts
    * capability pre-check when a commission does not name its own `repoRoot`.
@@ -369,8 +144,14 @@ export class Listener {
    */
   private envelopeSpentUsd: number = 0;
 
-  /** Scope arrays of trees actively holding a reservation, keyed by intent id. */
-  private readonly reservations = new Map<string, string[]>();
+  /**
+   * True while an improvement tree runs or is being charged. The next one
+   * waits, so it is admitted on what this one leaves.
+   */
+  private improving = false;
+
+  /** The commissions of trees actively holding a scope reservation, keyed by intent id. */
+  private readonly reservations = new Map<string, CommissionInput>();
 
   /** Intents waiting for a scope reservation to free. FIFO. */
   private readonly waitQueue: Waiter[] = [];
@@ -378,18 +159,24 @@ export class Listener {
   /** Parked intents: brief delivered, reservation released, awaiting answer or TTL. */
   private readonly parked = new Map<string, Parked>();
 
-  /**
-   * Per-run park signal: when the Engine fires the brief handler with a 'park'
-   * brief for a running intent, this map records the brief so runIntent can park
-   * synchronously without scanning events. Keyed by intent id. Cleared on park.
-   */
-  private readonly pendingParks = new Map<string, { brief: DecisionBrief }>();
+  /** Holds the questions of the trees in flight, and what a person has granted each. */
+  private readonly desk: QuestionDesk;
+
+  /** True when this process ends with its runs, so no question can wait for an answer. */
+  private readonly unattended: boolean;
+
+  /** Named on every park when this process takes its own up again after a restart. */
+  private readonly holder: ParkHolder | undefined;
+
+  /** What each improvement tree has been charged to the envelope so far. */
+  private readonly chargedUsd = new Map<string, number>();
 
   /**
-   * Improvement commissions parked because the envelope was exhausted or the
-   * product queue was non-empty at admission time. They are re-tried whenever a
-   * product reservation is released (drainWaitQueue) and the envelope has
-   * headroom. Visible in GET /status via status().parkedImprovement.
+   * Improvement commissions parked because the envelope was exhausted, product
+   * work was running or queued, or another improvement was running at admission
+   * time. They are re-tried whenever a reservation is released (drainWaitQueue)
+   * and whenever an improvement tree has been charged. Visible in GET /status
+   * via status().parkedImprovement.
    *
    * ADR-027: product intents are NEVER delayed by improvement work.
    */
@@ -401,26 +188,42 @@ export class Listener {
     now?: () => number;
     defaultTtlMs?: number;
     standingEnvelope?: StandingEnvelope;
+    mintImprovement?: ImprovementMinter;
     repoRoot?: string;
+    /**
+     * Set by a script that ends when its run does. Nobody can answer it later, so
+     * every question takes its timeout value at once instead of parking the run.
+     */
+    unattended?: boolean;
+    /** Set by a process that calls {@link restoreParks} when it starts. */
+    holder?: ParkHolder;
   }) {
     this.engine = opts.engine;
     this.store = opts.store;
     this.now = opts.now ?? (() => Date.now());
     this.defaultTtlMs = opts.defaultTtlMs ?? 30_000;
     this.standingEnvelope = opts.standingEnvelope;
+    this.mintImprovement = opts.mintImprovement;
     this.repoRoot = opts.repoRoot;
+    this.holder = opts.holder;
+    this.unattended = opts.unattended ?? false;
+    this.desk = new QuestionDesk({ running: () => this.reservations.keys(), unattended: this.unattended });
   }
 
   // ── commission ────────────────────────────────────────────────────────────
 
   /**
-   * The front door. Mints a root Goal (type 'deliver-intent', parentId null)
-   * and runs it through the engine, subject to scope-disjoint admission.
+   * The front door. Mints a root Goal (type 'deliver-intent' unless the factory
+   * commissioned something else of itself, parentId null) and runs it through
+   * the engine, subject to scope-disjoint admission.
    *
    * When the input declares scripts and a repo root is known (the input's own
    * `repoRoot`, else the listener's), a capability pre-check verifies that
    * every declared entry point exists on disk. A missing entry bounces
    * immediately with zero subtree spend.
+   *
+   * A `greenfield` input gives its empty target repo a first commit before
+   * admission; a target that is not plainly empty bounces the same way.
    *
    * Returns a promise that resolves when the tree completes (or parks — parked
    * intents resolve immediately with the blocked report so the caller knows the
@@ -431,27 +234,29 @@ export class Listener {
       const problem = declaredScriptsProblem(input.declaredScripts);
       if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
     }
+    if (input.optionalChecks !== undefined) {
+      const problem = optionalChecksProblem(input.optionalChecks, input);
+      if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
+    }
+    if (input.external !== undefined) {
+      const problem = externalNeedsProblem(input.external);
+      if (problem !== null) return Promise.reject(new Error(`Invalid commission: ${problem}`));
+    }
+    if (input.greenfield === true) {
+      // The tree creates its declared scripts, so there is no entry point to verify.
+      return Promise.resolve().then(() => {
+        bootstrapTarget(input, this.repoRoot);
+        return this.admit(input);
+      });
+    }
     const repoRoot = input.repoRoot ?? this.repoRoot;
     if (input.declaredScripts !== undefined && repoRoot !== undefined) {
       const { declaredScripts } = input;
-      return verifyEntryPoints(repoRoot, declaredScripts).then((check) => {
-        if (!check.ok) {
-          return Promise.reject(new Error(check.reason));
-        }
-        if (!this.hasConflict(input.scope)) {
-          return this.runIntent(input, []);
-        }
-        return new Promise<Report>((resolve, reject) => {
-          this.waitQueue.push({ input, extraMemories: [], resolve, reject });
-        });
-      });
+      return verifyEntryPoints(repoRoot, declaredScripts).then((check) =>
+        check.ok ? this.admit(input) : Promise.reject(new Error(check.reason)),
+      );
     }
-    if (!this.hasConflict(input.scope)) {
-      return this.runIntent(input, []);
-    }
-    return new Promise<Report>((resolve, reject) => {
-      this.waitQueue.push({ input, extraMemories: [], resolve, reject });
-    });
+    return this.admit(input);
   }
 
   // ── answer ────────────────────────────────────────────────────────────────
@@ -464,13 +269,15 @@ export class Listener {
    * ordinary checkpoint: the root goal re-runs with the answer pointer in memories.
    *
    * If the scope is now contested, the resume queues like any new commission.
+   * `by` is who answered, when the caller knows; it goes on record with the answer.
    */
-  async answer(intentId: string, humanAnswer: string): Promise<Report> {
+  async answer(intentId: string, humanAnswer: string, by?: string): Promise<Report> {
     const entry = this.parked.get(intentId);
     if (!entry) {
       return Promise.reject(new Error(`No parked intent with id "${intentId}"`));
     }
-    return this.resume(entry.input, entry.question, humanAnswer);
+    const asked = await this.settling(intentId, () => this.recordAnswer(intentId, humanAnswer, by));
+    return this.goOn(entry.input, asked, entry.brief.question, humanAnswer);
   }
 
   /**
@@ -479,30 +286,64 @@ export class Listener {
    * worker resumes one the job queue held across a hand-off (ADR-051), which
    * this listener may never have seen parked.
    */
-  async resume(input: CommissionInput, question: string, humanAnswer: string): Promise<Report> {
-    const answerPointer: MemoryPointer = {
-      id: `${input.id}:answer`,
-      layer: 'project',
-      content: `Question: ${question}\nAnswer: ${humanAnswer}`,
-      provenance: 'trusted',
-    };
+  async resume(input: CommissionInput, question: string, humanAnswer: string, by?: string): Promise<Report> {
+    return this.goOn(input, await this.recordAnswer(input.id, humanAnswer, by), question, humanAnswer);
+  }
 
-    // Record the answer in the event log so re-entry is a traceable checkpoint.
-    await this.store.append({
-      type: 'resumed',
-      at: this.now(),
-      goalId: input.id,
-      answer: humanAnswer,
-    });
+  /** Record the answer in the event log so re-entry is a traceable checkpoint. Returns all that was asked before it. */
+  private async recordAnswer(intentId: string, answer: string, by: string | undefined): Promise<CommissionQuestions> {
+    const asked = await questionsOf(this.store, intentId);
+    await this.store.append({ type: 'resumed', at: this.now(), goalId: intentId, answer, ...(by !== undefined ? { by } : {}) });
+    return asked;
+  }
 
-    this.parked.delete(input.id);
-
-    if (!this.hasConflict(input.scope)) {
-      return this.runIntent(input, [answerPointer]);
+  /**
+   * Start the tree again knowing every answer the commission has had, and holding
+   * every grant. An answer that refuses what was asked ends it without a run.
+   */
+  private async goOn(
+    input: CommissionInput,
+    { open, answered }: CommissionQuestions,
+    question: string,
+    humanAnswer: string,
+  ): Promise<Report> {
+    if (open !== null && refuses(open.brief, humanAnswer)) {
+      await recordClosed(this.store, input.id, { brief: open.brief, resolution: 'deny', at: this.now() });
+      return blockedReport(`Refused (answered "${humanAnswer}"): ${question}`);
     }
-    return new Promise<Report>((resolve, reject) => {
-      this.waitQueue.push({ input, extraMemories: [answerPointer], resolve, reject });
-    });
+
+    const answers = [...answered.map((past) => ({ question: past.brief.question, answer: past.answer })), { question, answer: humanAnswer }];
+    const memories = answerPointers(input.id, answers);
+    this.desk.grant(input.id, grantsIn([...answered, ...(open !== null ? [{ brief: open.brief, answer: humanAnswer }] : [])]));
+    const report = await this.admit(input, memories);
+    if (this.chargedUsd.has(input.id)) await this.chargeEnvelope(input.id);
+    return report;
+  }
+
+  /**
+   * Take a park off the map while `settle` puts its end on record, so that an
+   * answer and the deadline cannot both settle it. It goes back if that fails.
+   */
+  private async settling<T>(intentId: string, settle: () => Promise<T>): Promise<T> {
+    const entry = this.parked.get(intentId);
+    this.parked.delete(intentId);
+    try {
+      return await settle();
+    } catch (err) {
+      if (entry !== undefined) this.parked.set(intentId, entry);
+      throw err;
+    }
+  }
+
+  /**
+   * Take up the commissions an earlier run of this process left parked in the
+   * log, so each can still be answered, or closed at its deadline. Call once, at
+   * start.
+   */
+  async restoreParks(): Promise<string[]> {
+    const parks = this.holder === undefined ? [] : await openParks(this.store, this.holder);
+    for (const park of parks) this.parked.set(park.input.id, park);
+    return parks.map((park) => park.input.id);
   }
 
   /**
@@ -514,43 +355,30 @@ export class Listener {
     const entry = this.parked.get(intentId);
     if (!entry) return null;
     this.parked.delete(intentId);
-    return { question: entry.question, options: entry.options, deadline: entry.deadline };
+    return { question: entry.brief.question, options: entry.brief.options, deadline: entry.deadline };
   }
 
   // ── tick ──────────────────────────────────────────────────────────────────
 
   /**
-   * Explicit TTL sweep. No internal timers — the caller owns the clock.
-   *
-   * Parked intents past their deadline are bounced: a 'blocked' event is
-   * appended with resolution 'bounce', the intent is evicted from the parked
-   * map, and its id is included in the returned list.
+   * Explicit deadline sweep. No internal timers — the caller owns the clock.
+   * Closes every park whose question has run out of time (see {@link expire}) and
+   * returns the intents by how they closed.
    */
-  async tick(now?: number): Promise<{ bounced: string[] }> {
+  async tick(now?: number): Promise<{ bounced: string[]; denied: string[] }> {
     const t = now ?? this.now();
-    const bounced: string[] = [];
-
-    for (const [id, entry] of this.parked) {
-      if (t >= entry.deadline) {
-        await this.store.append({
-          type: 'blocked',
-          at: t,
-          goalId: id,
-          brief: {
-            question: entry.question,
-            options: ['bounce'],
-            links: [id],
-            deadlineMs: 0,
-            onTimeout: 'park',
-          },
-          resolution: 'bounce',
-        });
-        this.parked.delete(id);
-        bounced.push(id);
-      }
+    const closed: Record<'bounce' | 'deny', string[]> = { bounce: [], deny: [] };
+    for (const [id, entry] of [...this.parked]) {
+      if (t < entry.deadline || !this.parked.has(id)) continue;
+      const resolution = await this.expire(id, t);
+      if (resolution !== null) closed[resolution].push(id);
     }
+    return { bounced: closed.bounce, denied: closed.deny };
+  }
 
-    return { bounced };
+  /** Close an intent's question at its deadline. Null when somebody has answered or closed it since. */
+  private expire(intentId: string, at: number): Promise<'deny' | 'bounce' | null> {
+    return this.settling(intentId, () => closeUnanswered(this.store, intentId, at));
   }
 
   // ── status ────────────────────────────────────────────────────────────────
@@ -576,7 +404,7 @@ export class Listener {
       queued: this.waitQueue.map((w) => w.input.id),
       parked: [...this.parked.entries()].map(([id, p]) => ({
         id,
-        question: p.question,
+        question: p.brief.question,
         deadline: p.deadline,
       })),
       // Improvement commissions waiting on envelope headroom + empty product queue.
@@ -601,10 +429,8 @@ export class Listener {
    * Return a bound onBrief callback suitable for wiring as the Engine's
    * constructor-level onBrief option.
    *
-   * When the Engine fires this callback with a brief whose onTimeout is 'park',
-   * the Listener records the park synchronously (via pendingParks) so runIntent
-   * can detect it without scanning events. For non-park resolutions the callback
-   * defers to the brief's own onTimeout.
+   * A brief only a person can answer is held, so runIntent can park the intent
+   * without scanning events. Any other brief takes its own onTimeout at once.
    *
    * Wire-up example:
    *   const listener = new Listener({ engine, store });
@@ -614,50 +440,50 @@ export class Listener {
    * separately and want to wire the Listener as the park authority without
    * giving up control of Engine construction.
    */
-  briefHandler(): (
-    brief: DecisionBrief,
-  ) => Promise<'deny' | 'park' | 'bounce' | 'answered'> {
-    return async (brief: DecisionBrief) => {
-      if (brief.onTimeout === 'park' && brief.links[0] !== undefined) {
-        // Record synchronously — runIntent will detect and park the intent.
-        this.pendingParks.set(brief.links[0], { brief });
-        return 'park';
-      }
-      return brief.onTimeout as 'deny' | 'park' | 'bounce' | 'answered';
-    };
+  briefHandler(): BriefHandler {
+    return this.desk.onBrief;
   }
 
   // ── internals ────────────────────────────────────────────────────────────
 
+  /** Run a commission now, or queue it behind the reservation it overlaps. */
+  private admit(input: CommissionInput, extraMemories: MemoryPointer[] = []): Promise<Report> {
+    if (!this.hasConflict(input.scope)) return this.runIntent(input, extraMemories);
+    return new Promise<Report>((resolve, reject) => {
+      this.waitQueue.push({ input, extraMemories, resolve, reject });
+    });
+  }
+
   /** True if any active reservation overlaps the given scope. */
   private hasConflict(scope: string[]): boolean {
     for (const reserved of this.reservations.values()) {
-      if (scopesOverlap(scope, reserved)) return true;
+      if (scopesOverlap(scope, reserved.scope)) return true;
     }
     return false;
   }
 
   /**
-   * Acquire the reservation, wire the Listener as the brief authority, run the
-   * engine, then detect parks (synchronously via pendingParks or, as a fallback,
-   * via the event store), then release + drain the wait queue.
+   * Acquire the reservation, wire the question desk as the brief authority, run
+   * the engine, then park on what the tree left open, or release + drain the wait
+   * queue.
    *
-   * Park detection (authoritative path): before engine.run() starts, the Listener
-   * sets itself as the Engine's active brief handler via _setActiveOnBrief(). When
-   * the Engine fires the brief, the handler records the park synchronously in
-   * pendingParks. After run() returns, runIntent checks pendingParks before
-   * falling through to the event-scan fallback (which covers ScriptedEngine mocks
-   * used in tests that append blocked events directly without an onBrief seam).
+   * Park detection (authoritative path): the desk holds each question as the Engine
+   * raises it. A tree that ends with blockers waits on the last one it left open; a
+   * tree that ends clean got there without the answer, so there is nothing to ask.
+   * The event-scan fallback covers ScriptedEngine mocks used in tests that append
+   * blocked events directly without an onBrief seam.
    */
   private async runIntent(
     input: CommissionInput,
     extraMemories: MemoryPointer[],
   ): Promise<Report> {
-    this.reservations.set(input.id, input.scope);
+    this.reservations.set(input.id, input);
 
+    const declaredScripts = declaredScriptsFor(input);
+    const optionalChecks = optionalChecksFor(input);
     const rootGoal = {
       id: input.id,
-      type: 'deliver-intent',
+      type: input.rootType ?? 'deliver-intent',
       parentId: null as null,
       title: input.title,
       spec: input.spec,
@@ -672,93 +498,89 @@ export class Listener {
         : {}),
       // The commission's own check vocabulary rides the root goal; the engine
       // layers it over its default sandbox for this tree only.
-      ...(input.declaredScripts !== undefined ? { declaredScripts: input.declaredScripts } : {}),
+      ...(declaredScripts !== undefined ? { declaredScripts } : {}),
       ...(input.declaredCaptures !== undefined ? { declaredCaptures: input.declaredCaptures } : {}),
+      ...(optionalChecks.length > 0 ? { optionalChecks } : {}),
+      ...(input.external !== undefined ? { external: input.external } : {}),
     };
-
-    // Wire ourselves as the brief authority for this run.
-    // _setActiveOnBrief is a non-contract seam on Engine; if the Engine mock
-    // does not expose it, the fallback event-scan path handles parks instead.
-    const engineWithSeam = this.engine as Engine & {
-      _setActiveOnBrief?: (
-        h: ((brief: DecisionBrief) => Promise<'deny' | 'park' | 'bounce' | 'answered'>) | undefined,
-      ) => void;
-    };
-    const hasSeam = typeof engineWithSeam._setActiveOnBrief === 'function';
-    if (hasSeam) {
-      engineWithSeam._setActiveOnBrief!(this.briefHandler());
-    }
 
     let report: Report;
     try {
+      this.briefSeam?.(this.desk.onBrief, this.desk.onGate);
       report = await this.engine.run(rootGoal);
     } catch (err) {
-      if (hasSeam) engineWithSeam._setActiveOnBrief!(undefined);
-      this.reservations.delete(input.id);
-      this.drainWaitQueue();
+      // A brief this run raised before it failed must not park the next run of the same intent.
+      this.desk.close(input.id);
+      this.release(input.id);
       throw err;
     }
-
-    if (hasSeam) engineWithSeam._setActiveOnBrief!(undefined);
-
-    // Park detection — authoritative path: brief handler recorded synchronously.
-    const pendingPark = this.pendingParks.get(input.id);
-    if (pendingPark) {
-      this.pendingParks.delete(input.id);
-      await this._applyPark(input, pendingPark.brief);
-      return report;
-    }
-
-    // Park detection — fallback path (ScriptedEngine mocks that append blocked
-    // events without going through the brief handler seam).
+    const held = this.desk.close(input.id);
     if (report.blockers.length > 0) {
-      const ev = await lastBlockedEvent(this.store, input.id);
-      if (ev && ev.brief.onTimeout === 'park') {
-        await this._applyPark(input, ev.brief);
-        // Mint-on-complete (Chunk 1): even a parked run may have blockers that
-        // were recorded before the park. However, the park path means the run
-        // did NOT complete — it is suspended. Do NOT mint here; only complete
-        // (non-parked) runs with blockers trigger the improvement loop.
+      const question = held ?? (await this.scannedPark(input.id));
+      // A parked run did not complete: it is suspended, so it mints no improvement.
+      if (question !== undefined) {
+        await this._applyPark(input, question);
         return report;
       }
     }
 
-    this.reservations.delete(input.id);
-    this.drainWaitQueue();
+    this.release(input.id);
 
-    // ── Mint-on-complete (Chunk 1, ADR-027) ──────────────────────────────────
-    // A completed run with blockers mints exactly ONE improve-factory commission
-    // carrying the blocker texts and the run's event-log pointer. One
-    // blocker-routed event is emitted per blocker. A blocker-free run mints nothing.
-    //
-    // Runaway-loop guard (ADR-027, AC 5): improvement runs NEVER mint further
-    // improvement commissions. We check this by inspecting the originating
-    // commission — if it is already an improvement commission, skip the mint.
+    // ── Mint-on-complete (ADR-027) ───────────────────────────────────────────
+    // A completed run with blockers mints exactly ONE improve-factory commission.
+    // Improvement work never mints more of itself: that is the runaway guard.
     if (report.blockers.length > 0 && !isImprovementCommission(input)) {
-      const commission = await mintImprovementCommission(
-        this.store,
-        input.id,
-        report.blockers,
-        this.now,
-      );
-      // Admit the improvement commission subject to envelope admission (Chunk 2).
-      // Fire-and-forget: the originating run has already resolved; the improvement
-      // tree runs beside product work, inside the standing envelope.
-      void this.commissionImprovement(commission);
+      await this.routeBlockers(input.id, report.blockers);
     }
 
     return report;
   }
 
+  /** Where an engine takes its brief authority. A mock engine may lack it; its parks are read from the log. */
+  private get briefSeam(): ((onBrief: BriefHandler | undefined, onGate?: GateAuthority) => void) | undefined {
+    const engine: Partial<Engine> = this.engine;
+    return engine._setActiveOnBrief?.bind(this.engine);
+  }
+
+  /** The park brief an engine without {@link briefSeam} left in the log. */
+  private async scannedPark(intentId: string): Promise<DecisionBrief | undefined> {
+    if (this.unattended || this.briefSeam !== undefined) return undefined;
+    const last = await lastBlockedEvent(this.store, intentId);
+    return last?.brief.onTimeout === 'park' ? last.brief : undefined;
+  }
+
+  /** Free the run's scope, and let whatever it held up go ahead. */
+  private release(intentId: string): void {
+    this.reservations.delete(intentId);
+    if (this.reservations.size === 0) this.briefSeam?.(undefined);
+    this.drainWaitQueue();
+  }
+
+  /** Hand a finished run's blockers to the outside queue, or mint and admit the improvement here. */
+  private async routeBlockers(originId: string, blockers: string[]): Promise<void> {
+    if (this.mintImprovement !== undefined) {
+      await this.mintImprovement(originId, blockers);
+      return;
+    }
+    const commissionId = `improve-${originId}-${this.now()}`;
+    await recordRoutedBlockers(this.store, { id: originId }, blockers, commissionId, this.now);
+    const commission = await improvementCommission(this.store, commissionId, { id: originId }, blockers);
+    // Fire-and-forget: the originating run is over; the improvement tree runs
+    // after it, inside the standing envelope.
+    void this.commissionImprovement(commission);
+  }
+
   /**
    * Admit an improvement commission subject to the standing envelope (ADR-027).
    *
-   * Admission requires BOTH:
+   * Admission requires all of:
    *   (a) envelope headroom: spendCeilingUsd > envelopeSpentUsd + tree cost estimate
    *   (b) empty product queue: no non-improvement intent is queued or running
+   *   (c) no other improvement tree running, so each is admitted on what the
+   *       last one left
    *
    * An improvement commission that fails admission is parked in `parkedImprovement`
-   * and re-tried from drainWaitQueue when a product reservation is released.
+   * and re-tried by drainParkedImprovement when a tree ends.
    *
    * When no standing envelope is configured, improvement commissions are silently
    * dropped (the loop is disabled — the operator must supply STANDING_BUDGET_JSON
@@ -773,13 +595,17 @@ export class Listener {
       return Promise.resolve(undefined);
     }
 
-    if (!this.hasEnvelopeHeadroom() || this.hasProductActivity()) {
-      // Park the commission until conditions are met (drainWaitQueue will retry).
+    if (!this.mayRunImprovement()) {
+      // Park the commission until conditions are met.
       this.parkedImprovement.push(commission);
       return Promise.resolve(undefined);
     }
 
     return this.runImprovementIntent(commission);
+  }
+
+  private mayRunImprovement(): boolean {
+    return !this.improving && this.hasEnvelopeHeadroom() && !this.hasProductActivity();
   }
 
   /**
@@ -792,7 +618,7 @@ export class Listener {
    * whose remainder cannot fund a whole tree defers the next root. Absent the
    * reserve, the gate admits while any dollars remain — the pre-existing shape.
    *
-   * Conservative: cost-silent spend counts as 0 (see {@link treeSpendUsd}), so
+   * Conservative: cost-silent spend counts as 0 (see `measuredUsd`), so
    * the envelope can under-charge but never over-charge; it errs toward admitting.
    */
   private hasEnvelopeHeadroom(): boolean {
@@ -809,8 +635,8 @@ export class Listener {
    */
   private hasProductActivity(): boolean {
     // Any running reservation that is NOT an improvement commission.
-    for (const [id] of this.reservations) {
-      if (!id.startsWith('improve-')) return true;
+    for (const input of this.reservations.values()) {
+      if (!isImprovementCommission(input)) return true;
     }
     // Any waiter in the queue that is NOT an improvement commission.
     for (const waiter of this.waitQueue) {
@@ -847,15 +673,15 @@ export class Listener {
       ...(spendCeilingUsd > 0 ? { spendCeilingUsd } : {}),
     };
 
+    this.improving = true;
     try {
-      const report = await this.runIntent(enveloped, []);
+      return await this.runIntent(enveloped, []).catch(() => undefined);
+    } finally {
+      // A run that threw is charged too: any dollars it spent before failing
+      // are real and must count against the window.
       await this.chargeEnvelope(commission.id);
-      return report;
-    } catch {
-      // The run failed, but any dollars it spent before failing are real and
-      // must count against the window — read them from the log like a success.
-      await this.chargeEnvelope(commission.id);
-      return undefined;
+      this.improving = false;
+      this.drainParkedImprovement();
     }
   }
 
@@ -863,10 +689,13 @@ export class Listener {
    * Add an improvement tree's measured USD spend to the envelope's consumed
    * total. Read from the same usage-bearing events the per-tree ceiling debits;
    * cost-silent spend counts as 0 (the envelope under-charges rather than
-   * over-charges spend it cannot see). Never auto-tops-up (ADR-027).
+   * over-charges spend it cannot see). A tree that parked and went on is charged
+   * again for what it has spent since. Never auto-tops-up (ADR-027).
    */
   private async chargeEnvelope(rootId: string): Promise<void> {
-    this.envelopeSpentUsd += await treeSpendUsd(this.store, rootId);
+    const total = await treeSpendUsd(this.store, rootId);
+    this.envelopeSpentUsd += total - (this.chargedUsd.get(rootId) ?? 0);
+    this.chargedUsd.set(rootId, total);
   }
 
   /** Record the park: release reservation, write parked event, add to parked map. */
@@ -880,25 +709,29 @@ export class Listener {
       goalId: input.id,
       brief,
       ttlMs: ttl,
+      ...(this.holder !== undefined ? { heldBy: this.holder } : {}),
     });
 
-    this.reservations.delete(input.id);
-    this.parked.set(input.id, {
-      input,
-      question: brief.question,
-      options: brief.options,
-      deadline,
-    });
-    this.drainWaitQueue();
+    this.parked.set(input.id, { input, brief, deadline });
+    this.release(input.id);
   }
 
   /**
-   * After a reservation is released, walk the wait queue and start every waiter
-   * whose scope no longer conflicts — with existing reservations and with other
-   * waiters we are about to start in the same pass (so two disjoint waiters both
-   * advance, not just the head of the queue).
+   * After a reservation is released, start the waiters it held up, then retry
+   * parked improvement work if that left no product work running or queued.
    */
   private drainWaitQueue(): void {
+    this.startWaiters();
+    this.drainParkedImprovement();
+  }
+
+  /**
+   * Walk the wait queue and start every waiter whose scope no longer conflicts
+   * — with existing reservations and with other waiters we are about to start in
+   * the same pass (so two disjoint waiters both advance, not just the head of
+   * the queue).
+   */
+  private startWaiters(): void {
     // Two-pass: identify which waiters can start, then start them.
     const startIndices: number[] = [];
     // Scopes we're about to reserve in this drain pass (to detect mutual conflicts).
@@ -916,8 +749,6 @@ export class Listener {
       }
     }
 
-    if (startIndices.length === 0) return;
-
     // Collect the waiter objects before mutating the queue.
     const toStart = startIndices.map((i) => this.waitQueue[i]!);
 
@@ -930,28 +761,15 @@ export class Listener {
     for (const waiter of toStart) {
       this.runIntent(waiter.input, waiter.extraMemories).then(waiter.resolve, waiter.reject);
     }
-
-    // After draining product waiters, retry any parked improvement commissions
-    // if the envelope has headroom and the product queue is now empty.
-    // ADR-027: improvement work only runs when product activity has cleared.
-    this.drainParkedImprovement();
   }
 
   /**
-   * Retry parked improvement commissions when conditions are met.
-   *
-   * Called from drainWaitQueue after a product reservation is released. If the
-   * envelope has headroom AND no product activity is present, dispatches the
-   * oldest parked improvement commission.
+   * Start the oldest parked improvement commission if admission would now let it
+   * run. Called whenever a tree releases its reservation and whenever an
+   * improvement tree has been charged.
    */
   private drainParkedImprovement(): void {
-    if (!this.standingEnvelope) return;
-    if (this.parkedImprovement.length === 0) return;
-    if (!this.hasEnvelopeHeadroom()) return;
-    if (this.hasProductActivity()) return;
-
-    // Dequeue the oldest parked improvement commission and start it.
-    const commission = this.parkedImprovement.shift()!;
-    void this.runImprovementIntent(commission);
+    if (this.parkedImprovement.length === 0 || !this.mayRunImprovement()) return;
+    void this.runImprovementIntent(this.parkedImprovement.shift()!);
   }
 }

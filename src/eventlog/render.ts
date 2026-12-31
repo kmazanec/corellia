@@ -35,7 +35,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'child-spawned':
       return `spawned child: ${e.childType} (${e.childId})`;
     case 'pattern-consulted':
-      return `pattern: ${e.status}`;
+      return `pattern: ${e.status}${e.pattern !== undefined ? ` (${e.pattern})` : ''}`;
     case 'step':
       return `step ${e.index}: ${e.outputKind}`;
     case 'tool-call': {
@@ -61,7 +61,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'knowledge-checked':
       return `knowledge-checked: ${e.category} → ${e.outcome}`;
     case 'gate-checked':
-      return `gate-checked: ${e.ok ? 'ok' : `missing [${e.missing.join(', ')}]`}`;
+      return `gate-checked: ${e.ok ? 'the repo knowledge needed is on file' : unmetKnowledge(e)}`;
     case 'budget-exhausted':
       return `⚠ budget-exhausted: ${e.dimension}`;
     case 'transport-retry':
@@ -92,6 +92,16 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `branch-pushed: ${e.branch} → ${e.remote}`;
     case 'pr-opened':
       return `pr-opened: ${e.url}`;
+    case 'pr-standing-changed':
+      return `pr ${e.standing}: ${e.reason} (${e.url})`;
+    case 'pr-revision-queued':
+      return `pr-revision-queued: ${e.jobId} for ${e.items.length} item(s) on ${e.url}`;
+    case 'pr-directed':
+      return `pr-directed: ${e.action} by ${e.by} (${e.url})`;
+    case 'pr-concluded':
+      return `pr ${e.conclusion}: ${e.url}`;
+    case 'review-item-answered':
+      return `review-item-answered: ${e.item} ${e.outcome}`;
     case 'blocker-routed':
       return `blocker-routed: ${e.commissionId}`;
     case 'risk-classified':
@@ -101,7 +111,7 @@ export function describeEvent(e: FactoryEvent): string | null {
     case 'parked':
       return `parked (ttl ${e.ttlMs}ms): ${e.brief.question}`;
     case 'resumed':
-      return `resumed: ${e.answer}`;
+      return `resumed: ${e.answer}${e.by !== undefined ? ` (${e.by})` : ''}`;
     case 'pattern-recorded':
       return `pattern-recorded: ${e.shape} → ${e.outcome}`;
     case 'pattern-trust-signed':
@@ -126,6 +136,43 @@ export function describeEvent(e: FactoryEvent): string | null {
       return `scope-escaped (${e.source}): ${e.paths.length} path(s) OUT OF SCOPE — ${e.paths.join(', ')}`;
     case 'partial-delivered':
       return `partial-delivered: shipped green subtree, ${e.blockedModules.length} module(s) blocked`;
+    case 'criterion-amended':
+      return `criterion-amended: ${e.criterionId} "${e.from}" → "${e.to}"`;
+    case 'criterion-overruled':
+      return `criterion-overruled: ${e.criterionId} by ${e.item}`;
+    case 'review-manifest': {
+      const { files, symbols, tests, scopeConforms } = e.manifest;
+      const removed = symbols.reduce((n, s) => n + s.removed.length, 0);
+      return (
+        `review-manifest: ${files.length} file(s), ${symbols.length} with export changes` +
+        `${removed > 0 ? ` (${removed} removed)` : ''}, tests +${tests.casesAdded}/-${tests.casesRemoved}` +
+        `${scopeConforms ? '' : ', OUT OF SCOPE'}`
+      );
+    }
+    case 'diff-recorded':
+      return `diff-recorded: ${e.diff.total} file(s)`;
+    case 'asset-acquired':
+      return `asset-acquired: ${e.asset.path} ← ${e.asset.url} (${e.asset.bytes} bytes, sha256 ${e.asset.sha256.slice(0, 12)})`;
+    case 'fact-grounded':
+      return `fact-grounded: ${e.fact.id} = ${e.fact.value} (${e.fact.source.url})`;
+    case 'fact-checked':
+      return `fact-checked: ${e.factId} → ${e.outcome} — ${e.detail}`;
+    case 'memory-conflict':
+      return `memory-conflict: ${e.candidate.id} vs ${e.existingId} → ${e.resolution}`;
+    case 'memory-evicted':
+      return `memory-evicted: ${e.memoryId} (${e.reason})`;
+    case 'proposal-filed':
+      return `proposal-filed (${e.proposal.source}): ${e.proposal.title}`;
+    case 'proposal-updated':
+      return `proposal-updated: ${e.proposal.id} — ${e.reason}`;
+    case 'proposal-decided':
+      return `proposal-decided: ${e.proposalId} ${e.decision} by ${e.by}${e.jobId ? ` → ${e.jobId}` : ''}`;
+    case 'signal-received':
+      return `signal-received (${e.channel}): ${e.summary}`;
+    case 'merge-observed':
+      return `merge-observed: ${e.repo}@${e.sha.slice(0, 8)} (${e.paths.length} path(s))${e.categories.length > 0 ? ` → refresh ${e.categories.join(', ')}` : ''}`;
+    case 'repo-status-changed':
+      return `repo-status-changed: ${e.repo} ${e.status} by ${e.actor}`;
   }
 }
 
@@ -254,4 +301,13 @@ function describeTierSignal(s: TierToolCallStats): string {
     `retries=${s.transportRetries} tools=${s.toolCallsRan}/${s.toolCallsRan + s.toolCallsRefused} ` +
     `escalated-from=${s.escalationsFrom}`
   );
+}
+
+/** What the coverage gate has the tree learn before the work, and what it has no budget to learn. */
+function unmetKnowledge({ missing, skipped = [] }: Extract<FactoryEvent, { type: 'gate-checked' }>): string {
+  const mapping = missing.filter((label) => !skipped.includes(label));
+  return [
+    ...(mapping.length > 0 ? [`mapping the repo first [${mapping.join(', ')}]`] : []),
+    ...(skipped.length > 0 ? [`no budget to map [${skipped.join(', ')}]`] : []),
+  ].join('; ');
 }

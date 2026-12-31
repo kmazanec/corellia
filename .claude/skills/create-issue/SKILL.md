@@ -37,6 +37,7 @@ timestamp: <today, YYYY-MM-DD>
 status: open
 kind: <bug | idea | future-work>
 severity: <high | medium | low>
+scope: [<path prefixes the work would touch>]
 ---
 
 # <title>
@@ -58,6 +59,9 @@ If it came from an iteration record, link the iteration index.md.>
 `kind`: **bug** (something is broken), **idea** (a possible improvement, low
 commitment), **future-work** (known-needed, not yet scheduled).
 `severity`: judge by blast radius / how much it blocks, not by how much you like it.
+`scope`: optional, and worth adding when you know it. An issue with a scope can be
+commissioned as it stands (`corellia commission <slug>`); without one, whoever
+commissions it has to supply it. Leave the line out rather than guess.
 
 ## The interview — gather just enough
 

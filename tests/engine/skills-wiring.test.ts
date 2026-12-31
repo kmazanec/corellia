@@ -172,7 +172,8 @@ const ALL_TYPES = starterTypes();
  * deliver-intent): they CANNOT satisfy — the engine's cannot-satisfy guard blocks
  * a satisfy decision from them — so they never reach the step-loop harness via the
  * satisfy path this sweep drives. Their family is still covered by its other
- * members (e.g. the deliver family's `open-pr` leaf).
+ * members (e.g. the deliver family's `open-pr` leaf). A type whose input contract
+ * rejects the sweep's generic spec is skipped for the same reason.
  */
 function stepLoopReps(): GoalTypeDef[] {
   const seen = new Set<string>();
@@ -181,6 +182,7 @@ function stepLoopReps(): GoalTypeDef[] {
     if (seen.has(d.family)) continue;
     if (d.kind === 'judge' || d.kind === 'evolve') continue;
     if (d.mustDecompose) continue;
+    if (d.validateInput !== undefined && d.validateInput(makeGoal().spec) !== null) continue;
     if (!isToolGranted(d.grants)) continue;
     seen.add(d.family);
     reps.push(d);
@@ -198,9 +200,9 @@ function judgeReps(): GoalTypeDef[] {
 describe('skills-wiring sweep — step-loop harness carries each family skill', () => {
   const reps = stepLoopReps();
 
-  it('covers at least the build, comprehend, author, and research families', () => {
+  it('covers at least the build, comprehend, author, research, and deliver families', () => {
     const fams = new Set(reps.map((d) => d.family));
-    for (const f of ['build', 'comprehend', 'author', 'research']) {
+    for (const f of ['build', 'comprehend', 'author', 'research', 'deliver']) {
       expect(fams.has(f)).toBe(true);
     }
   });
@@ -361,12 +363,11 @@ describe('skills-wiring sweep — judge rubric carries each judge family skill',
   }
 });
 
-// ── Full-registry wiring sanity: 19 types, lint-clean families, all reachable ─
+// ── Full-registry wiring sanity: every type, lint-clean families, all reachable ─
 
-describe('full 22-type registry wiring', () => {
-  it('starterTypes() exposes the full 22-type set across all 10 families', () => {
-    // 20 base + the milestone-loop pair (author-acceptance-criteria, judge-acceptance).
-    expect(ALL_TYPES).toHaveLength(22);
+describe('full registry wiring', () => {
+  it('starterTypes() exposes the full 28-type set across all 10 families', () => {
+    expect(ALL_TYPES).toHaveLength(28);
     const families = new Set(ALL_TYPES.map((d) => d.family));
     expect([...families].sort()).toEqual(
       ['arbiter', 'author', 'build', 'comprehend', 'critique', 'curate', 'deliver', 'diagnose', 'improve', 'research'].sort(),

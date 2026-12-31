@@ -28,7 +28,7 @@ import { JsonlEventStore } from '../src/eventlog/jsonl-store.js';
 import { renderTree, traceStats } from '../src/eventlog/projections.js';
 import { buildLiveEngine, assertGitRepo } from '../src/daemon/live-engine.js';
 import type { DeclaredScripts } from '../src/library/script-runner.js';
-import type { CommissionDoc } from '../commissions/types.js';
+import { loadCommissionDoc, REPO_SCRIPTS } from './commission-doc.js';
 
 const DEFAULT_SPEND_CEILING_USD = 15; // mirrors engine.ts:56 (the effective default)
 
@@ -43,24 +43,8 @@ if (!id) {
   process.exit(1);
 }
 
-const artifactPath = resolve('commissions', `${id}.ts`);
-let doc: CommissionDoc;
-try {
-  const mod = (await import(artifactPath)) as { default: CommissionDoc };
-  doc = mod.default;
-} catch (err) {
-  console.error(`Could not load commission artifact: ${artifactPath}`);
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-}
-
+const doc = await loadCommissionDoc(id);
 const { commission, ceilingUsd } = doc;
-if (commission.id !== id) {
-  console.error(
-    `Artifact id "${commission.id}" does not match filename "${id}". Fix one so they agree.`,
-  );
-  process.exit(1);
-}
 
 const OUT_DIR = `out/commission-${id}`;
 
@@ -101,20 +85,14 @@ mkdirSync(OUT_DIR, { recursive: true });
 
 // The repo the tree operates against. Commissions declare repoRoot; default to cwd.
 const repoRoot = resolve(commission.repoRoot ?? doc.repoRoot ?? process.cwd());
-assertGitRepo(repoRoot, 'commission repoRoot');
+// A greenfield target has no repo yet; the front door creates it, or refuses.
+const greenfield = commission.greenfield === true;
+if (!greenfield) assertGitRepo(repoRoot, 'commission repoRoot');
 
-// run_script may only invoke DECLARED entry points. The engine's default set is the
-// standard verification trio so a build can keep typecheck/lint/test green (mirrors
-// examples/live-self.ts); the commission's own declaredScripts ride its root goal
-// and layer over these for its tree, exactly as under the daemon.
-const declaredScripts: DeclaredScripts = {
-  test: 'npm-script:test',
-  typecheck: 'npm-script:typecheck',
-  lint: 'npm-script:lint',
-  // Commission constraints routinely ask for code-shape evidence; leaving it
-  // undeclared makes every such run_script call an instant refusal.
-  'code-shape': 'npm-script:code-shape',
-};
+// A commission's own declaredScripts ride its root goal and layer over the standard
+// set for its tree, exactly as under the daemon. A greenfield tree gets only its own:
+// the standard set names scripts nobody has asked an empty repo to have.
+const declaredScripts: DeclaredScripts = greenfield ? {} : REPO_SCRIPTS;
 
 // One fresh log per run. A shared events.jsonl, appended across runs, would
 // concatenate distinct runs into one file — corrupting renderTree (a tree mixing
@@ -132,7 +110,9 @@ const engine = buildLiveEngine({
   sandbox: { repoRoot, declaredScripts },
   goldenCapture: true,
 });
-const listener = new Listener({ engine, store, repoRoot });
+// This process ends with the run, so a question only a person can answer is taken
+// as unanswered. Commission through the daemon or the console to be asked instead.
+const listener = new Listener({ engine, store, repoRoot, unattended: true });
 
 // ── Commission through the real front door ───────────────────────────────────────
 
@@ -210,10 +190,38 @@ console.log('');
 console.log('── learned ──────────────────────────────────────────────────────');
 console.log(report.learned || '(none)');
 
+const unanswered = allEvents.filter(
+  (event) => event.type === 'blocked' && (event.brief.waits === true || event.brief.authority !== undefined),
+);
+if (unanswered.length > 0) {
+  console.log('');
+  console.log('── questions nobody was here to answer ──────────────────────────');
+  for (const event of unanswered) if (event.type === 'blocked') console.log(`  ${event.resolution}: ${event.brief.question}`);
+}
+
+const standing = report.standingFailures ?? [];
+if (standing.length > 0) {
+  console.log('');
+  console.log('── already failing before this run, and not held against it ──────');
+  for (const failure of standing) console.log(`  ${failure.criterionId}: ${failure.script}`);
+}
+
+if (report.findings.length > 0) {
+  console.log('');
+  console.log('── findings ─────────────────────────────────────────────────────');
+  for (const finding of report.findings) console.log(`  ${finding}`);
+}
+
 console.log('');
 if (report.blockers.length > 0) {
   console.log('BLOCKERS:', report.blockers);
 } else {
   console.log('Run complete. Report: PASS (no blockers).');
+}
+if (greenfield) {
+  console.log('');
+  console.log(`The work is on a branch in ${repoRoot}. The factory never merges; to start from it:`);
+  console.log(`  git -C ${repoRoot} branch --list 'tree/*'`);
+  console.log(`  git -C ${repoRoot} merge --ff-only tree/<id>`);
 }
 console.log('');

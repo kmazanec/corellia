@@ -9,7 +9,9 @@ timestamp: 2026-06-12T01:39:54-05:00
 # ADR-027: Improvement loop v1 — post-run blocker routing under a standing envelope
 
 **Status:** Accepted · **Date:** 2026-06-12 · **Stretch:** no · **Contract:** yes
-**Supersedes:** none · **Superseded by:** none
+**Supersedes:** none · **Superseded by:** none · **Amended by:** ADR-056
+(admission on the job queue; `improve-factory` splits into `implement` and
+`open-pr` children instead of using the ADR-025 tools itself)
 
 ## Context
 

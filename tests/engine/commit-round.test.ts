@@ -184,6 +184,16 @@ describe('commitRound', () => {
     expect(committed).not.toContain('docs/out.md');
     expect(outOfScopeChanges(wt.root, ['src/'])).toEqual(['docs/out.md']);
   });
+
+  it('commits files whose names git would quote or read as a pattern', async () => {
+    const wt = await openWorktree(makeTempRepo(), 'g-names');
+    const names = ['src/[id].ts', 'src/a "b".ts', 'src/é.ts'];
+    for (const name of names) writeAt(wt.root, name, 'export {};\n');
+    writeAt(wt.root, 'src/i.ts.md', 'not a match for a pattern\n');
+
+    expect(commitRound(wt, 0, 'round zero', names)).not.toBeNull();
+    expect(outOfScopeChanges(wt.root, names)).toEqual(['src/i.ts.md']);
+  });
 });
 
 describe('treeDiffWithinScope', () => {

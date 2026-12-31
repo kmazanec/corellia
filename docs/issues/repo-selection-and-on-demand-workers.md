@@ -4,7 +4,7 @@ title: "Repo selection and on-demand workers — pick any granted repo in the co
 description: Workers are welded to one mounted checkout, so the factory can only work on repos baked into its environment. Let an org pick, in the console, which of the repos its GitHub App installation grants the factory works on (a registry in Postgres), and repo-agnostic workers that clone on demand and run each job with that repo's short-lived App token. Builds on github-app-identity-and-grants and org-model-api-keys.
 tags: [operator-console, worker, control-plane, repo-selection, repo-registry, github-app, github, security, adr-051]
 timestamp: 2026-09-24
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -150,6 +150,66 @@ still served by today's pinned workers, so nothing breaks; (b) revocation sync
 from installation changes; (c) repo-agnostic workers with managed clones,
 token-authenticated fetch, and the slug-keyed event log; (d) the Repos view and
 the commission picker.
+
+## Resolution
+
+**2026-12-30 — all four slices are built.** The designs are
+[ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md) (registry) and
+[ADR-064](../adrs/ADR-064-repo-agnostic-workers.md) (workers); the builds are iteration
+28's slices [11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md),
+[12](../iterations/2026-12-30-02-roadmap-wave/12-repo-agnostic-workers.md), and
+[18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md).
+
+The registry, as an API:
+
+- List what the caller could enable, enable, configure (default branch, ceiling,
+  declared scripts and captures), disable, and sync. Each change of standing is a
+  `repo-status-changed` event with its actor.
+- Commissioning an org's repo needs it enabled, not served. `GET /repos` joins the
+  registry with worker liveness. A pinned single-operator fleet works as before.
+- Renames are followed by GitHub's id. Uninstall, suspend, and deselect turn a repo
+  `revoked`, by webhook or within ten minutes, and claims stop.
+- A repo GitHub calls mostly something other than Node carries a warning.
+
+The workers:
+
+- A worker given `CORELLIA_WORKSPACE_ROOT` serves any registered, ready repo. It clones
+  the repo with the job's own token, starts from the registered default branch as it is
+  on GitHub, never pushes to that branch, and opens its PR against it.
+- A job reads only its own repo's events and the memory that is about its repo or about
+  no repo in particular.
+
+The views:
+
+- An org's page lists its registered repos and the ones that could be enabled. A repo's page
+  has its settings, declared scripts and captures, warnings, and last error, and disables it
+  or reads it from GitHub again. Both work at phone width.
+- The commission form offers the enabled repos its reader can push to.
+
+Three choices differ from the direction above. Disabling is its own route
+(`POST /repos/{owner}/{name}/disable`). Clones are at
+`<root>/repos/<owner>/<name>@<id>/<n>`, one per job running on the repo at once, which answers
+open question 1 without a mirror. And a worker serving every repo needs the operator to
+say whose repos may share it.
+
+**2026-12-30 — fixed-pending-live-proof: a repo can be removed**
+([28.22](../iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md)).
+`DELETE /api/repos/{owner}/{name}`, and **Remove** on the repo's page, delete its settings and
+its improvement envelope and end its waiting jobs. It is refused while a job runs on the repo.
+Workers then delete their clones of it by themselves, unpushed work included, which the page
+says first. A repo enabled again starts afresh, and the old removal never reaches its new clones.
+
+**The JSONL log's path needs no work.** `buildStore` (`src/daemon/config.ts`) names that file by
+the basename of `CORELLIA_REPO_ROOT` only when there is no `DATABASE_URL`. A worker does not start
+without one, so the file is only ever the single-repo daemon's: one repo, which the operator
+pinned. `a/widgets` and `b/widgets` meet in one file only if an operator runs two daemons that
+way from the same directory, and a path of its own for each (`CORELLIA_EVENTS_PATH`)
+settles that. Every process that serves more than one repo reads its events by job and repo id
+from Postgres.
+
+**The proof that remains** is the acceptance hint below, with a real App and a repo no worker
+has seen, and then removing that repo in the console and seeing its clone go from the worker's
+volume.
 
 ## Non-goals
 

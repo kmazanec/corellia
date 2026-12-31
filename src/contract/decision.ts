@@ -41,6 +41,24 @@ export interface ChildPlan {
   budgetShare: number;
   /** Optional override of the inherited {@link Intent}; absent means inherit. */
   intent?: Intent;
+  /**
+   * Set by the coverage gate on a child it added to learn about the repo, never
+   * by a model. Such a child spends from the tree's comprehension allowance, and
+   * its siblings do their work whether or not it succeeds.
+   */
+  comprehension?: true;
+}
+
+/** How long a person gets to answer: a full day, so nobody has to be watching when the question is asked. */
+export const PERSON_ANSWER_MS = 24 * 60 * 60 * 1000;
+
+/** The deadline on a brief that records why a goal stopped. It asks nobody, so nothing waits this long. */
+export const RECORDED_BRIEF_MS = 30_000;
+
+/** What a grant lets one commission do: change these sensitive paths, and run these gated goal types. */
+export interface Authority {
+  paths: string[];
+  goalTypes: string[];
 }
 
 /**
@@ -58,6 +76,14 @@ export interface DecisionBrief {
   links: string[];
   /** Milliseconds before `onTimeout` fires. */
   deadlineMs: number;
+  /**
+   * True when only a person can answer, so the commission waits for one until
+   * the deadline. Absent on a brief that records why a goal stopped: nobody is
+   * asked, `onTimeout` applies at once, and the goal's parent decides what next.
+   */
+  waits?: true;
+  /** Set on an authority gate's question: what the answer `grant` allows. */
+  authority?: Authority;
   /**
    * The safe default when the deadline passes — required by the schema so a
    * safe default always exists:

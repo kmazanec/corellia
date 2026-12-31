@@ -130,7 +130,9 @@ console.log('');
 // For live:foreign, use the daemon's substrate selection so the event log
 // persists if DATABASE_URL or CORELLIA_EVENTS_PATH is configured. This also
 // means the improvement loop (if triggered) uses the same store as product work.
-const { store } = buildStore();
+const { store, close: closeStore } = buildStore();
+// Once nothing is left to run, improvement trees included, send the last trace batch.
+process.once('beforeExit', () => void closeStore());
 const standingEnvelope = buildStandingEnvelope();
 
 if (standingEnvelope) {
@@ -184,8 +186,8 @@ const engine = buildLiveEngine({
 });
 
 const listener = standingEnvelope
-  ? new Listener({ engine, store, standingEnvelope })
-  : new Listener({ engine, store });
+  ? new Listener({ engine, store, unattended: true, standingEnvelope })
+  : new Listener({ engine, store, unattended: true });
 
 // ── Commission ─────────────────────────────────────────────────────────────────
 
@@ -233,6 +235,7 @@ try {
   console.error('═══ LIVE:FOREIGN RUN FAILED ════════════════════════════════════════════');
   console.error('Error:', err instanceof Error ? err.message : String(err));
   const events = await store.list();
+  await closeStore();
   if (events.length > 0) {
     console.error('');
     console.error('Partial goal tree:');

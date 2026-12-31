@@ -7,6 +7,7 @@
  */
 
 import type { DeclaredCaptures } from './capture.js';
+import type { ExternalNeeds } from './external-needs.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
 
 /**
@@ -102,10 +103,11 @@ export interface MemoryPointer {
    */
   layer: 'project' | 'type' | 'global';
   /**
-   * The goal-type this memory is scoped to, set ONLY on a `type`-layer pointer —
-   * type memory is "how *this operation* is done well," so it is namespaced by the
-   * operation (the goal-type name) and retrieved only for goals of that same type.
-   * Absent on `project` and `global` pointers, which are not type-scoped.
+   * What this memory is scoped to within its layer. On a `type` pointer it is the
+   * goal-type: type memory is "how *this operation* is done well," so it is
+   * retrieved only for goals of that same type. On a `project` pointer it is the
+   * repo the fact is about, so repos that share one log do not share facts; absent
+   * when the repo is unknown. Never set on a `global` pointer.
    */
   namespace?: string;
   /** The pointer text — what to recall and where to look, not the full body. */
@@ -227,4 +229,17 @@ export interface Goal {
    * the engine sandbox's defaults exactly as {@link declaredScripts} is.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * Root-only: names among {@link declaredScripts} and {@link declaredCaptures}
+   * the tree may cite but is not held to. Every other declared name must pass
+   * before the tree can deliver, whatever the acceptance criteria say (ADR-032).
+   */
+  optionalChecks?: string[];
+  /**
+   * Root-only: what the commission declared it needs from outside the repo — the
+   * hosts files may come from, the files, and the facts to look up. In force for
+   * the whole tree. No model writes this field, so no model can widen the hosts
+   * or drop a declared need.
+   */
+  external?: ExternalNeeds;
 }

@@ -53,3 +53,11 @@ export interface Verdict {
    */
   failureSignature?: string;
 }
+
+/** The signature of a fail that stands in for a verdict: the judge could not be asked, or its answer could not be read. */
+export const NO_VERDICT = 'judge-verdict-unparseable';
+
+/** Whether a judge gave this verdict. One that stands in for it stops the work, and says nothing about the work. */
+export function isJudged(verdict: Verdict): boolean {
+  return verdict.failureSignature !== NO_VERDICT;
+}

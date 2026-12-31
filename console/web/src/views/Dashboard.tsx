@@ -9,7 +9,7 @@ import { Cell, Column, Row, Table, TableBody, TableHeader } from 'react-aria-com
 
 import { useFloor } from '../api/live';
 import { CommissionDialog } from '../components/CommissionDialog';
-import { Figures, Panel } from '../components/Frame';
+import { Figures, PageHead, Panel } from '../components/Frame';
 import { LinkMark } from '../components/LinkMark';
 import { StateMark } from '../components/StateMark';
 import type { Fleet, Job } from '../factory';
@@ -22,22 +22,21 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-crest text-[22px] font-semibold tracking-[0.12em] text-paper">Jobs</h1>
-          <p className="mt-1 max-w-[70ch] font-prose text-[15px] italic text-paper-2">
-            Every goal tree in the event log and every commission in the queue. A job is one root goal and everything it spawned.
-          </p>
-        </div>
-        <div className="flex items-center gap-5">
-          <LinkMark state={link} />
-          <CommissionDialog fleet={fleet} />
-        </div>
-      </div>
+      <PageHead
+        title="Jobs"
+        aside={
+          <div className="flex items-center gap-5">
+            <LinkMark state={link} />
+            <CommissionDialog fleet={fleet} />
+          </div>
+        }
+      >
+        Every goal tree in the event log and every commission in the queue. A job is one root goal and everything it spawned.
+      </PageHead>
 
       <Tally jobs={jobs ?? []} />
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Panel title="Ledger" aside={<span className="annot">{jobs ? `${jobs.length} jobs` : '…'}</span>}>
           {error ? <p className="font-mono text-[12px] text-oxblood-bright">{error.message}</p> : null}
           {jobs && jobs.length === 0 ? <Empty /> : null}
@@ -92,6 +91,7 @@ function Ledger({ jobs, now }: { jobs: Job[]; now: number }) {
                   {job.queue ? `${job.queue.repo} · ` : ''}
                   {job.jobId}
                 </span>
+                <Held job={job} />
               </Cell>
               <Cell>
                 <StateMark state={job.status} />
@@ -106,6 +106,13 @@ function Ledger({ jobs, now }: { jobs: Job[]; now: number }) {
       </Table>
     </div>
   );
+}
+
+/** Why a queued job is not simply waiting its turn; nothing when it is. */
+function Held({ job }: { job: Job }) {
+  const waiting = job.queue?.waiting;
+  if (!waiting || waiting.reason === 'next-free-worker') return null;
+  return <span className="mt-1 block font-prose text-[13.5px] text-paper-2">{waiting.explanation}</span>;
 }
 
 function workerLabel(job: Job): string {

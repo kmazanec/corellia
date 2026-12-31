@@ -113,6 +113,46 @@ describe('runStepLoop', () => {
     });
     expect(store.types()).toEqual(['step', 'tool-call', 'step']);
   });
+
+  it('charges the tree for a tool that paid a provider, and runs a repeated live search again', async () => {
+    const spent = { promptTokens: 900, completionTokens: 0, costUsd: 0.25 };
+    const broker = new RecordingBroker(
+      [{ callId: 'ignored', ok: true, output: '0.9 src/a.ts:1-5 a', usage: spent }],
+      [{ ...READ_FILE_TOOL, name: 'semantic_search' }],
+    );
+    const search = (id: string): StepOutput => ({
+      kind: 'tool-calls',
+      calls: [{ id, name: 'semantic_search', args: { query: 'carts' } }],
+      usage: ZERO_USAGE,
+    });
+    const debits: Usage[] = [];
+
+    const result = await runStepLoop({
+      goal: makeGoal({ type: 'implement' }),
+      grants: ['fs.read'],
+      budget: { attempts: 1, tokens: 100, toolCalls: 5, wallClockMs: 1000 },
+      ctx: lowContext(),
+      typeDef: leafTypeDef({ name: 'implement', grants: ['fs.read'] }),
+      broker,
+      sandboxRepoRoot: undefined,
+      priorTranscript: undefined,
+      priorRejectionReasons: undefined,
+      brain: new StepBrain([
+        search('one'),
+        search('two'),
+        { kind: 'artifact', artifact: textArtifact('done'), usage: ZERO_USAGE },
+      ]),
+      store: new MemoryEventStore(),
+      now: () => 1,
+      enforceToolCallBudget: true,
+      debitUsage: (usage) => debits.push(usage),
+      hasReachedCeiling: () => false,
+    });
+
+    expect(result.kind).toBe('artifact');
+    expect(broker.calls).toHaveLength(2);
+    expect(debits.filter((usage) => usage !== ZERO_USAGE)).toEqual([spent, spent]);
+  });
 });
 
 describe('runStepLoop tree deadline (ADR-046)', () => {

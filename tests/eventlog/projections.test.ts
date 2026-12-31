@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { projectMemory, unionMemoryViews, traceStats, renderTree, costSummary, projectKnowledge, goldenCandidates, labeledGoldenCandidates, projectPatternTrust, projectPatternMemos } from '../../src/eventlog/projections.js';
+import { projectMemory, traceStats, renderTree, costSummary, projectKnowledge, goldenCandidates, labeledGoldenCandidates, projectPatternTrust, projectPatternMemos } from '../../src/eventlog/projections.js';
 import { writeKnowledge, writeRegionFacts, recordKnowledgeCheck } from '../../src/library/knowledge.js';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
@@ -212,39 +212,6 @@ describe('projectMemory layer filtering', () => {
   });
 });
 
-describe('unionMemoryViews', () => {
-  it('unions project, type-namespace, and global across two stores with labels intact', async () => {
-    // Store A: the per-project store (project layer only).
-    const projectView = projectMemory([memWrittenLayer('p1', 'this repo rejected SSR', 'project')]);
-    // Store B: the shared store (compounding type/global layers).
-    const sharedView = projectMemory([
-      memWrittenLayer('t1', 'critique: check exhaustive switch', 'type', 'critique-code'),
-      memWrittenLayer('g1', 'critique in the house voice', 'global'),
-    ]);
-
-    const union = unionMemoryViews(projectView, sharedView);
-    const results = await union.query('critique', [], { goalType: 'critique-code' });
-
-    // Both the shared type memory (namespace match) and the global memory come through.
-    expect(results.map((p) => p.id).sort()).toEqual(['g1', 't1']);
-    expect(results.find((p) => p.id === 't1')?.layer).toBe('type');
-    expect(results.find((p) => p.id === 'g1')?.layer).toBe('global');
-
-    // A different goal-type still gets global but not the foreign type namespace.
-    const other = await union.query('critique', [], { goalType: 'implement-fn' });
-    expect(other.map((p) => p.id)).toEqual(['g1']);
-  });
-
-  it('de-duplicates by pointer id, first view winning', async () => {
-    const first = projectMemory([memWrittenLayer('shared', 'from project store', 'project')]);
-    const second = projectMemory([memWrittenLayer('shared', 'from shared store', 'project')]);
-    const union = unionMemoryViews(first, second);
-    const results = await union.query('from', []);
-    expect(results).toHaveLength(1);
-    expect(results[0]?.content).toBe('from project store');
-  });
-});
-
 describe('projectPatternTrust', () => {
   it('projects recorded patterns as provisional and signed patterns as trusted', () => {
     const events: FactoryEvent[] = [
@@ -339,18 +306,19 @@ describe('projectPatternMemos', () => {
     expect(memos[0]?.decision).toEqual(decision);
   });
 
-  it('rehydrates round-trip: a projected memo re-seeds a store that matches by shape', async () => {
+  it('rehydrates round-trip: a projected memo re-seeds a store that offers its split and none of its text', async () => {
     const { InMemoryPatternStore } = await import('../../src/substrate/memory-pattern-store.js');
-    const decision = split('a');
+    const goalShape = 'deliver-intent:production:area-code:text';
     const events: FactoryEvent[] = [
-      { type: 'decided', at: 1, goalId: 'g1', decision },
-      { type: 'pattern-recorded', at: 2, goalId: 'g1', shape: 'shape-a', outcome: 'success' },
+      { type: 'decided', at: 1, goalId: 'g1', decision: split('a') },
+      { type: 'pattern-recorded', at: 2, goalId: 'g1', shape: `${goalShape} => leaf`, outcome: 'success' },
     ];
 
     const store = InMemoryPatternStore.fromMemos(projectPatternMemos(events));
-    const memo = await store.match('shape-a');
-    expect(memo?.decision).toEqual(decision);
-    expect(memo?.uses).toBe(1);
+    const pattern = await store.match(goalShape);
+    expect(pattern).toMatchObject({ uses: 1, steps: [{ type: 'leaf', many: false, after: [] }] });
+    expect(pattern).not.toHaveProperty('decision');
+    expect((await store.list())[0]).not.toHaveProperty('decision');
   });
 });
 
@@ -1254,6 +1222,48 @@ describe('goldenCandidates projection', () => {
     const result = goldenCandidates(events);
     expect(result['judge-impl']![0]!.label!.outcome).toBe('rejected');
     expect(result['judge-impl']![0]!.label!.note).toBe('reverted');
+  });
+
+  describe('a label covers the labelled goal\'s subtree', () => {
+    const receivedUnder = (goalId: string, parentId: string | null): FactoryEvent => {
+      const event = baseGoal() as Extract<FactoryEvent, { type: 'goal-received' }>;
+      return { ...event, goalId, goal: { ...event.goal, id: goalId, parentId } };
+    };
+    const outcomes = (events: FactoryEvent[]) =>
+      Object.fromEntries((goldenCandidates(events)['judge-impl'] ?? []).map((c) => [c.goalId, c.label?.outcome]));
+
+    // Ids carry no path, so only the recorded parentage can relate these goals.
+    const tree: FactoryEvent[] = [
+      receivedUnder('top', null),
+      receivedUnder('module', 'top'),
+      receivedUnder('leaf', 'module'),
+      receivedUnder('other', 'top'),
+      ...['top', 'module', 'leaf', 'other'].map((id) => goldenEventForTree(id, 'judge-impl', true)),
+    ];
+
+    it('labels every descendant\'s verdicts from the root', () => {
+      expect(outcomes([...tree, labelEvent('top', 'merged')])).toEqual({
+        top: 'merged', module: 'merged', leaf: 'merged', other: 'merged',
+      });
+    });
+
+    it('lets a nearer label override the root, whichever arrived first', () => {
+      const expected = { top: 'merged', module: 'refuted', leaf: 'refuted', other: 'merged' };
+      expect(outcomes([...tree, labelEvent('top', 'merged'), labelEvent('module', 'refuted')])).toEqual(expected);
+      expect(outcomes([...tree, labelEvent('module', 'refuted'), labelEvent('top', 'merged')])).toEqual(expected);
+    });
+
+    it('never labels upwards or across trees', () => {
+      const elsewhere = [receivedUnder('elsewhere', null), goldenEventForTree('elsewhere', 'judge-impl', true)];
+      expect(outcomes([...tree, ...elsewhere, labelEvent('module', 'rejected')])).toEqual({
+        top: undefined, module: 'rejected', leaf: 'rejected', other: undefined, elsewhere: undefined,
+      });
+    });
+
+    it('ends the walk on a log whose recorded parentage loops', () => {
+      const loop = [receivedUnder('a', 'b'), receivedUnder('b', 'a'), goldenEventForTree('a', 'judge-impl', true)];
+      expect(outcomes([...loop, labelEvent('unrelated', 'merged')])).toEqual({ a: undefined });
+    });
   });
 });
 

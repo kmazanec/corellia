@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Engine } from '../../src/engine/engine.js';
 import {
+  FakeBroker,
   MemoryEventStore,
   NoopMemoryView,
   FixedMemoryView,
@@ -20,7 +21,8 @@ import {
   failVerdict,
 } from './stubs.js';
 import type { ChildPlan } from '../../src/contract/decision.js';
-import type { MemoryPointer } from '../../src/contract/goal.js';
+import type { Brain } from '../../src/contract/brain.js';
+import type { FactoryEvent } from '../../src/contract/events.js';
 import { ZERO_USAGE } from '../../src/contract/goal.js';
 
 // ── 1. Leaf satisfy that passes ───────────────────────────────────────────
@@ -551,179 +553,80 @@ describe('budget accounting', () => {
   });
 });
 
-// ── 7. Lesson promotion + reinforcement events ────────────────────────────
+// ── 7. Memory streams across a tree ───────────────────────────────────────
 
-describe('lesson promotion and memory reinforcement', () => {
-  it('emits memory-written for lessons and memory-reinforced for memoriesUsed', async () => {
+describe('memory streams across a tree', () => {
+  const plan = (type: string): ChildPlan => ({
+    localId: 'a',
+    type,
+    title: `a ${type}`,
+    spec: {},
+    dependsOn: [],
+    scope: [],
+    budgetShare: 1.0,
+  });
+  const registry = buildRegistry([
+    nonLeafTypeDef({ name: 'splitter' }),
+    leafTypeDef({ name: 'leaf', grants: ['fs.read'] }),
+  ]);
+  const remembered = {
+    type: 'memory-written',
+    at: 0,
+    goalId: 'earlier',
+    pointer: { id: 'mem-1', layer: 'project', content: 'some memory', provenance: 'provisional' },
+  } satisfies FactoryEvent;
+
+  /** Run root → inner → leaf, where the leaf makes the given `report_memory` call. */
+  async function runNested(args: Record<string, unknown>) {
     const store = new MemoryEventStore();
-
-    const childA: ChildPlan = {
-      localId: 'a',
-      type: 'leaf',
-      title: 'child A',
-      spec: {},
-      dependsOn: [],
-      scope: [],
-      budgetShare: 1.0,
+    await store.append(remembered);
+    let steps = 0;
+    const brain: Brain = {
+      ...rawBrain({
+        decide: async (goal) => ({
+          kind: 'split' as const,
+          children: [plan(goal.id === 'root' ? 'splitter' : 'leaf')],
+        }),
+        produce: async () => textArtifact('unused'),
+        judge: async () => passVerdict(),
+        repair: async () => textArtifact('unused'),
+      }),
+      step: async () =>
+        steps++ === 0
+          ? { kind: 'tool-calls', calls: [{ id: 'c1', name: 'report_memory', args }], usage: ZERO_USAGE }
+          : { kind: 'artifact', artifact: textArtifact('done'), usage: ZERO_USAGE },
     };
-
-    // Custom brain: child returns a report with lessons and memoriesUsed
-    const leafBrain = {
-      async decide() {
-        return { kind: 'split' as const, children: [childA] };
-      },
-      async produce() {
-        return textArtifact('output');
-      },
-      async judge() {
-        return passVerdict();
-      },
-      async repair() {
-        return textArtifact('repaired');
-      },
-    };
-
-    const memPointer: MemoryPointer = {
-      id: 'mem-1',
-      layer: 'project',
-      content: 'some memory',
-      provenance: 'trusted',
-    };
-
-    // Override: leaf child should have the memory and report it as used
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter' }),
-      leafTypeDef({ name: 'leaf' }),
-    ]);
-
-    // Build custom engine where child goal has pre-injected memories
-    // We do this by having the memory view return a pointer for child's topic
-    const memoryView = new FixedMemoryView([memPointer]);
-
     const engine = new Engine({
       registry,
-      brain: rawBrain(leafBrain),
+      brain,
       store,
-      memory: memoryView,
+      memory: new FixedMemoryView([remembered.pointer]),
+      broker: new FakeBroker([]),
       now: () => 1,
     });
+    const report = await engine.run(makeGoal({ type: 'splitter', id: 'root' }));
+    return { store, report };
+  }
 
-    const goal = makeGoal({ type: 'splitter', id: 'root' });
-    await engine.run(goal);
-
-    // The child has memories injected. Since we produce and return artifact with memoriesUsed = [],
-    // reinforcement comes from report.memoriesUsed.
-    // Let's verify memory-reinforced when child reports memoriesUsed.
-    // The leaf's memories are injected by the spawner (from FixedMemoryView).
-    // buildReport sets memoriesUsed = goal.memories.map(m => m.id), so mem-1 gets reinforced.
-    const reinforcedEvents = await store.list({ type: 'memory-reinforced' });
-    expect(reinforcedEvents.length).toBeGreaterThan(0);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((reinforcedEvents[0] as any).memoryId).toBe('mem-1');
+  it('credits a used memory once, at the edge above the leaf that used it', async () => {
+    const { store, report } = await runNested({ used: ['M1'] });
+    expect(await store.list({ type: 'memory-reinforced' })).toEqual([
+      { type: 'memory-reinforced', at: 1, goalId: 'root/a/a', memoryId: 'mem-1', outcome: 'success' },
+    ]);
+    expect(report.memoriesUsed).toEqual(['mem-1']);
   });
 
-  it('emits memory-written events for child lessons', async () => {
-    const store = new MemoryEventStore();
+  it('writes a lesson once however many levels forward it', async () => {
+    const lesson = { claim: 'The build script needs the generated client first', evidence: 'npm run build failed' };
+    const { store, report } = await runNested({ lessons: [lesson] });
+    const written = (await store.list({ type: 'memory-written' })).filter((event) => event.goalId !== 'earlier');
+    expect(written).toMatchObject([{ goalId: 'root/a/a', pointer: { layer: 'project', provenance: 'provisional' } }]);
+    expect(report.lessons).toEqual([`${lesson.claim} (evidence: ${lesson.evidence})`]);
+  });
 
-    // Manually wire: a splitter that splits into one child, child returns lessons
-    const childA: ChildPlan = {
-      localId: 'a',
-      type: 'leaf-with-lessons',
-      title: 'child A',
-      spec: {},
-      dependsOn: [],
-      scope: [],
-      budgetShare: 1.0,
-    };
-
-    // The leaf type produces normally, but we need the report to carry lessons.
-    // Since Engine.buildReport doesn't add lessons, we test via the split path where
-    // the child engine returns a report that already has lessons set.
-    // We'll use a child type whose produce returns an artifact AND the engine
-    // gives that artifact to buildReport which then emits.
-    // The lessons are set to [] by buildReport. To have lessons we need the child
-    // to somehow have its own lessons...
-    //
-    // Actually the simplest approach: override the engine's behavior by making
-    // the child's goal run through a different type that has a custom brain
-    // returning a report with lessons. But Engine always calls buildReport internally.
-    //
-    // To test lesson promotion fully: use a splitter-of-splitters. The inner
-    // splitter promotes lessons from ITS children, and the outer splitter then
-    // gets those lessons in the inner splitter's report and promotes them.
-    //
-    // For this test, we'll just verify that the memory-written event IS emitted
-    // when the promote path is exercised.
-    //
-    // The simplest path: check that a leaf that has memories injected → memoriesUsed
-    // in its report → parent emits memory-reinforced.
-    //
-    // We already tested that above. For lessons specifically, we'd need a child
-    // that returns a non-empty lessons array. That requires controlling the Report
-    // returned from the child engine. Since Engine.buildReport always sets lessons=[],
-    // lessons only accumulate when a child engine does a split itself (recursive).
-    // Let's verify the promotion path fires for lessons from a grandchild.
-
-    const grandchildA: ChildPlan = {
-      localId: 'ga',
-      type: 'leaf',
-      title: 'grandchild A',
-      spec: {},
-      dependsOn: [],
-      scope: [],
-      budgetShare: 1.0,
-    };
-
-    let decideCallCount = 0;
-    const brain = {
-      async decide(goal: import('../../src/contract/goal.js').Goal) {
-        decideCallCount++;
-        if (goal.type === 'splitter') {
-          if (goal.id === 'root') {
-            return { kind: 'split' as const, children: [childA] };
-          }
-          return { kind: 'split' as const, children: [grandchildA] };
-        }
-        return { kind: 'satisfy' as const };
-      },
-      async produce() {
-        return textArtifact('leaf-output');
-      },
-      async judge() {
-        return passVerdict();
-      },
-      async repair() {
-        return textArtifact('repaired');
-      },
-    };
-
-    const registry = buildRegistry([
-      nonLeafTypeDef({ name: 'splitter' }),
-      leafTypeDef({ name: 'leaf-with-lessons', leafOnly: false }),
-      leafTypeDef({ name: 'leaf' }),
-    ]);
-
-    const memPointer: MemoryPointer = {
-      id: 'mem-gc',
-      layer: 'type',
-      content: 'grandchild memory',
-      provenance: 'provisional',
-    };
-    const memoryView = new FixedMemoryView([memPointer]);
-
-    const engine = new Engine({
-      registry,
-      brain: rawBrain(brain),
-      store,
-      memory: memoryView,
-      now: () => 1,
-    });
-
-    const goal = makeGoal({ type: 'splitter', id: 'root' });
-    await engine.run(goal);
-
-    const reinforcedEvents = await store.list({ type: 'memory-reinforced' });
-    expect(reinforcedEvents.length).toBeGreaterThan(0);
+  it('credits nothing when the leaf names no memory', async () => {
+    const { store } = await runNested({});
+    expect(await store.list({ type: 'memory-reinforced' })).toEqual([]);
   });
 });
 
@@ -1678,7 +1581,7 @@ describe('split/concurrent ceiling — ceiling-reached fires once, post-trip bou
     // Post-trip produce events bounded by concurrent-branch count (2).
     // At most 2 produce calls may complete (one per in-flight branch).
     expect(produceCount).toBeLessThanOrEqual(2);
-  }, 10_000);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -28,6 +28,7 @@ export function handleAttemptFailure(params: {
     tierLadder: params.context.tierLadder,
     priorAttempt: params.priorAttempt,
     salvagedArtifact: blockSalvage(params.context),
+    memoriesUsed: params.context.testimony?.usedInAnyAttempt() ?? [],
     brain: params.context.deps.brain,
     store: params.context.deps.store,
     now: params.context.deps.now,

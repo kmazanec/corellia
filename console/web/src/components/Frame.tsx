@@ -1,5 +1,18 @@
 import type { ReactNode } from 'react';
 
+/** What a page is, at its top, with its main action beside it. */
+export function PageHead({ title, aside, children }: { title: string; aside?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="font-crest text-[22px] font-semibold tracking-[0.12em] text-paper [overflow-wrap:anywhere]">{title}</h1>
+        {children ? <p className="mt-1 max-w-[70ch] font-prose text-[15px] italic text-paper-2">{children}</p> : null}
+      </div>
+      {aside}
+    </div>
+  );
+}
+
 /** A paper plate with a drafting grid and corner ticks. */
 export function Plate({ title, number, caption, children }: { title: string; number?: string; caption?: ReactNode; children: ReactNode }) {
   return (

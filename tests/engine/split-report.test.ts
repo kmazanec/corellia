@@ -7,7 +7,7 @@ import {
   childOutcomes,
   promoteChildReports,
 } from '../../src/engine/split-report.js';
-import { projectMemory, unionMemoryViews } from '../../src/eventlog/projections.js';
+import { memoryViewOver } from '../../src/memory/ledger.js';
 import { MemoryEventStore, makeGoal, textArtifact } from './stubs.js';
 
 const writtenPointer = (events: FactoryEvent[]) =>
@@ -37,6 +37,14 @@ const child = (localId: string): ChildPlan => ({
 describe('split report promotion', () => {
   it('promotes lessons and reinforces used memories', async () => {
     const store = new MemoryEventStore();
+    for (const id of ['m1', 'm2']) {
+      await store.append({
+        type: 'memory-written',
+        at: 0,
+        goalId: 'earlier',
+        pointer: { id, layer: 'project', content: `memory ${id}`, provenance: 'provisional' },
+      });
+    }
     const promotion = await promoteChildReports({
       childGoals: [makeGoal({ id: 'root/a' }), makeGoal({ id: 'root/b' })],
       childReports: [
@@ -48,7 +56,8 @@ describe('split report promotion', () => {
     });
 
     expect(promotion).toEqual({ lessons: ['reuse this'], learned: 'learned A' });
-    expect(await store.list({ type: 'memory-written' })).toHaveLength(2);
+    // One claim is one memory, however many times it is stated.
+    expect(await store.list({ goalId: 'root/a', type: 'memory-written' })).toHaveLength(1);
     expect(await store.list({ type: 'memory-reinforced' })).toMatchObject([
       { goalId: 'root/a', memoryId: 'm1', outcome: 'success' },
       { goalId: 'root/b', memoryId: 'm2', outcome: 'failure' },
@@ -135,12 +144,9 @@ describe('type memory compounds across projects', () => {
     // The lesson is NOT in project A's own log — it lives in the shared store.
     expect(await projectAStore.list({ type: 'memory-written' })).toHaveLength(0);
 
-    // Now working on project B: the spawner's unioned view over project B's log +
-    // the shared store retrieves the type lesson for a same-type child.
-    const memoryForB = unionMemoryViews(
-      projectMemory(await projectBStore.list()),
-      projectMemory(await sharedStore.list()),
-    );
+    // Now working on project B: the spawner's view over project B's log and the
+    // shared store retrieves the type lesson for a same-type child.
+    const memoryForB = memoryViewOver([projectBStore, sharedStore]);
 
     const forCritique = await memoryForB.query('table-driven', [], { goalType: 'critique-code' });
     expect(forCritique.map((p) => p.content)).toEqual(['prefer table-driven tests']);
@@ -150,6 +156,21 @@ describe('type memory compounds across projects', () => {
     // A DIFFERENT goal-type in project B does not see another operation's wisdom.
     const forOther = await memoryForB.query('table-driven', [], { goalType: 'implement-fn' });
     expect(forOther).toHaveLength(0);
+  });
+});
+
+describe('a report already routed', () => {
+  it('files nothing again at an outer edge', async () => {
+    const store = new MemoryEventStore();
+    const forwarded = report({ lessons: ['this repo pins react 18'], memoriesUsed: ['m1'], memoryRouted: true });
+    const promotion = await promoteChildReports({
+      childGoals: [makeGoal({ id: 'root/a' })],
+      childReports: [forwarded],
+      store,
+      now: () => 1,
+    });
+    expect(promotion.lessons).toEqual(['this repo pins react 18']);
+    expect(await store.list()).toEqual([]);
   });
 });
 

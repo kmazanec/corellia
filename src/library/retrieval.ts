@@ -21,6 +21,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, posix, relative } from 'node:path';
 import type { KnowledgeArtifact } from '../contract/knowledge.js';
 import type { Goal } from '../contract/goal.js';
+import { PatternTooSlow, withPattern, type Matches } from './pattern-matcher.js';
 
 // ---------------------------------------------------------------------------
 // Structural types for the import graph (frozen surface)
@@ -249,14 +250,15 @@ export async function findExemplar(pattern: string, deps: RetrievalDeps): Promis
   if (!pattern || !pattern.trim()) {
     return { text: 'find_exemplar: pattern must be a non-empty string', data: [] };
   }
-
-  let patternRegex: RegExp;
   try {
-    patternRegex = new RegExp(pattern, 'i');
-  } catch {
-    patternRegex = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    return await withPattern(pattern, 'i', (matches) => exemplarsMatching(pattern, matches, deps));
+  } catch (err) {
+    if (err instanceof PatternTooSlow) return { text: `find_exemplar: ${err.message}`, data: [] };
+    throw err;
   }
+}
 
+async function exemplarsMatching(pattern: string, matches: Matches, deps: RetrievalDeps): Promise<FindExemplarResult> {
   // Try conventions artifact first.
   const artifacts = deps.knowledge ? await deps.knowledge() : [];
   const convArtifact = artifacts.find((a) => a.category === 'conventions');
@@ -269,10 +271,7 @@ export async function findExemplar(pattern: string, deps: RetrievalDeps): Promis
   } else {
     // Search artifact pointers.
     for (const ptr of convArtifact.pointers) {
-      if (
-        patternRegex.test(ptr.path) ||
-        patternRegex.test(ptr.note)
-      ) {
+      if ((await matches([ptr.path, ptr.note])).includes(true)) {
         const entry: FindExemplarResult['data'][number] = {
           path: ptr.path,
           note: ptr.note,
@@ -313,7 +312,7 @@ export async function findExemplar(pattern: string, deps: RetrievalDeps): Promis
     } catch {
       continue;
     }
-    if (patternRegex.test(content)) {
+    if ((await matches([content])).includes(true)) {
       fromContent.push({ path: relPath, note: 'content-search match', source: 'content-search' });
     }
   }

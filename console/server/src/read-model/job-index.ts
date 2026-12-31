@@ -7,16 +7,20 @@
  * the goal it concerns. Events for goals that never arrived (the worktree
  * reaper's synthetic actor, for one) belong to no job and are not indexed.
  *
- * The index is a rebuildable cache over the log (ADR-003, ADR-051 Phase 1): it
- * is filled by {@link JobIndex.ingest} in `seq` order and holds nothing the log
- * does not.
+ * The index is a rebuildable cache over the log (ADR-003, ADR-051 Phase 1) and
+ * holds nothing the log does not. {@link JobIndex.ingest} may be given an event
+ * late, and puts it where its `seq` belongs. A goal's arrival is never the late
+ * one: whatever happens to a goal is appended after its arrival has committed.
  */
 
 import {
   costSummary,
+  debitedUsd,
+  goalRuns,
   projectGoalTree,
   type FactoryEvent,
   type Goal,
+  type GoalRun,
   type GoalState,
   type GoalTreeNode,
   type UsageTotals,
@@ -47,10 +51,15 @@ export interface GoalDetail {
 
 interface Job {
   jobId: string;
+  /** In the log's order, by `seq`. */
   events: StoredEvent[];
+  /** The same events in the order they were ingested. */
+  arrivals: StoredEvent[];
   goalIds: Set<string>;
   summary?: JobSummary;
   tree?: GoalTreeNode;
+  runs?: GoalRun[];
+  debitedUsd?: number;
 }
 
 export class JobIndex {
@@ -63,13 +72,18 @@ export class JobIndex {
     if (jobId === null) return null;
     let job = this.#jobs.get(jobId);
     if (!job) {
-      job = { jobId, events: [], goalIds: new Set() };
+      job = { jobId, events: [], arrivals: [], goalIds: new Set() };
       this.#jobs.set(jobId, job);
     }
-    job.events.push(stored);
+    let at = job.events.length;
+    while (at > 0 && job.events[at - 1]!.seq > stored.seq) at--;
+    job.events.splice(at, 0, stored);
+    job.arrivals.push(stored);
     if (stored.event.type === 'goal-received') job.goalIds.add(stored.event.goalId);
     delete job.summary;
     delete job.tree;
+    delete job.runs;
+    delete job.debitedUsd;
     return jobId;
   }
 
@@ -90,6 +104,22 @@ export class JobIndex {
     return job && this.#tree(job);
   }
 
+  /** How each goal in a job went. */
+  runs(jobId: string): GoalRun[] {
+    const job = this.#jobs.get(jobId);
+    if (!job) return [];
+    job.runs ??= goalRuns(job.events.map((s) => s.event));
+    return job.runs;
+  }
+
+  /** What a job has used of its ceiling. Unlike the cost in its summary, it counts calls whose price nobody reported. */
+  debitedUsd(jobId: string): number {
+    const job = this.#jobs.get(jobId);
+    if (!job) return 0;
+    job.debitedUsd ??= debitedUsd(job.events.map((s) => s.event));
+    return job.debitedUsd;
+  }
+
   /** A job's events with `seq > after`, oldest first, at most `limit`. */
   events(jobId: string, after = 0, limit = Number.POSITIVE_INFINITY): StoredEvent[] | undefined {
     const job = this.#jobs.get(jobId);
@@ -101,6 +131,20 @@ export class JobIndex {
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /**
+   * A job's events in the order they got here, one that is late among those that
+   * came just before it. The list only grows, so a reader needs no queue of its
+   * own to follow the job, only how far down the list it is.
+   */
+  arrivals(jobId: string): readonly StoredEvent[] {
+    return this.#jobs.get(jobId)?.arrivals ?? [];
+  }
+
+  /** The event at `seq`, when it is one of this job's. */
+  event(jobId: string, seq: number): StoredEvent | undefined {
+    return this.#jobs.get(jobId)?.events.find((s) => s.seq === seq);
   }
 
   /** One goal in a job: its spec, tree node, spend, and every event about it. */

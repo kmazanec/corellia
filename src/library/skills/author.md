@@ -90,12 +90,15 @@ would have to read. Exactly three shapes are allowed:
   produce output.
 - `{ file: "<path>", anchor?: "<substring>" }` — the file exists in the worktree
   (and, with `anchor`, contains that substring). Use for "this module/endpoint
-  exists" structural facts no script asserts.
+  exists" structural facts no script asserts. An `anchor` must be a string the
+  spec states or the repo already contains. One found in neither is a guess at a
+  name nobody promised, and the artifact is REJECTED.
 
 The script and capture names you may use are listed in your context under CHECK
 VOCABULARY. That list is complete and comes from the tree's configuration — it is
 not written in any repo file, so never read the repo hunting for script names, and
-never put a shell command line in a `{ script }` check.
+never put a shell command line in a `{ script }` check. A check the commission
+itself declares is held every round whether or not you cite it.
 
 **Greenfield scope.** When your context says the scope does not exist yet, the
 deliverable has not been built and the spec is your only ground truth. Do not
@@ -111,6 +114,15 @@ should feel good") is REJECTED by the deterministic floor and blocks the artifac
 Quality the scripts cannot express is `judge-acceptance`'s job, not a criterion's
 — do not smuggle it in as a criterion. ids must be unique and non-blank; the
 order is meaningful (it is the order the loop reports progress in).
+
+**A revision of a pull request.** Your context then lists the items to deal with and
+the criteria carried from the first delivery. The carried ones are still held, so do
+not repeat them. Write only what the items add: a check that is green once the
+change a reviewer asked for is there. When a reviewer's comment asks for the
+opposite of a carried criterion, drop that one by naming both, beside `criteria`:
+`"overruled": [{ "criterion": "<its id>", "item": "<the comment's id>" }]`. Only a
+comment can overrule. A failing check or a conflict never does, and an entry that
+says so is REJECTED.
 
 Derive criteria that, taken together, mean "the MVP is shippable." If the intent
 is too vague to derive script-backed criteria, BLOCK via a DecisionBrief — fail

@@ -1,82 +1,23 @@
 import type { ChildPlan } from '../contract/decision.js';
-import type { EventStore } from '../contract/events.js';
-import type { Goal, MemoryPointer } from '../contract/goal.js';
+import type { Goal } from '../contract/goal.js';
 import type { Artifact, BlockedModule, Report } from '../contract/report.js';
-import { chooseMemoryLayer } from './memory-layer.js';
+import { routeReportMemory, type MemoryRouting } from './report-memory.js';
 
 export interface SplitPromotion {
   lessons: string[];
   learned: string;
 }
 
-export async function promoteChildReports(params: {
+export async function promoteChildReports(params: MemoryRouting & {
   childGoals: Goal[];
   childReports: Report[];
-  /** The per-project store — project-layer memory and all reinforcement writes. */
-  store: EventStore;
-  /**
-   * The shared store that outlives any one project (ADR-049) — the home of the
-   * compounding type/global layers. Omitted ⇒ every layer falls back to the
-   * per-project store, so a caller without a shared store keeps the pre-ADR-049
-   * behavior (nothing regresses, the type layer simply does not compound).
-   */
-  sharedStore?: EventStore;
-  now: () => number;
 }): Promise<SplitPromotion> {
   const allLessons: string[] = [];
-  const allLearnedLines: string[] = [];
-
-  for (let index = 0; index < params.childReports.length; index++) {
-    const report = params.childReports[index]!;
-    const childGoal = params.childGoals[index]!;
-    const succeeded = report.blockers.length === 0;
-
-    for (const lesson of report.lessons) {
-      const { layer, content } = chooseMemoryLayer(lesson);
-      const pointer: MemoryPointer = {
-        id: `${childGoal.id}:lesson:${content.slice(0, 40)}`,
-        layer,
-        ...(layer === 'type' ? { namespace: childGoal.type } : {}),
-        content,
-        provenance: 'provisional',
-      };
-      // Type/global memory routes to the shared store so it survives the project
-      // it was learned in; project memory stays in the per-project log.
-      const target = layer === 'project' ? params.store : (params.sharedStore ?? params.store);
-      await target.append({
-        type: 'memory-written',
-        at: params.now(),
-        goalId: childGoal.id,
-        pointer,
-      });
-      allLessons.push(content);
-    }
-
-    for (const memoryId of report.memoriesUsed) {
-      // A used memory may live in either store and we only carry its id here, so
-      // reinforce in both. Each store's projection folds only reinforcements for a
-      // memory it actually wrote (`projectMemory` skips unknown ids), so the
-      // duplicate is a no-op on the store that never held the memory.
-      const event = {
-        type: 'memory-reinforced' as const,
-        at: params.now(),
-        goalId: childGoal.id,
-        memoryId,
-        outcome: (succeeded ? 'success' : 'failure') as 'success' | 'failure',
-      };
-      await params.store.append(event);
-      if (params.sharedStore && params.sharedStore !== params.store) {
-        await params.sharedStore.append({ ...event });
-      }
-    }
-
-    if (report.learned) allLearnedLines.push(report.learned);
+  for (const [index, report] of params.childReports.entries()) {
+    allLessons.push(...(await routeReportMemory(params.childGoals[index]!, report, params)));
   }
-
-  return {
-    lessons: [...new Set(allLessons)],
-    learned: [...new Set(allLearnedLines)].join('\n'),
-  };
+  const learned = params.childReports.map((report) => report.learned).filter((line) => line.length > 0);
+  return { lessons: [...new Set(allLessons)], learned: [...new Set(learned)].join('\n') };
 }
 
 export function buildSplitRoundReport(params: {
@@ -92,11 +33,14 @@ export function buildSplitRoundReport(params: {
 }): Report {
   const childBlockers = params.childReports.flatMap((report) => report.blockers);
   const partialDelivery = buildPartialDelivery(params.childGoals, params.childReports, childBlockers);
+  const memoriesUsed = [...new Set(params.childReports.flatMap((report) => report.memoriesUsed))];
+  const carriesMemory = params.promotion.lessons.length > 0 || memoriesUsed.length > 0;
   return {
     artifact: params.mergedArtifact,
     proof: [],
     lessons: params.promotion.lessons,
-    memoriesUsed: params.childReports.flatMap((report) => report.memoriesUsed),
+    memoriesUsed,
+    ...(carriesMemory ? { memoryRouted: true as const } : {}),
     blockers: [
       ...params.integrationBlockers,
       ...params.comprehendBlockers,
@@ -138,6 +82,16 @@ function buildPartialDelivery(
   }
   if (blockedModules.length === 0) return undefined;
   return { blockedModules, childBlockers };
+}
+
+/**
+ * The report of a child its parent can do without: why it stopped is worth
+ * knowing, and is no failure of the work.
+ */
+export function optionalReport(report: Report): Report {
+  return report.blockers.length === 0
+    ? report
+    : { ...report, blockers: [], findings: [...report.findings, ...report.blockers.map((why) => `Went on without: ${why}`)] };
 }
 
 export function childOutcomes(

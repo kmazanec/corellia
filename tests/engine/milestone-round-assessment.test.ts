@@ -70,6 +70,79 @@ describe('milestone round assessment', () => {
     expect(store.types()).toEqual([]);
   });
 
+  it('holds every round to what the commission declared it needs from outside', async () => {
+    const rubrics: string[] = [];
+    const brain = new ScriptedBrain();
+    brain.judge = async (_goal, _subject, rubric) => {
+      rubrics.push(rubric);
+      return { value: passVerdict(), usage: ZERO_USAGE };
+    };
+    const assess = (criteria: ReturnType<typeof criteriaArtifact> | null) =>
+      assessMilestoneRound({
+        goal: makeGoal({
+          type: 'deliver-intent',
+          scope: ['src/'],
+          external: { facts: [{ id: 'deduction', question: 'How much?' }] },
+        }),
+        criteriaArtifact: criteria,
+        mergedArtifact: filesArtifact([{ path: 'src/x.ts', content: '// DONE\n' }]),
+        registry: registry(),
+        brain,
+        store: new MemoryEventStore(),
+        now: () => 1,
+        checkContext: undefined,
+        goldenCapture: false,
+        debitUsage: () => {},
+      });
+
+    expect(await assess(criteriaArtifact('DONE'))).toMatchObject({
+      passingCount: 1,
+      criteriaTotal: 2,
+      diffDigest: ['unmet:external-fact:deduction'],
+    });
+    expect(rubrics[0]).toContain('[FAIL] external-fact:deduction');
+
+    // Declared needs never stand in for the acceptance criteria.
+    expect(await assess(null)).toMatchObject({ passingCount: 0, criteriaTotal: 0 });
+  });
+
+  it('shows the judge a check that was red before the tree, and lets the judge refuse the round over it', async () => {
+    const red = (test: string) => ({
+      ok: false, exitStatus: 1, output: `not ok 1 - ${test}`, fullOutput: `not ok 1 - ${test}`, durationMs: 1, timedOut: false,
+    });
+    const rubrics: string[] = [];
+    const brain = new ScriptedBrain();
+    brain.judge = async (_goal, _subject, rubric) => {
+      rubrics.push(rubric);
+      return { value: failVerdict('taxing a sale is what was asked for'), usage: ZERO_USAGE };
+    };
+    const criteria = [
+      { id: 'built', claim: 'it is built', check: { file: 'src/x.ts' } },
+      { id: 'tested', claim: 'the suite passes', check: { script: 'test' } },
+    ];
+    const assessment = await assessMilestoneRound({
+      goal: makeGoal({ type: 'deliver-intent', scope: ['src/'] }),
+      criteriaArtifact: textArtifact(JSON.stringify({ criteria })),
+      mergedArtifact: filesArtifact([{ path: 'src/x.ts', content: 'x' }]),
+      registry: registry(),
+      brain,
+      store: new MemoryEventStore(),
+      now: () => 1,
+      checkContext: { runScript: async () => red('taxes a sale'), runScriptAtBase: async () => red('taxes a sale') },
+      goldenCapture: false,
+      debitUsage: () => {},
+    });
+
+    expect(rubrics[0]).toContain('[STANDING FAILURE] tested: the suite passes');
+    expect(rubrics[0]).toContain('taxes a sale');
+    expect(assessment).toMatchObject({
+      passingCount: 1,
+      criteriaTotal: 1,
+      judgeVerdict: { pass: false },
+      standing: [{ criterionId: 'tested', script: 'test', failures: ['taxes a sale'] }],
+    });
+  });
+
   it('records unmet criteria in the diff digest', async () => {
     const assessment = await assessMilestoneRound({
       goal: makeGoal({ type: 'deliver-intent', scope: ['src/'] }),

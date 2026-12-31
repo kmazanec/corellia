@@ -11,16 +11,21 @@ import type {
 } from './checkpoint-verify.js';
 import { createCheckpointShaMemo } from './checkpoint-verify.js';
 import { refreshDriftedKnowledgeBeforeIntegrate } from './integrate-checkpoint.js';
+import type { ExternalWorld } from './external/world.js';
 import type { FactsForRegions } from './knowledge-memory.js';
+import type { ContradictionJudge } from '../memory/contradiction-judge.js';
+import { repoKey } from '../memory/repo-key.js';
 import type { RegionScanner } from './structural-floor.js';
 import {
   appendChildSpawnedEvents,
   buildSplitChildGoals,
   runSplitChildren,
+  type RunChild,
 } from './split-children.js';
 import {
   buildSplitRoundReport,
   childOutcomes,
+  optionalReport,
   promoteChildReports,
 } from './split-report.js';
 import {
@@ -31,6 +36,7 @@ import {
   type SplitIntegrationJudgment,
 } from './split-integration.js';
 import { repairIntegration } from './repair-integration.js';
+import { memoryForProject } from './report-memory.js';
 import { worktreeFilesArtifact, type TreeWorktree } from './worktree.js';
 
 export interface SplitRoundResult {
@@ -40,7 +46,7 @@ export interface SplitRoundResult {
   childOutcomes: { plan: ChildPlan; report: Report }[];
 }
 
-export async function runSplitRound(params: {
+export async function runSplitRound(input: {
   goal: Goal;
   children: ChildPlan[];
   extraFindings?: string[];
@@ -51,9 +57,13 @@ export async function runSplitRound(params: {
   store: EventStore;
   /** The shared type/global memory store (ADR-049); omit to keep every layer in `store`. */
   sharedStore?: EventStore;
+  /** Settles contradictions a child's lessons raise against what is already remembered (ADR-060). */
+  contradictionJudge?: ContradictionJudge;
   now: () => number;
   activeRepoRoot: string | undefined;
   worktree: TreeWorktree | undefined;
+  /** Supplies recorded external facts to the children and adds the lookups they still need. */
+  externalWorld?: ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   /**
@@ -67,12 +77,16 @@ export async function runSplitRound(params: {
   regionScanner: RegionScanner | undefined;
   checkContext: CheckContext | undefined;
   persist: (goal: Goal, artifact: Artifact) => Promise<void>;
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<SplitRoundResult> {
+  const children = (await input.externalWorld?.withLookups(input.goal, input.children)) ?? input.children;
+  const params = { ...input, children };
+  const project = repoKey(params.activeRepoRoot);
+  const memory = memoryForProject(params.memory, project);
   const childGoals = await buildSplitChildGoals({
     parent: params.goal,
     children: params.children,
-    memory: params.memory,
+    memory,
   });
   await appendChildSpawnedEvents({
     parent: params.goal,
@@ -85,13 +99,14 @@ export async function runSplitRound(params: {
   // ADR-040: dive facts are injected at child-run time, after dependency dives
   // have executed and persisted their RegionFacts. All child goals are built
   // before siblings run, so construction-time injection would be stale.
-  const childReports = await runSplitChildren({
+  const reports = await runSplitChildren({
     parent: params.goal,
     children: params.children,
     childGoals,
     store: params.store,
     now: params.now,
     repoRoot: splitRoundRepoRoot(params.goal, params.activeRepoRoot),
+    externalWorld: params.externalWorld,
     factsForRegions: params.factsForRegions,
     headSha: params.headSha,
     regionScanner: params.regionScanner,
@@ -99,13 +114,14 @@ export async function runSplitRound(params: {
       params.registry.has(typeName) ? params.registry.get(typeName).kind : undefined,
     runChild: params.runChild,
   });
+  const childReports = reports.map((report, index) =>
+    params.children[index]?.comprehension ? optionalReport(report) : report,
+  );
 
   const comprehendMerge = await mergeComprehendChildArtifacts({
     goal: params.goal,
     typeDef: params.registry.get(params.goal.type),
     childReports,
-    activeRepoRoot: params.activeRepoRoot,
-    headSha: params.headSha,
     checkContext: params.checkContext,
     store: params.store,
     now: params.now,
@@ -116,18 +132,31 @@ export async function runSplitRound(params: {
   const comprehendBlockers =
     comprehendMerge.kind === 'handled' ? comprehendMerge.blockers : [];
 
+  // Children spawned to refresh knowledge or repair a seam are not part of the
+  // split's result, but what they learned and used is routed like any child's.
+  const integrationGoals: Goal[] = [];
+  const integrationReports: Report[] = [];
   const { mergedArtifact, integration } = await integrateWithRepair({
     ...params,
+    memory,
     checkpointShaMemo: params.checkpointShaMemo ?? createCheckpointShaMemo(),
     comprehendMerge,
     childReports,
+    async runChild(goal, comprehension) {
+      const report = await params.runChild(goal, comprehension);
+      integrationGoals.push(goal);
+      integrationReports.push(report);
+      return report;
+    },
   });
 
   const promotion = await promoteChildReports({
-    childGoals,
-    childReports,
+    childGoals: [...childGoals, ...integrationGoals],
+    childReports: [...reports, ...integrationReports],
     store: params.store,
     ...(params.sharedStore !== undefined ? { sharedStore: params.sharedStore } : {}),
+    ...(params.contradictionJudge !== undefined ? { judge: params.contradictionJudge } : {}),
+    ...(project !== undefined ? { project } : {}),
     now: params.now,
   });
   const report = buildSplitRoundReport({
@@ -180,7 +209,7 @@ async function integrateWithRepair(params: {
   worktree: TreeWorktree | undefined;
   comprehendMerge: ComprehendMergeResult;
   childReports: Report[];
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<IntegrateResult> {
   // Integrate checkpoint (DESIGN "checkpoint consistency"): re-read the facts this
   // verdict depends on BEFORE rendering it. The tree's own round commits (and any
@@ -196,6 +225,7 @@ async function integrateWithRepair(params: {
     goal: params.goal,
     verdict: first.integration.verdict,
     children: params.children,
+    assembled: first.mergedArtifact,
     memory: params.memory,
     store: params.store,
     now: params.now,

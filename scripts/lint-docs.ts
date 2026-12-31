@@ -18,8 +18,16 @@
  * a catalog (docs/issues/index.md) row per issue whose section, kind, and status
  * match the file.
  *
- * Recommended fields (warn):
+ * Routing (hard-fail): a document's type, place, and sections agree about
+ * which kind of finding it holds (src/library/doc-routing.ts).
+ *
+ * Reserved files (hard-fail): a catalog lists every document in its directory
+ * and none that is gone (src/library/doc-catalogs.ts), and the log's dated
+ * sections run newest first (src/library/doc-log.ts).
+ *
+ * Recommended (warn):
  *   - title, description, tags, timestamp
+ *   - a log entry points at the record that has its detail
  *
  * Usage:  tsx scripts/lint-docs.ts [docsRoot]
  *         Defaults to "docs" when no argument is given.
@@ -27,6 +35,9 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import { checkDocCatalogs } from '../src/library/doc-catalogs.js';
+import { checkDocLog } from '../src/library/doc-log.js';
+import { checkDocRouting, type DocViolation } from '../src/library/doc-routing.js';
 import { checkIssueBacklog } from '../src/library/issue-backlog.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -153,9 +164,17 @@ export function lintDocs(docsRoot: string): LintResult {
     }
   }
 
-  for (const v of checkIssueBacklog(docsRoot)) {
-    hardViolations.push({ file: v.file, field: v.rule, message: v.detail });
-  }
+  const asLint = (v: DocViolation): LintViolation => ({ file: v.file, field: v.rule, message: v.detail });
+  const log = checkDocLog(docsRoot);
+  hardViolations.push(
+    ...[
+      ...checkIssueBacklog(docsRoot),
+      ...checkDocRouting(docsRoot),
+      ...checkDocCatalogs(docsRoot),
+      ...log.errors,
+    ].map(asLint),
+  );
+  warnings.push(...log.warnings.map(asLint));
 
   return { hardViolations, warnings };
 }
@@ -172,7 +191,7 @@ if (isMain) {
   const { hardViolations, warnings } = lintDocs(docsRoot);
 
   for (const w of warnings) {
-    console.error(`WARNING: ${w.file} — missing recommended field "${w.field}"`);
+    console.error(`WARNING: ${w.file} — ${w.message ?? `missing recommended field "${w.field}"`}`);
   }
 
   if (hardViolations.length > 0) {

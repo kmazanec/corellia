@@ -1,7 +1,8 @@
 import type { MemoryPointer } from '../contract/goal.js';
 import type { RegionFacts } from '../contract/knowledge.js';
 
-export type FactsForRegions = (repoRoot: string, scope: string[]) => Promise<RegionFacts[]>;
+/** `unchanged` says the code a dive read is still as it was, whatever has been committed since. */
+export type FactsForRegions = (repoRoot: string, scope: string[]) => Promise<(RegionFacts & { unchanged?: boolean })[]>;
 
 export async function diveFactsAsMemories(params: {
   factsForRegions: FactsForRegions | undefined;
@@ -11,7 +12,7 @@ export async function diveFactsAsMemories(params: {
 }): Promise<MemoryPointer[]> {
   if (params.factsForRegions === undefined || params.repoRoot.length === 0) return [];
 
-  let regionFacts: RegionFacts[];
+  let regionFacts: Awaited<ReturnType<FactsForRegions>>;
   try {
     regionFacts = await params.factsForRegions(params.repoRoot, params.scope);
   } catch {
@@ -21,11 +22,14 @@ export async function diveFactsAsMemories(params: {
   return regionFactsToMemories(regionFacts, params.headSha);
 }
 
-export function regionFactsToMemories(regionFacts: RegionFacts[], headSha: string): MemoryPointer[] {
+export function regionFactsToMemories(
+  regionFacts: (RegionFacts & { unchanged?: boolean })[],
+  headSha: string,
+): MemoryPointer[] {
   const pointers: MemoryPointer[] = [];
 
   for (const facts of regionFacts) {
-    const fresh = headSha.length > 0 && facts.generatedAtSha === headSha;
+    const fresh = headSha.length > 0 && (facts.generatedAtSha === headSha || facts.unchanged === true);
     facts.facts.forEach((fact, index) => {
       const anchors = fact.anchors.map((anchor) => `${anchor.path}:${anchor.line}`).join(', ');
       pointers.push({

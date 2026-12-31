@@ -32,6 +32,19 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The queue, credential, and console access-control suites skip themselves
+    # without a database, so CI gives them one.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
     steps:
       - name: Checkout
         uses: actions/checkout@v4

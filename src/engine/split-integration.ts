@@ -4,7 +4,8 @@ import type { Brain, BrainContext } from '../contract/brain.js';
 import type { CheckContext, GoalTypeDef, Registry } from '../contract/goal-type.js';
 import type { Artifact, Report } from '../contract/report.js';
 import type { Verdict } from '../contract/verdict.js';
-import { childShaFallback, mergeComprehensionArtifacts } from '../library/comprehend-merge.js';
+import { mergeComprehensionArtifacts } from '../library/comprehend-merge.js';
+import { isKnowledgeRefresh } from '../library/knowledge-refresh.js';
 import { appendGoldenCandidate, enrichRubric } from './judge-support.js';
 
 export interface ComprehendMergeHandled {
@@ -68,8 +69,6 @@ export async function mergeComprehendChildArtifacts(params: {
   goal: Goal;
   typeDef: GoalTypeDef;
   childReports: Report[];
-  activeRepoRoot: string | undefined;
-  headSha: ((repoRoot: string) => Promise<string>) | undefined;
   checkContext: CheckContext | undefined;
   store: EventStore;
   now: () => number;
@@ -77,16 +76,11 @@ export async function mergeComprehendChildArtifacts(params: {
 }): Promise<ComprehendMergeResult> {
   const comprehendType = comprehendMergeType(params.goal, params.typeDef);
   if (comprehendType === null) return { kind: 'skipped' };
+  // Each child of a refresh holds a category of its own and has recorded it; there is no one artifact to make.
+  if (isKnowledgeRefresh(params.goal)) return { kind: 'handled', mergedArtifact: null, blockers: [], findings: [] };
 
   const childArtifacts = params.childReports.map((report) => report.artifact);
-  const headSha = await resolveMergeHeadSha({
-    goal: params.goal,
-    activeRepoRoot: params.activeRepoRoot,
-    headSha: params.headSha,
-    childArtifacts,
-    comprehendType,
-  });
-  const merged = mergeComprehensionArtifacts(comprehendType, childArtifacts, headSha);
+  const merged = mergeComprehensionArtifacts(comprehendType, childArtifacts);
   if (merged === null) {
     return { kind: 'handled', mergedArtifact: null, blockers: [], findings: [] };
   }
@@ -211,24 +205,4 @@ function comprehendMergeType(
     (goal.type === 'map-repo' || goal.type === 'deep-dive-region')
     ? goal.type
     : null;
-}
-
-async function resolveMergeHeadSha(params: {
-  goal: Goal;
-  activeRepoRoot: string | undefined;
-  headSha: ((repoRoot: string) => Promise<string>) | undefined;
-  childArtifacts: (Artifact | null)[];
-  comprehendType: 'map-repo' | 'deep-dive-region';
-}): Promise<string> {
-  const specRepoRoot = (params.goal.spec as Record<string, unknown>)['repoRoot'];
-  const repoRoot = params.activeRepoRoot ?? (typeof specRepoRoot === 'string' ? specRepoRoot : '');
-  if (params.headSha !== undefined && repoRoot.length > 0) {
-    try {
-      const sha = await params.headSha(repoRoot);
-      if (sha.length > 0) return sha;
-    } catch {
-      // Fall through to child artifact SHA fallback.
-    }
-  }
-  return childShaFallback(params.childArtifacts, params.comprehendType);
 }

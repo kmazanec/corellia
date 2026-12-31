@@ -55,7 +55,8 @@ Workers touch shared state only through one interface:
 
 - `claim(workerId)`: take the next claimable job or `null`.
 - `events(jobId)`: an `EventStore` that stamps `job_id` / `worker_id` on append.
-- `heartbeat(jobId)`: extend the lease.
+- `heartbeat(jobId)`: extend the lease, and learn whether the job is still this
+  worker's.
 - `park(jobId, brief)`: record the brief; release the worker, keep affinity.
 - `finish(jobId, outcome)`: emitted / blocked / partial.
 
@@ -70,8 +71,27 @@ does not touch the engine.
 
 Appending an event issues `NOTIFY corellia_events` with `(id, job_id)`. Control
 plane replicas `LISTEN` and push new events to browsers over SSE. The event
-table's `bigserial id` is the stream cursor (`Last-Event-ID`), so a dropped
-browser resumes without gaps.
+table's `bigserial id` is an event's place in the stream (`Last-Event-ID`).
+
+Ids are given out when a row is written and rows are seen when they commit, so an
+event can appear after others with higher ids. A reader that only asked for ids
+above the last one would never see it. So the control plane keeps asking for the ids
+it passed over, until it is 1,000 past them, and reads each event once. An append
+is its own statement or comes a few before its transaction commits, so a thousand
+events is far more than others can write meanwhile. A browser that reconnects is replayed
+the 1,000 ids before its last one too; it drops what it has and orders the rest by id.
+
+An event can hold whole files or a transcript. One over 16 KiB of JSON is sent, by the
+streams and by every route that lists events, with its long strings cut, and its long
+lists too when that is not enough. It says so, with its real size and the real length of
+each list. Ids, numbers, and the events themselves are never left out, so the tree,
+states, and spend a browser works out are the same. `GET /jobs/{id}/events/{seq}`
+serves one event whole, behind the same visibility check. The control plane's own
+read-model works from whole events and holds the log in memory.
+
+A stream keeps no queue for its reader. It remembers how far down the job's list of
+arrivals the reader is, and makes a message only when the last one has been taken. A
+reader that takes nothing for 30 seconds is disconnected, and resumes by its last id.
 
 ### Budget
 
@@ -104,7 +124,7 @@ worker can resume is a later option; nothing in v1 prevents it.
 Where the build settled points the Decision left open, or departed from it:
 
 - **The factory owns all DDL.** `corellia_jobs` and `corellia_workers` are
-  created by `ensureJobSchema` (`src/substrate/pg-worker-link.ts`), like the
+  created by `ensureJobSchema` (`src/substrate/job-schema.ts`), like the
   event table. Workers and the control plane both call it at start; the
   control plane mirrors the tables in Drizzle and never writes DDL.
 - **Two implementations of each side, one contract.** `src/contract/jobs.ts`
@@ -118,6 +138,25 @@ Where the build settled points the Decision left open, or departed from it:
   scope-overlap check against running jobs and the claim are atomic across
   workers. A lapsed lease makes a job claimable again up to 3 claims, then it
   fails (`lease lost after N claims`).
+- **A run that has lost its job stops.** A worker that was silent for a whole lease
+  (a blocked process, a database outage) may still be running when another claims
+  the job, and two runs spend twice. So every heartbeat answers whether the worker
+  still has it, and the run asks its hold on the job (`src/daemon/job-hold.ts`)
+  before each model call, tool, and check. While the last yes is younger than a
+  lease that costs nothing; after that the queue is asked first, and a queue that
+  does not answer counts as a no. The run then ends the way one on a refused key
+  does (ADR-053): nothing new is sent, running scripts are ended, a model call
+  under way is left to finish so its cost is logged, and the worktree is preserved.
+  The worker logs why and writes nothing about the outcome. Right before a push,
+  and before opening a pull request, the queue is always asked, and nothing is
+  delivered without a yes.
+- **What a lost run spent is counted once.** Up to the claim that replaced it, that
+  claim counts it. What it spends from then until it stops is in the log under the
+  same job, and the end of the run that has the job now counts it with its own. If
+  that run is over before the lost one is, the lost worker's `letGo` counts the
+  rest. It counts against the caps and the improvement envelope, and is billed to
+  nobody (ADR-063). A worker killed before it can say `letGo`, after the job has
+  ended, leaves that last part in the log only.
 - **The worker reuses the Listener.** Each worker runs its one job through its
   own `Listener`, which stays the single brief authority for the run
   (ADR-008). Two additions make that work: `Listener.resume(input, question,
@@ -128,8 +167,9 @@ Where the build settled points the Decision left open, or departed from it:
   while that worker is registered and seen within the lease period. A worker
   leaving (SIGTERM deregisters it) or going silent frees its parked jobs for
   any worker on the repo — otherwise a redeploy, which gives every worker a new
-  id, would strand them. Workers on one host share the target-repo mount, so
-  the worktree stays reachable.
+  id, would strand them. Workers on one host share the target-repo mount, or a
+  root of clones, so the worktree stays reachable. When it is not, the resumed
+  run is told what is out of reach (ADR-064).
 - **Shutdown records `interrupted`**, rather than letting the lease lapse: the
   worker preserves the worktree (ADR-026 preserve-don't-await) and a re-run on
   another machine would start from nothing, so the operator decides.
@@ -142,10 +182,9 @@ Where the build settled points the Decision left open, or departed from it:
 - **The single-process daemon stays** as the one-box mode (webhook front door,
   in-memory queue); the worker is a separate entrypoint (`npm run worker`).
   The console shows daemon runs from the log alone.
-- **Not yet on the queue:** the improvement loop (ADR-027). Workers run
-  without a standing envelope, so a failed job's blockers are still routed
-  (`blocker-routed` events) but no improvement tree is admitted. See issue
-  [improvement-loop-on-the-queue](../issues/improvement-loop-on-the-queue.md).
+- **The improvement loop runs on the queue** (ADR-027), as jobs of their own kind
+  admitted at claim time. That decision, and the full set of claim rules, are in
+  [ADR-056](ADR-056-improvement-loop-on-the-queue.md).
 
 ## Tradeoffs
 

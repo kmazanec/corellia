@@ -4,7 +4,10 @@
  */
 
 import type { GoalTypeDef } from '../contract/goal-type.js';
+import type { Tier } from '../contract/goal.js';
 import { loadFamilySkill } from './skills.js';
+
+const TIERS_ASCENDING: readonly Tier[] = ['low', 'mid', 'high'];
 
 const CORE_TYPES: ReadonlyMap<string, GoalTypeDef['kind']> = new Map([
   ['deliver-intent', 'make'],
@@ -130,6 +133,21 @@ export function lintLibrary(defs: GoalTypeDef[], opts: LintOptions = {}): string
       }
     }
 
+    // asset.fetch writes a fetched file into the product worktree, so it sits
+    // under the same ceiling as fs.write.
+    for (const grant of def.grants) {
+      if (grant === 'asset.fetch' && def.kind !== 'make') {
+        violations.push(
+          `Type "${def.name}" (kind "${def.kind}") has an asset.fetch grant — only make-kind types may hold this`,
+        );
+      }
+    }
+
+    const carrierViolation = repoAndWebViolation(def);
+    if (carrierViolation !== null) {
+      violations.push(carrierViolation);
+    }
+
     // Tier ladder must not be empty
     if (def.tier.ladder.length === 0) {
       violations.push(
@@ -141,6 +159,17 @@ export function lintLibrary(defs: GoalTypeDef[], opts: LintOptions = {}): string
     if (def.tier.ladder.length > 0 && def.tier.ladder[0] !== def.tier.default) {
       violations.push(
         `Type "${def.name}" tier ladder does not start at default tier "${def.tier.default}" (starts at "${def.tier.ladder[0]}")`,
+      );
+    }
+
+    // Every rung is a higher band than the one before (ADR-061). A repeated band
+    // resolves to the same model, so climbing to it is a retry, not an escalation.
+    const outOfOrder = def.tier.ladder.find(
+      (band, i, ladder) => i > 0 && TIERS_ASCENDING.indexOf(band) <= TIERS_ASCENDING.indexOf(ladder[i - 1]!),
+    );
+    if (outOfOrder !== undefined) {
+      violations.push(
+        `Type "${def.name}" tier ladder [${def.tier.ladder.join(', ')}] does not climb: every rung must be a higher band than the one before`,
       );
     }
 
@@ -253,6 +282,21 @@ function kindGrantCeilingViolation(def: GoalTypeDef): string | null {
     }
   }
   return null;
+}
+
+/** Grants whose tools show what the repo holds, directly or through a command they run. */
+const READS_REPO = /^(?:fs\.read|retrieval\.|knowledge\.|repo\.command|test\.run_)/;
+
+/**
+ * A page can carry instructions, and an address can carry text away. A type that
+ * reads the repo and may fetch any address could be talked into sending one through
+ * the other, so no type does both. `asset.fetch` is not such a grant: it reaches only
+ * the hosts the commission or the operator listed.
+ */
+function repoAndWebViolation(def: GoalTypeDef): string | null {
+  const reads = def.grants.find((grant) => READS_REPO.test(grant));
+  if (reads === undefined || !def.grants.includes('web.fetch')) return null;
+  return `Type "${def.name}" can read the repo ("${reads}") and fetch any address ("web.fetch") — no type may hold both`;
 }
 
 function humanTouchpointViolation(def: GoalTypeDef): string | null {

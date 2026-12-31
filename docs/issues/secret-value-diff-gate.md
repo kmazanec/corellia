@@ -4,7 +4,7 @@ title: No deterministic secret-value scan on emitted diffs — the vault-ref gat
 description: GOAL-TYPES' implement card lists "vault-ref scan (no secret values)" in the deterministic gate, but no diff-level secret-value scanner exists; risk.ts classifies by path and the only value scan guards knowledge artifacts, not emitted code.
 tags: [engine, deterministic-gate, secrets, security]
 timestamp: 2026-07-07
-status: open
+status: fixed-pending-live-proof
 kind: bug
 severity: medium
 ---
@@ -44,3 +44,33 @@ A diff introducing a value-shaped secret cannot pass the deterministic gate (a
 fixture pair proves catch-the-defect / pass-the-clean), while a vault
 *reference* (env-var name, path) passes; the scanner is shared with
 credentialsCheck rather than duplicated.
+
+## Resolution
+
+**2026-12-30 — fixed-pending-live-proof.** One scanner,
+`src/library/secret-values.ts`, finds secret values. It runs in four places:
+
+- **Each build leaf** (`implement`, `freeze-contract`, `characterize`), as the
+  `no-secret-values` check (`src/library/secret-diff.ts`). A hit goes to repair with
+  the file, the line, and the kind of secret.
+- **Every push** (`src/engine/secret-gate.ts`), because a pushed secret is a leaked
+  one. `push_branch` scans the uncommitted work before it commits it, then the
+  commits it is about to send, up to the one commit it pushes.
+- **Tree emission**, next to the scope check. A partial delivery is scanned too.
+- **Knowledge artifacts**, through `credentialsCheck`, which no longer has patterns of
+  its own.
+
+Only added lines count, in uncommitted changes and in each commit since the tree
+started, so a secret that was added and then removed is still caught. Commit messages
+are scanned like files. In a merge, what counts is a value that none of the merged
+sides has, since the rest is scanned in the commit that wrote it. NUL characters are
+taken out before the scan, so a file that looks binary is read like any other. If git
+cannot produce the diff, nothing ships. References and obviously fake values pass. The
+refusal never contains the value.
+`fixtures/secret-value-leak/` pins one diff that must fail and one that must pass.
+
+Known limits: a password made of dictionary words is not caught, there is no detector
+for bare high-entropy strings, and a value that is compressed or encoded in a file is
+not seen.
+
+Remaining: a live run in which a leaf is refused for a secret value and repairs it.

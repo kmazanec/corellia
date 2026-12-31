@@ -25,6 +25,7 @@ import { Broker } from '../../src/engine/broker.js';
 import { createRegistry } from '../../src/library/registry.js';
 import { starterTypes } from '../../src/library/starter-types.js';
 import { traceStats, costSummary, projectKnowledge } from '../../src/eventlog/projections.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -133,7 +134,7 @@ beforeEach(() => {
 
 describe('integration: push_branch (AC 1)', () => {
   it('pushes the branch to the bare origin', async () => {
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     const result = await tool.execute(baseGoal, {});
     expect(result.ok).toBe(true);
 
@@ -146,14 +147,14 @@ describe('integration: push_branch (AC 1)', () => {
 
   it('token does not appear in tool output', async () => {
     const token = process.env['GITHUB_TOKEN'] ?? '';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     const result = await tool.execute(baseGoal, {});
     expect(result.output).not.toContain(token);
   });
 
   it('token does not appear in branch-pushed event fields', async () => {
     const token = process.env['GITHUB_TOKEN'] ?? '';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     await tool.execute(baseGoal, {});
 
     const events = await store.list({ type: 'branch-pushed' });
@@ -175,6 +176,7 @@ describe('integration: process-clean gate (AC 2)', () => {
     );
     const tool = pushBranchTool({
       worktreeRoot: dirtyWorktree,
+      baseSha: firstCommit(dirtyWorktree),
       branch: 'tree/dirty-int',
       treeId: 'dirty-int',
       store,
@@ -218,6 +220,7 @@ describe('integration: process-clean gate (AC 2)', () => {
     // Factory vocabulary (improve-factory, corellia, toolimpl, etc.) is permitted.
     const tool = pushBranchTool({
       worktreeRoot: factoryWorktree,
+      baseSha: firstCommit(factoryWorktree),
       branch: 'tree/factory-vocab',
       treeId: 'factory-vocab',
       store,
@@ -244,6 +247,7 @@ describe('integration: process-clean gate (AC 2)', () => {
     );
     const tool = pushBranchTool({
       worktreeRoot: leakyWorktree,
+      baseSha: firstCommit(leakyWorktree),
       branch: 'tree/leaky-int',
       treeId: 'leaky-int',
       store,
@@ -287,6 +291,7 @@ describe('security regression F-67: gate narrows on real target, not goal.type (
 
     const tool = pushBranchTool({
       worktreeRoot: foreignWorktree,
+      baseSha: firstCommit(foreignWorktree),
       branch: 'tree/hole-repro',
       treeId: 'hole-repro',
       store,
@@ -313,6 +318,7 @@ describe('security regression F-67: gate narrows on real target, not goal.type (
 
     const tool = pushBranchTool({
       worktreeRoot: mismatchWorktree,
+      baseSha: firstCommit(mismatchWorktree),
       branch: 'tree/hole-mismatch',
       treeId: 'hole-mismatch',
       store,
@@ -343,6 +349,7 @@ describe('security regression F-67: gate narrows on real target, not goal.type (
 
     const tool = pushBranchTool({
       worktreeRoot: factoryWorktree,
+      baseSha: firstCommit(factoryWorktree),
       branch: 'tree/factory-own-ok',
       treeId: 'factory-own-ok',
       store,
@@ -365,7 +372,7 @@ describe('security regression F-67: gate narrows on real target, not goal.type (
 describe('integration: open_pr (AC 3)', () => {
   it('returns the PR URL after a successful push', async () => {
     // Push first.
-    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     await pushTool.execute(baseGoal, {});
 
     const prTool = openPrTool({
@@ -411,7 +418,7 @@ describe('integration: open_pr (AC 3)', () => {
 
 describe('integration: idempotence (AC 4)', () => {
   it('push_branch fast-forward repeat is allowed', async () => {
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     const first = await tool.execute(baseGoal, {});
     expect(first.ok).toBe(true);
     const second = await tool.execute(baseGoal, {});
@@ -446,7 +453,7 @@ describe('integration: idempotence (AC 4)', () => {
 
 describe('integration: event log and projections (AC 5)', () => {
   it('branch-pushed + pr-opened events are both in the log', async () => {
-    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     await pushTool.execute(baseGoal, {});
 
     const prTool = openPrTool({
@@ -465,7 +472,7 @@ describe('integration: event log and projections (AC 5)', () => {
   });
 
   it('traceStats does not throw on a log containing branch-pushed + pr-opened', async () => {
-    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store });
+    const pushTool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store });
     await pushTool.execute(baseGoal, {});
     const prTool = openPrTool({
       branch: BRANCH, treeId: TREE_ID, repoSlug: 'acme/factory', store,
@@ -494,7 +501,8 @@ describe('integration: event log and projections (AC 5)', () => {
 describe('integration: broker grant enforcement (AC 6)', () => {
   it('broker refuses push_branch for a goal type without repo.branch', async () => {
     const pushImpl = pushBranchTool({
-      worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store,
+      worktreeRoot: worktreeDir,
+      baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store,
     });
     const broker = new Broker({
       root: worktreeDir,
@@ -527,9 +535,10 @@ describe('integration: broker grant enforcement (AC 6)', () => {
     expect(result.output).toContain('repo.pr');
   });
 
-  it('broker grants push_branch + open_pr to improve-factory', async () => {
+  it('broker grants push_branch + open_pr to open-pr', async () => {
     const pushImpl = pushBranchTool({
-      worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store,
+      worktreeRoot: worktreeDir,
+      baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store,
     });
     const prImpl = openPrTool({
       branch: BRANCH, treeId: TREE_ID, repoSlug: 'acme/factory', store,
@@ -542,13 +551,15 @@ describe('integration: broker grant enforcement (AC 6)', () => {
       tools: [pushImpl, prImpl],
     });
 
+    const shipGoal = { ...baseGoal, type: 'open-pr' };
+
     // push_branch — granted (will succeed or fail on git but NOT on grant).
-    const pushResult = await broker.execute(baseGoal, { id: 'c1', name: 'push_branch', args: {} });
+    const pushResult = await broker.execute(shipGoal, { id: 'c1', name: 'push_branch', args: {} });
     // May succeed or fail at the git level (we care it's not a grant refusal).
     expect(pushResult.output).not.toContain('not granted');
 
     // open_pr — granted (will attempt GitHub REST).
-    const prResult = await broker.execute(baseGoal, {
+    const prResult = await broker.execute(shipGoal, {
       id: 'c2', name: 'open_pr', args: { title: 'PR', body: 'body' },
     });
     expect(prResult.output).not.toContain('not granted');
@@ -565,7 +576,8 @@ describe('integration: full pipeline end-to-end', () => {
     expect(token.length).toBeGreaterThan(0);
 
     const pushTool = pushBranchTool({
-      worktreeRoot: worktreeDir, branch: BRANCH, treeId: TREE_ID, store,
+      worktreeRoot: worktreeDir,
+      baseSha: firstCommit(worktreeDir), branch: BRANCH, treeId: TREE_ID, store,
     });
     const pushResult = await pushTool.execute(baseGoal, {});
     expect(pushResult.ok).toBe(true);

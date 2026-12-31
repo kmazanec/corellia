@@ -10,21 +10,33 @@
  *   npm run logs -- [path] [--follow] [--tree] [--cost] [--goal <s>] [--type <e>]
  *
  * COMMANDS
+ *   commission commission an issue from docs/issues/ through the front door or the job queue.
  *   logs       view the event log — replay a finished run, or --follow a live one.
- *   label      attach an exogenous outcome to a tree's golden candidates.
+ *   label      attach an exogenous outcome to every verdict in a tree.
  *   calibrate  replay a judge's golden set and print its agreement score.
- *   patterns   list split memos with their trust plane and recurrence/outcome stats.
+ *   patterns   show which splits are ready to sign, then every split memo and its record.
  *   trust      promote a memo provisional → trusted (the authority gap; --by required).
  *   distrust   demote a memo trusted → provisional (deliberate; --by required).
  *   conform    replay a run's log and assert its runtime conduct invariants.
+ *   memory     list what is remembered, and settle conflicts only a person can.
+ *   consolidate  merge memories that say the same thing (--list runs no model).
+ *   replay     re-run today's engine over a recorded run; report the first difference.
  */
+
+import pg from 'pg';
 
 import { parseLogsArgs, runLogs, type LogsConsole } from '../src/eventlog/logs-cli.js';
 import { parseLabelArgs, runLabel } from '../src/eventlog/label-cli.js';
 import { parseConformArgs, runConform } from '../src/eventlog/conform-cli.js';
+import { parseReplayArgs, runReplay } from '../src/replay/replay-cli.js';
 import { parseCalibrateArgs, runCalibrate } from '../src/eval/golden/calibrate-cli.js';
 import { parseTrustArgs, runTrust, runPatternsList } from '../src/eventlog/patterns-cli.js';
-import { buildStore, buildPatternStore } from '../src/daemon/config.js';
+import { buildStore, buildPatternStore, openEventLog, sharedStoreBeside } from '../src/daemon/config.js';
+import { parseCommissionArgs, runCommission } from '../src/daemon/commission-cli.js';
+import { buildLiveBrain, buildLiveRegistry, deriveRepoSlug } from '../src/daemon/live-engine.js';
+import { parseConsolidateArgs, runConsolidate } from '../src/memory/consolidate-cli.js';
+import { parseMemoryArgs, runMemory } from '../src/memory/memory-cli.js';
+import { enqueueJob } from '../src/substrate/pg-enqueue.js';
 import { loadDotEnv } from '../src/env.js';
 
 const io: LogsConsole = {
@@ -34,7 +46,7 @@ const io: LogsConsole = {
 
 const [command, ...rest] = process.argv.slice(2);
 
-const COMMANDS = 'logs, label, calibrate, patterns, trust, distrust, conform';
+const COMMANDS = 'commission, logs, label, calibrate, patterns, trust, distrust, conform, memory, consolidate, replay';
 
 /**
  * Open the event store and the pattern store on the daemon's substrate (Pg when
@@ -59,8 +71,26 @@ async function withStores(
   }
 }
 
+/** Run `commission` with a pool on DATABASE_URL when there is one, so `--queue` can use it. */
+async function commission(): Promise<number> {
+  loadDotEnv();
+  const url = process.env['DATABASE_URL'];
+  const pool = url ? new pg.Pool({ connectionString: url }) : undefined;
+  try {
+    const { code } = await runCommission(parseCommissionArgs(rest), io, process.env, {
+      repoSlug: deriveRepoSlug,
+      ...(pool ? { enqueue: (input, repo) => enqueueJob(pool, input, repo) } : {}),
+    });
+    return code;
+  } finally {
+    await pool?.end();
+  }
+}
+
 async function main(): Promise<number> {
   switch (command) {
+    case 'commission':
+      return commission();
     case 'logs': {
       const args = parseLogsArgs(rest);
       const { code, stop } = await runLogs(args, io, process.env);
@@ -76,7 +106,8 @@ async function main(): Promise<number> {
       return code;
     }
     case 'label': {
-      const { code } = await runLabel(parseLabelArgs(rest), io, process.env);
+      loadDotEnv();
+      const { code } = await runLabel(parseLabelArgs(rest), io, openEventLog);
       return code;
     }
     case 'calibrate': {
@@ -95,6 +126,25 @@ async function main(): Promise<number> {
       );
     case 'conform': {
       const { code } = await runConform(parseConformArgs(rest), io, process.env);
+      return code;
+    }
+    case 'memory':
+      return withStores(({ store }) => runMemory(parseMemoryArgs(rest), [store, sharedStoreBeside(store)], io));
+    case 'consolidate':
+      return withStores(({ store }) =>
+        runConsolidate(
+          parseConsolidateArgs(rest),
+          [store, sharedStoreBeside(store)],
+          () => {
+            const { registry } = buildLiveRegistry();
+            return { registry, brain: buildLiveBrain() };
+          },
+          io,
+        ),
+      );
+    case 'replay': {
+      loadDotEnv();
+      const { code } = await runReplay(parseReplayArgs(rest), io, openEventLog);
       return code;
     }
     case undefined:

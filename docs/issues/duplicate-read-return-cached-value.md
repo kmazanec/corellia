@@ -38,3 +38,14 @@ of a bare refusal, and the leaf proceeds without stalling.
 > dispatched, not budget-debited) with a reason noting the cache was served. The
 > cache is released in lockstep with the dedup guard on eviction and
 > write-invalidation, so no stale content is served after a write.
+
+**2026-12-30 — two gaps found by live runs, and fixed.** In
+[runs 4 and 6](../iterations/2026-12-30-02-roadmap-wave/00-milestone-loop-live-proof.md),
+33 repeated reads got their cached answer and 16 got the bare refusal. All 16 repeated a
+read of a path that did not exist: a failure armed the guard and
+left nothing to serve. A failed read may now be asked again. The guard also outlived the
+answer it held: after a write, a read of a line range or a directory listing still
+returned the old content. A write now releases every read whose answer it may have
+changed.
+
+Remaining proof: a live run whose repeated reads are all served or run again.

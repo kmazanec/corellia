@@ -9,6 +9,10 @@
  * already-configured Pool directly — useful for connection-pooler setups where
  * the caller controls pool sizing.
  *
+ * One log holds every repo's runs, while the engine reads it for what this repo
+ * has taught it. A worker therefore narrows the store's reads to one repo's jobs
+ * while it runs one ({@link PgEventStore.scopeReads}, ADR-064).
+ *
  * Two additions serve the control plane (ADR-051):
  * - `job_id` / `worker_id` columns, stamped from the store's {@link EventContext}.
  *   A worker runs one job at a time, so it sets the context when it takes a job
@@ -19,54 +23,70 @@
  *   control planes pick new events up without polling.
  */
 
-import pg from 'pg';
+import type pg from 'pg';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
 import { parseFactoryEvent } from '../contract/event-parser.js';
+import { applySchema } from './apply-schema.js';
+import { openPool } from './pg-pool.js';
+import { PROPOSAL_LOG_DDL } from './pg-proposal-log.js';
+import { PULL_REQUEST_LOG_DDL } from './pg-pull-requests.js';
+import { withinScope, type ReadScope } from './pg-read-scope.js';
+import { pgJson, pgText } from './pg-text.js';
 
-const { Pool } = pg;
+const EVENTS_DDL = [
+  `CREATE TABLE IF NOT EXISTS corellia_events (
+     id       bigserial  PRIMARY KEY,
+     at       bigint     NOT NULL,
+     goal_id  text       NOT NULL,
+     type     text       NOT NULL,
+     payload  jsonb      NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_goal_id ON corellia_events (goal_id)`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_type ON corellia_events (type)`,
+  `ALTER TABLE corellia_events
+     ADD COLUMN IF NOT EXISTS job_id    text,
+     ADD COLUMN IF NOT EXISTS worker_id text`,
+  `CREATE INDEX IF NOT EXISTS corellia_events_job_id ON corellia_events (job_id)`,
+  ...PROPOSAL_LOG_DDL,
+  ...PULL_REQUEST_LOG_DDL,
+];
 
-const CREATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS corellia_events (
-    id       bigserial  PRIMARY KEY,
-    at       bigint     NOT NULL,
-    goal_id  text       NOT NULL,
-    type     text       NOT NULL,
-    payload  jsonb      NOT NULL
-  )
-`;
+/** Create the log's table and its indexes. Idempotent; every process may run it at start, at the same time. */
+export function ensureEventSchema(pool: pg.Pool): Promise<void> {
+  return applySchema(pool, EVENTS_DDL);
+}
 
-const CREATE_IDX_GOAL_ID = `
-  CREATE INDEX IF NOT EXISTS corellia_events_goal_id ON corellia_events (goal_id)
-`;
-
-const CREATE_IDX_TYPE = `
-  CREATE INDEX IF NOT EXISTS corellia_events_type ON corellia_events (type)
-`;
-
-const ADD_CONTEXT_COLUMNS = `
-  ALTER TABLE corellia_events
-    ADD COLUMN IF NOT EXISTS job_id    text,
-    ADD COLUMN IF NOT EXISTS worker_id text
-`;
-
-const CREATE_IDX_JOB_ID = `
-  CREATE INDEX IF NOT EXISTS corellia_events_job_id ON corellia_events (job_id)
-`;
-
-/** Which job, on which worker, the events being appended belong to. */
+/** Which job, on which worker, the events being appended belong to. The control plane files events under a job from no worker. */
 export interface EventContext {
   jobId: string;
-  workerId: string;
+  workerId: string | null;
+}
+
+/**
+ * Append one event on `c`. Given a client inside a transaction, the event is
+ * recorded, and listeners are told of it, only if the transaction commits.
+ */
+export async function appendEvent(c: pg.Pool | pg.ClientBase, e: FactoryEvent, context: EventContext | null = null): Promise<void> {
+  await c.query(
+    `WITH ins AS (
+       INSERT INTO corellia_events (at, goal_id, type, payload, job_id, worker_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, job_id
+     )
+     SELECT pg_notify('corellia_events', json_build_object('id', id, 'job', job_id)::text) FROM ins`,
+    [e.at, pgText(e.goalId), e.type, pgJson(e), context?.jobId ?? null, context?.workerId ?? null],
+  );
 }
 
 export class PgEventStore implements EventStore {
   readonly #pool: pg.Pool;
   readonly #ownsPool: boolean;
   #context: EventContext | null = null;
+  #readScope: ReadScope | null = null;
 
   constructor(connectionStringOrPool: string | pg.Pool) {
     if (typeof connectionStringOrPool === 'string') {
-      this.#pool = new Pool({ connectionString: connectionStringOrPool });
+      this.#pool = openPool(connectionStringOrPool);
       this.#ownsPool = true;
     } else {
       this.#pool = connectionStringOrPool;
@@ -74,21 +94,9 @@ export class PgEventStore implements EventStore {
     }
   }
 
-  /**
-   * Create the events table and its indexes idempotently (IF NOT EXISTS).
-   * Call once at startup before the first append.
-   */
-  async ensureSchema(): Promise<void> {
-    const client = await this.#pool.connect();
-    try {
-      await client.query(CREATE_TABLE);
-      await client.query(CREATE_IDX_GOAL_ID);
-      await client.query(CREATE_IDX_TYPE);
-      await client.query(ADD_CONTEXT_COLUMNS);
-      await client.query(CREATE_IDX_JOB_ID);
-    } finally {
-      client.release();
-    }
+  /** Create the events table. Call once at startup before the first append. */
+  ensureSchema(): Promise<void> {
+    return ensureEventSchema(this.#pool);
   }
 
   /** Stamp subsequent appends with `context`, or stop stamping with null. */
@@ -96,16 +104,13 @@ export class PgEventStore implements EventStore {
     this.#context = context;
   }
 
-  async append(e: FactoryEvent): Promise<void> {
-    await this.#pool.query(
-      `WITH ins AS (
-         INSERT INTO corellia_events (at, goal_id, type, payload, job_id, worker_id)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, job_id
-       )
-       SELECT pg_notify('corellia_events', json_build_object('id', id, 'job', job_id)::text) FROM ins`,
-      [e.at, e.goalId, e.type, JSON.stringify(e), this.#context?.jobId ?? null, this.#context?.workerId ?? null],
-    );
+  /** Narrow every read to `scope`, or widen them to the whole log again with null. Reads by repo need the queue's tables. */
+  scopeReads(scope: ReadScope | null): void {
+    this.#readScope = scope;
+  }
+
+  append(e: FactoryEvent): Promise<void> {
+    return appendEvent(this.#pool, e, this.#context);
   }
 
   async list(filter?: {
@@ -123,6 +128,10 @@ export class PgEventStore implements EventStore {
     if (filter?.type !== undefined) {
       params.push(filter.type);
       conditions.push(`type = $${params.length}`);
+    }
+
+    if (this.#readScope !== null) {
+      conditions.push(withinScope(this.#readScope, (value) => `$${params.push(value)}`));
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

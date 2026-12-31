@@ -119,6 +119,19 @@ describe('NotificationSink — event selection', () => {
     expect(p.answerRoute).toBeUndefined();
   });
 
+  it('says a question that closed itself stopped the goal, and asks nobody to decide it', async () => {
+    const { sink, calls, drain } = harness();
+    sink.emit(received('root', null));
+    sink.emit({ type: 'blocked', at: 5_000, goalId: 'root', brief: brief(), resolution: 'deny' });
+    await drain();
+
+    const p = calls[0]!.payload;
+    expect(p).toMatchObject({ kind: 'blocked', resolution: 'deny', question: 'Which auth strategy?' });
+    expect(p.text).toBe('Stopped root (deny): Which auth strategy?');
+    expect(p).not.toHaveProperty('answerRoute');
+    expect(p).not.toHaveProperty('deadline');
+  });
+
   it('POSTs a park payload with the deadline derived from ttlMs', async () => {
     const { sink, calls, drain } = harness();
     sink.emit({ type: 'parked', at: 7_000, goalId: 'root', brief: brief(), ttlMs: 30_000 });
@@ -156,6 +169,24 @@ describe('NotificationSink — event selection', () => {
     expect(p.kind).toBe('pr-opened');
     expect(p.url).toBe('https://github.com/o/r/pull/1');
     expect(p.branch).toBe('feat/x');
+  });
+
+  it('POSTs a memory conflict only when it waits on a person, and sends none of its text', async () => {
+    const { sink, calls, drain } = harness();
+    const conflict = (resolution: 'escalated' | 'superseded' | 'kept-existing'): FactoryEvent => ({
+      type: 'memory-conflict',
+      at: 6_000,
+      goalId: 'root/a',
+      candidate: { id: 'mem:new', layer: 'project', content: 'the claim itself', provenance: 'provisional' },
+      existingId: 'mem:old',
+      resolution,
+      reason: 'a second goal disagrees',
+    });
+    for (const resolution of ['superseded', 'kept-existing', 'escalated'] as const) sink.emit(conflict(resolution));
+    await drain();
+    expect(calls.map((call) => call.payload.kind)).toEqual(['memory-conflict']);
+    expect(calls[0]!.payload.text).toContain('corellia memory conflicts');
+    expect(JSON.stringify(calls)).not.toContain('the claim itself');
   });
 
   it('ignores irrelevant events — no webhook call', async () => {

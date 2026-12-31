@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { LlmBrain } from '../../src/brains/llm.js';
+import { PERSON_ANSWER_MS } from '../../src/contract/decision.js';
 import type { Goal } from '../../src/contract/goal.js';
 import type { BrainContext } from '../../src/contract/brain.js';
 import type { Artifact } from '../../src/contract/report.js';
@@ -167,6 +168,7 @@ describe('LlmBrain.decide', () => {
           links: [' docs/decision.md '],
           deadlineMs: 1000,
           onTimeout: 'park',
+          authority: { paths: ['.env'], goalTypes: [] },
         },
       })),
     );
@@ -178,6 +180,10 @@ describe('LlmBrain.decide', () => {
     expect(result.value.brief.options).toEqual(['wait', 'stop']);
     expect(result.value.brief.links).toEqual(['docs/decision.md']);
     expect(result.value.brief.onTimeout).toBe('park');
+    // A second is no time to answer in, so the model's deadline is not taken at its word.
+    expect(result.value.brief).toMatchObject({ waits: true, deadlineMs: PERSON_ANSWER_MS });
+    // Only the engine's own gate may say what a grant allows.
+    expect(result.value.brief).not.toHaveProperty('authority');
   });
 
   it('accepts a block brief with only a question, filling the defaultable fields', async () => {
@@ -194,9 +200,10 @@ describe('LlmBrain.decide', () => {
     if (result.value.kind !== 'block') throw new Error('expected block');
     expect(result.value.brief).toMatchObject({
       question: 'What should happen with X?',
-      options: ['deny', 'park', 'bounce'],
+      options: ['deny'],
       links: [],
-      deadlineMs: 30_000,
+      deadlineMs: PERSON_ANSWER_MS,
+      waits: true,
       onTimeout: 'deny',
     });
   });

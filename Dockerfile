@@ -46,6 +46,13 @@ COPY package.json package-lock.json ./
 # out of the factory image.
 RUN npm ci --workspaces=false
 
+# Processes running a program their user cannot read are closed to that user's
+# other processes: no reading /proc/<pid>/environ or mem. The factory runs a
+# target repo's scripts as its own user, so this is what keeps the secrets it was
+# started with out of their reach (ADR-064). tsx keeps an esbuild process running
+# with the same environment, so it needs this as much as node does (below).
+RUN chmod 0711 node_modules/@esbuild/*/bin/esbuild
+
 # Copy source and config.
 COPY tsconfig.json ./
 COPY src/ ./src/
@@ -58,9 +65,13 @@ RUN npx tsc --noEmit
 FROM node:22-slim AS runtime
 
 # git is required: the engine creates and operates git worktrees in target repos.
+# ca-certificates is what lets it reach GitHub over HTTPS.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+# Runnable but not readable, as for esbuild above.
+RUN chmod 0711 /usr/local/bin/node
 
 WORKDIR /app
 
@@ -81,6 +92,10 @@ RUN groupadd --gid 1001 corellia \
 
 # Ensure the out/ dir exists for JSONL fallback (writable by the app user).
 RUN mkdir -p /app/out && chown -R corellia:corellia /app/out
+
+# Where a repo-agnostic worker keeps its clones (CORELLIA_WORKSPACE_ROOT). A
+# volume mounted here starts out with this owner and mode.
+RUN install -d -o corellia -g corellia -m 0700 /var/lib/corellia
 
 USER corellia
 

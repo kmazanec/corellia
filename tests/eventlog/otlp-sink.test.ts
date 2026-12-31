@@ -6,7 +6,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { OtlpSink, type FetchLike, type TimerControl } from '../../src/eventlog/otlp-sink.js';
+import { OtlpSink } from '../../src/eventlog/otlp-sink.js';
+import type { FetchLike, TimerControl } from '../../src/eventlog/batch-exporter.js';
 import type { FactoryEvent } from '../../src/contract/events.js';
 import type { Goal } from '../../src/contract/goal.js';
 

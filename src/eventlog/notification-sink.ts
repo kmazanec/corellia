@@ -50,7 +50,15 @@ export interface NotificationSinkOptions {
  */
 export interface NotificationPayload {
   /** Which curated moment this is. */
-  kind: 'blocked' | 'parked' | 'resumed' | 'pr-opened' | 'tree-done' | 'tree-failed' | 'tree-partial';
+  kind:
+    | 'blocked'
+    | 'parked'
+    | 'resumed'
+    | 'pr-opened'
+    | 'tree-done'
+    | 'tree-failed'
+    | 'tree-partial'
+    | 'memory-conflict';
   /** The tree/goal the event concerns. */
   goalId: string;
   /** Wall-clock ms of the underlying event. */
@@ -59,15 +67,15 @@ export interface NotificationPayload {
   text: string;
   /** The decision being asked, on `blocked`/`parked`. */
   question?: string;
-  /** The discrete choices offered, on `blocked`. */
+  /** The discrete choices offered, while the question is open. */
   options?: string[];
-  /** Absolute wall-clock ms the human has until the safe default fires, on `blocked`/`parked`. */
+  /** Absolute wall-clock ms the human has until the safe default fires, while the question is open. */
   deadline?: number;
-  /** The safe default that fires at the deadline, on `blocked`/`parked`. */
+  /** The safe default that fires at the deadline, while the question is open. */
   onTimeout?: string;
   /** How a `blocked` brief resolved (`deny`/`park`/`bounce`/`answered`). */
   resolution?: string;
-  /** The relative route to answer a parked brief, on `blocked`/`parked`. */
+  /** The relative route to answer a parked brief, while the question is open. */
   answerRoute?: string;
   /** The human's answer, on `resumed`. */
   answer?: string;
@@ -89,6 +97,7 @@ const NOTIFIED_TYPES: ReadonlySet<FactoryEvent['type']> = new Set([
   'pr-opened',
   'emitted',
   'partial-delivered',
+  'memory-conflict',
 ]);
 
 export class NotificationSink implements EventSink {
@@ -130,23 +139,31 @@ export class NotificationSink implements EventSink {
 
   #payloadFor(event: FactoryEvent): NotificationPayload | undefined {
     switch (event.type) {
-      case 'blocked':
-        return {
+      case 'blocked': {
+        const about = {
           kind: 'blocked',
           goalId: event.goalId,
           at: event.at,
-          text: `Decision needed on ${event.goalId}: ${event.brief.question}`,
           question: event.brief.question,
+          resolution: event.resolution,
+        } as const;
+        // Only a question that is still open is worth a person's attention as one.
+        if (event.resolution !== 'park') {
+          return { ...about, text: `Stopped ${event.goalId} (${event.resolution}): ${event.brief.question}` };
+        }
+        return {
+          ...about,
+          text: `Decision needed on ${event.goalId}: ${event.brief.question}`,
           options: event.brief.options,
           deadline: event.at + event.brief.deadlineMs,
           onTimeout: event.brief.onTimeout,
-          resolution: event.resolution,
           // The answer route keys on the INTENT id (Listener.answer looks up the
           // parked map by it). A `blocked` event's goalId is the blocking GOAL's
           // id — only a tree root's goalId IS the intent id. Include the route
           // only for a root block, so we never hand an operator a path that 404s.
           ...(this.#roots.has(event.goalId) ? { answerRoute: answerRoute(event.goalId) } : {}),
         };
+      }
       case 'parked':
         return {
           kind: 'parked',
@@ -185,6 +202,16 @@ export class NotificationSink implements EventSink {
           at: event.at,
           text: `Tree ${event.goalId} delivered partially — ${event.blockedModules.length} module(s) blocked`,
           blockedModules: event.blockedModules,
+        };
+      case 'memory-conflict':
+        // Only a conflict waiting on a person is worth a push; policy settled the rest.
+        // The claims stay in the log, where the operator reads them.
+        if (event.resolution !== 'escalated') return undefined;
+        return {
+          kind: 'memory-conflict',
+          goalId: event.goalId,
+          at: event.at,
+          text: `Memory conflict needs a decision: ${event.reason}. Run \`corellia memory conflicts\`.`,
         };
       default:
         return undefined;

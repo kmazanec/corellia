@@ -35,6 +35,8 @@ export interface DeliveredDiff {
   /** False when the diff escaped the declared scope. */
   ok: boolean;
   scopeInsufficiency?: string;
+  /** Why git could not say what was delivered. */
+  unreadable?: string;
 }
 
 /**
@@ -76,6 +78,10 @@ export function decidePartialDeliveryFor(report: Report, diff: DeliveredDiff): P
       shipGreen: false,
       reason: `root-level acceptance/integration failure blocks the delivered work: ${rootBlockers[0]}`,
     };
+  }
+
+  if (diff.unreadable !== undefined) {
+    return { shipGreen: false, reason: `the delivered work could not be checked: ${diff.unreadable}` };
   }
 
   // At least one child must have delivered real work — otherwise there is no green

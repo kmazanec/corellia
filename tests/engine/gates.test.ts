@@ -21,7 +21,11 @@
  *  17. fresh-pass brain-call count unchanged vs baseline (tightened).
  */
 
-import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Engine } from '../../src/engine/engine.js';
 import {
   MemoryEventStore,
@@ -40,12 +44,25 @@ import type { KnowledgeForCoverage } from '../../src/library/coverage.js';
 import type { ChildPlan } from '../../src/contract/decision.js';
 import type { KnowledgeArtifact } from '../../src/contract/knowledge.js';
 import type { SandboxAssembly } from '../../src/engine/assembly.js';
+import { openExternalWorld } from '../../src/engine/external/world.js';
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ── Fake sandbox assembly (for gate tests that require an active sandbox) ─────
 // the coverage gate requires an active sandbox/assembly to obtain a
 // real repoRoot. Tests that exercise gate behavior must inject a fake assembly.
 
-function fakeAssembly(repoRoot = '/repo'): SandboxAssembly {
+// Its worktree is a real, empty repo, because integration asks git what the tree changed.
+
+let repoRoot: string;
+beforeAll(() => {
+  repoRoot = mkdtempSync(join(tmpdir(), 'corellia-gates-'));
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  execFileSync('git', ['-C', repoRoot, 'init', '-q', '-b', 'test-branch']);
+  execFileSync('git', ['-C', repoRoot, ...identity, 'commit', '-q', '--allow-empty', '-m', 'init']);
+});
+afterAll(() => rmSync(repoRoot, { recursive: true, force: true }));
+
+function fakeAssembly(): SandboxAssembly {
   return {
     broker: {
       async execute() {
@@ -58,10 +75,17 @@ function fakeAssembly(repoRoot = '/repo'): SandboxAssembly {
       root: repoRoot,
       repoRoot,
       goalId: 'root',
+      baseSha: firstCommit(repoRoot),
     },
     checkContextFor(_goalId: string) {
       return undefined as never;
     },
+    external: openExternalWorld({
+      config: undefined,
+      rootGoalId: 'root',
+      store: new MemoryEventStore(),
+      now: () => 0,
+    }),
   };
 }
 
@@ -444,7 +468,7 @@ function knowledgeWiring(
   knowledge: KnowledgeForCoverage,
   validateResult = true,
   // Existence of scope regions in the working tree (ADR-029 Decision 2). These
-  // gate tests run against a fake repoRoot ('/repo') that has no real files, so
+  // gate tests run against an empty repo, so
   // existence is injected. Default true: the regions these tests scope are
   // conceptually present (they predate the existence signal and validate the
   // dive logic itself). A test exercising greenfield/new-scope suppression
@@ -514,7 +538,7 @@ describe('coverage gate — missing knowledge spawns map-repo children', () => {
     });
     injectAssembly(engine, fakeAssembly());
 
-    const goal = makeGoal({ type: 'splitter', budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 60000 } });
+    const goal = makeGoal({ type: 'splitter', budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 } });
     const report = await engine.run(goal);
 
     // Gate-checked event should exist with ok: false
@@ -592,7 +616,7 @@ describe('coverage gate — fresh knowledge passes without extra brain calls', (
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -665,7 +689,7 @@ describe('coverage gate — region-dive miss for code leaf', () => {
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 60000 },
+      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -732,7 +756,7 @@ describe('coverage gate — SHA-drift validate-pass path', () => {
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -795,7 +819,7 @@ describe('coverage gate — SHA-drift validate-fail path', () => {
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 60000 },
+      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -860,7 +884,7 @@ describe('coverage gate — learn-kind exemption', () => {
 
     const goal = makeGoal({
       type: 'map-repo',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -910,7 +934,7 @@ describe('coverage gate — knowledge-absent regression guard', () => {
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     });
     const report = await engine.run(goal);
 
@@ -968,7 +992,7 @@ describe('coverage gate — injection past the old attempt cap now proceeds', ()
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 3, tokens: 10000, toolCalls: 100, wallClockMs: 60000 },
+      budget: { attempts: 3, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 },
     });
     const report = await engine.run(goal);
 
@@ -1022,7 +1046,7 @@ describe('coverage gate — injection renormalizes budgetShares instead of block
 
     // attempts high enough that the count rule is satisfied — only the
     // share-sum rule is under test here.
-    const goal = makeGoal({ type: 'splitter', budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 60000 } });
+    const goal = makeGoal({ type: 'splitter', budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 } });
     const report = await engine.run(goal);
 
     // No structural block — the over-1 share sum was renormalized, not rejected.
@@ -1082,7 +1106,7 @@ describe('coverage gate — invalid category yields exactly one refresh child', 
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 60000 },
+      budget: { attempts: 10, tokens: 10000, toolCalls: 100, wallClockMs: 600_000 },
     });
     await engine.run(goal);
 
@@ -1130,7 +1154,7 @@ describe('coverage gate — no sandbox skips gate entirely', () => {
 
     const goal = makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     });
     const report = await engine.run(goal);
 
@@ -1180,7 +1204,7 @@ describe('coverage gate — fresh knowledge does not add brain calls vs no-wirin
 
     await baseEngine.run(makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     }));
 
     // With fresh knowledge: should produce identical brain call count
@@ -1202,7 +1226,7 @@ describe('coverage gate — fresh knowledge does not add brain calls vs no-wirin
 
     await wiredEngine.run(makeGoal({
       type: 'splitter',
-      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 60000 },
+      budget: { attempts: 5, tokens: 10000, toolCalls: 50, wallClockMs: 600_000 },
     }));
 
     expect(wiredCalls).toBe(baselineCalls);

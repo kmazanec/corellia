@@ -79,7 +79,7 @@ physical); every run is reconstructable from the event log after the fact.
    real tool-call debiting, deterministic checks that actually execute.
 10. **Brownfield comprehension**: JIT comprehension goals, typed knowledge
     artifacts with freshness metadata, a typed retrieval API, verify-on-read.
-11. The full goal-type library (19 starter types) with per-type harness
+11. The full goal-type library with per-type harness
     content, plus golden-set capture from live runs.
 12. PR-only output with proof artifacts and a `learned` note; the factory never
     merges its own work.
@@ -292,7 +292,7 @@ PR — never a mid-run modification of factory code.
 ## 8. Open Questions & Risks
 
 1. **Lower-power-model viability for tool loops** — the existential risk of
-   the "hands" milestone: can haiku/sonnet-class models drive a granted tool
+   the "hands" milestone: can low- and mid-band models drive a granted tool
    loop reliably when the harness carries the specification? De-risk first.
 2. **Judge calibration cold start** — no golden sets exist yet; early judge
    verdicts run uncalibrated. Mitigation: capture from the first live runs;

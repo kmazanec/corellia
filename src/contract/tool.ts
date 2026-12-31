@@ -10,7 +10,7 @@
  * record it, so the leaf sees why it was denied and so does the human.
  */
 
-import type { Goal } from './goal.js';
+import type { Goal, Usage } from './goal.js';
 
 /**
  * A tool the broker can execute, described as data. The `parameters` field is a
@@ -51,6 +51,8 @@ export interface ToolResult {
   ok: boolean;
   /** The tool output on success, or the refusal/error reason on failure. */
   output: string;
+  /** What the call spent with a provider, when it made one; debited like a model call. */
+  usage?: Usage;
 }
 
 /**
@@ -66,9 +68,10 @@ export interface ToolImpl {
   /**
    * Perform the tool's effect for a goal with already-validated args, reporting
    * success or a tool-level failure. The broker has already checked grant and
-   * scope and debited the budget before calling this.
+   * scope and debited the budget before calling this. A tool that pays a provider
+   * reports what it spent as `usage`, whether or not the call succeeded.
    */
-  execute(goal: Goal, args: Record<string, unknown>): Promise<{ ok: boolean; output: string }>;
+  execute(goal: Goal, args: Record<string, unknown>): Promise<{ ok: boolean; output: string; usage?: Usage }>;
 }
 
 /**
@@ -82,6 +85,12 @@ export interface ToolImpl {
 export interface ToolBroker {
   /** Mediate one tool call for a goal, returning its result or a refusal. */
   execute(goal: Goal, call: ToolCall): Promise<ToolResult>;
+  /**
+   * The tools it carries, as a model is to be told of them. A broker that wraps
+   * another passes this on: without it a model sees every tool it is granted, by
+   * name alone.
+   */
+  defs?(): ToolDef[];
 }
 
 /**
@@ -137,6 +146,9 @@ export const GRANT_TOOL_MAP = {
   // grant map entries are inert until then.
   push_branch: ['repo.branch'],
   open_pr: ['repo.pr'],
+  // Its partner for a pull request that is already open (ADR-066): one answer to
+  // each thing a reviewer or a check raised.
+  answer_review: ['repo.review'],
   // The issue-filing capability (ADR-034): a brokered write tool scoped to
   // docs/issues/, available to any goal type that holds the grant.
   file_issue: ['docs.issues.write'],
@@ -149,8 +161,17 @@ export const GRANT_TOOL_MAP = {
   // a build-family goal naming them is refused here before any request is made.
   web_fetch: ['web.fetch'],
   web_search: ['web.search'],
+  // External assets: an https GET restricted to allow-listed hosts whose body is
+  // written into the worktree. A write to the product, so make-kind types only.
+  fetch_resource: ['asset.fetch'],
+  // Meaning-based retrieval over the repo: ranked pointers, never bodies.
+  semantic_search: ['retrieval.api', 'fs.read'],
   // Runtime/visual capture (ADR-042): running a declared capture starts servers
   // and writes image/response files — side effects above the judge/learn/evolve
   // ceiling, so the constitution confines this grant to make-kind types.
   run_capture: ['capture.run'],
+  // Governed writes to memory (ADR-060). Only the curate family holds the grant;
+  // the tools check every write against the goal's spec and the log.
+  write_memory: ['memory.write'],
+  retire_memory: ['memory.write'],
 } as const satisfies Record<string, readonly string[]>;

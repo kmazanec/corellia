@@ -20,19 +20,23 @@ import { InMemoryPatternStore } from '../substrate/memory-pattern-store.js';
 import { SinkFanoutStore } from '../eventlog/sink-fanout-store.js';
 import { StdoutSink } from '../eventlog/stdout-sink.js';
 import { OtlpSink } from '../eventlog/otlp-sink.js';
+import { LangSmithSink } from '../eventlog/langsmith-sink.js';
 import { NotificationSink } from '../eventlog/notification-sink.js';
 import { projectPatternMemos } from '../eventlog/projections.js';
 import type { EventSink, EventStore } from '../contract/events.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { StandingEnvelope } from '../contract/brief.js';
 import { parseDeclaredScripts } from '../library/declared-scripts.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
+import type { ExternalConfig } from '../engine/external/world.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
+import { isValidBudget } from './budget-input.js';
 
 // ── Substrate ──────────────────────────────────────────────────────────────
 
 export interface StoreHandle {
   store: EventStore;
-  /** Close the underlying connection (no-op for JSONL). */
+  /** Drain the export sinks, then close the underlying connection (none for JSONL). */
   close: () => Promise<void>;
   /** The Postgres store under any sinks, when DATABASE_URL selected it: schema and job stamping (ADR-051). */
   pg?: PgEventStore;
@@ -62,19 +66,20 @@ export function buildStore(opts: BuildStoreOptions = {}): StoreHandle {
   const dbUrl = process.env['DATABASE_URL'];
   if (dbUrl) {
     const pg = new PgEventStore(dbUrl);
-    return {
-      store: wrapWithSinks(pg, sinks),
-      close: () => pg.close(),
-      pg,
-    };
+    return { ...withSinks(pg, sinks, () => pg.close()), pg };
   }
 
   const eventsPath = process.env['CORELLIA_EVENTS_PATH'] ?? defaultEventsPath(opts.targetRepoRoot);
-  const jsonl = new JsonlEventStore(eventsPath);
-  return {
-    store: wrapWithSinks(jsonl, sinks),
-    close: () => Promise.resolve(),
-  };
+  return withSinks(new JsonlEventStore(eventsPath), sinks, () => Promise.resolve());
+}
+
+/**
+ * Open the log a CLI command works on: the JSONL file it was given, else the
+ * store the daemon and its workers write ({@link buildStore}).
+ */
+export function openEventLog(path?: string): StoreHandle {
+  if (path === undefined) return buildStore();
+  return { store: new JsonlEventStore(path), close: () => Promise.resolve() };
 }
 
 // ── Pattern store (the split-memo flywheel) ────────────────────────────────
@@ -119,13 +124,11 @@ export async function buildPatternStore(store: EventStore): Promise<PatternStore
 }
 
 /**
- * Register the optional export sinks from the environment. Two concrete sinks
- * ship: the ndjson debug sink (CORELLIA_SINK_STDOUT) and the OTLP/HTTP JSON trace
- * exporter (CORELLIA_OTLP_ENDPOINT) — proving the fan-out seam generic against a
- * real backend (docs/observability.md). The notification sink
- * (CORELLIA_NOTIFY_WEBHOOK) pushes the small curated set of human-facing moments
- * to a webhook. The LangSmith adapter remains the documented follow-on, registered
- * here behind its own env guard without touching the core.
+ * Register the optional export sinks from the environment, each behind its own
+ * guard (docs/observability.md): the ndjson debug sink (CORELLIA_SINK_STDOUT), the
+ * two trace adapters, OTLP/HTTP JSON (CORELLIA_OTLP_ENDPOINT) and LangSmith
+ * (LANGSMITH_API_KEY), and the notification sink (CORELLIA_NOTIFY_WEBHOOK), which
+ * pushes the small curated set of human-facing moments to a webhook.
  */
 export function buildSinks(): EventSink[] {
   const sinks: EventSink[] = [];
@@ -135,6 +138,10 @@ export function buildSinks(): EventSink[] {
   const otlp = buildOtlpSink();
   if (otlp !== undefined) {
     sinks.push(otlp);
+  }
+  const langsmith = buildLangSmithSink();
+  if (langsmith !== undefined) {
+    sinks.push(langsmith);
   }
   const notify = buildNotificationSink();
   if (notify !== undefined) {
@@ -155,6 +162,28 @@ function buildOtlpSink(): OtlpSink | undefined {
 
   const headers = parseJsonHeaders(process.env['CORELLIA_OTLP_HEADERS'], 'CORELLIA_OTLP_HEADERS');
   return new OtlpSink({ endpoint, ...(headers !== undefined ? { headers } : {}) });
+}
+
+/**
+ * Build the LangSmith sink when LANGSMITH_API_KEY is set. The variables are the
+ * ones LangSmith's own SDKs read, so an environment already set up for LangSmith
+ * works unchanged: LANGSMITH_ENDPOINT for another region or a self-hosted install,
+ * LANGSMITH_PROJECT to file runs under a project, LANGSMITH_WORKSPACE_ID when the
+ * key belongs to several workspaces.
+ */
+function buildLangSmithSink(): LangSmithSink | undefined {
+  const apiKey = nonBlank(process.env['LANGSMITH_API_KEY']);
+  if (apiKey === undefined) return undefined;
+
+  const endpoint = nonBlank(process.env['LANGSMITH_ENDPOINT']);
+  const project = nonBlank(process.env['LANGSMITH_PROJECT']);
+  const workspaceId = nonBlank(process.env['LANGSMITH_WORKSPACE_ID']);
+  return new LangSmithSink({
+    apiKey,
+    ...(endpoint !== undefined ? { endpoint } : {}),
+    ...(project !== undefined ? { project } : {}),
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+  });
 }
 
 /**
@@ -195,13 +224,38 @@ function parseJsonHeaders(raw: string | undefined, envName: string): Record<stri
   }
 }
 
-/** Wrap the inner store in the fan-out only when at least one sink is registered. */
-function wrapWithSinks(inner: EventStore, sinks: readonly EventSink[]): EventStore {
-  return sinks.length > 0 ? new SinkFanoutStore(inner, sinks) : inner;
+/**
+ * Wrap the inner store in the fan-out when at least one sink is registered.
+ * Closing drains the sinks first: the trace adapters export in batches, and the
+ * last batch of a run would otherwise leave with the process.
+ */
+function withSinks(inner: EventStore, sinks: readonly EventSink[], closeInner: () => Promise<void>): StoreHandle {
+  if (sinks.length === 0) return { store: inner, close: closeInner };
+  const store = new SinkFanoutStore(inner, sinks);
+  return {
+    store,
+    close: async () => {
+      await store.flush();
+      await closeInner();
+    },
+  };
+}
+
+function nonBlank(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 function isEnabled(value: string | undefined): boolean {
   return value === '1' || value === 'true';
+}
+
+/**
+ * Whether a deployed engine learns what it does not know about a repo before it
+ * splits work on it (ADR-065): yes, unless CORELLIA_KNOWLEDGE says `off`.
+ */
+export function learnsRepoFirst(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+  return !['off', '0', 'false', 'no'].includes(env['CORELLIA_KNOWLEDGE']?.trim().toLowerCase() ?? '');
 }
 
 /**
@@ -244,16 +298,24 @@ function sanitizeRepoSegment(repoRoot: string): string {
  *   CORELLIA_SHARED_LOG set → JsonlEventStore at that path.
  *   else                    → JsonlEventStore at defaultSharedLogPath().
  *
- * v1 is JSONL-only: even under DATABASE_URL (the per-project Pg path), the shared
- * store falls back to the JSONL default so the compounding still works. A shared
- * Pg table is a clean follow-on behind this same seam. Sinks are NOT fanned out
- * here — the shared store carries only memory writes, and the per-project store
- * already owns the observability fan-out for a run.
+ * Sinks are NOT fanned out here — the shared store carries only memory writes,
+ * and the per-project store already owns the observability fan-out for a run.
  */
-export function buildSharedStore(): StoreHandle {
-  const path = process.env['CORELLIA_SHARED_LOG'] ?? defaultSharedLogPath();
+export function buildSharedStore(env: NodeJS.ProcessEnv = process.env): StoreHandle {
+  const path = env['CORELLIA_SHARED_LOG'] ?? defaultSharedLogPath();
   const jsonl = new JsonlEventStore(path);
   return { store: jsonl, close: () => Promise.resolve() };
+}
+
+/**
+ * The store the type and global layers live in beside `project`. On Postgres it is
+ * the same database (ADR-060): every worker already shares it, and a file on one
+ * worker's disk would hide its lessons from the rest. CORELLIA_SHARED_LOG, when
+ * set, still names a separate log.
+ */
+export function sharedStoreBeside(project: EventStore, env: NodeJS.ProcessEnv = process.env): EventStore {
+  const onPostgres = Boolean(env['DATABASE_URL']) && !env['CORELLIA_SHARED_LOG'];
+  return onPostgres ? project : buildSharedStore(env).store;
 }
 
 /**
@@ -266,7 +328,7 @@ export function defaultSharedLogPath(): string {
   return join(process.cwd(), 'out', '_shared', 'memory.jsonl');
 }
 
-// ── Standing envelope (F-63 seam) ─────────────────────────────────────────
+// ── Standing envelope ───────────────────────────────────────────────────────
 
 /**
  * Build the standing envelope from the environment if both vars are present.
@@ -277,33 +339,54 @@ export function defaultSharedLogPath(): string {
  *   one improvement tree runs under and the headroom the admission gate reserves
  *   before admitting one. Absent → no reserve (admit while any dollars remain).
  *
- * F-63 owns the admission-gate semantics (ADR-027); the daemon carries the
- * envelope on its config surface and logs it at startup.
- *
- * F-67 seam: import buildStandingEnvelope() here to read the same value
- * without launching the daemon.
+ * The single daemon's listener admits improvement work against it (ADR-027);
+ * a queue worker publishes it to the queue, which does the admitting (ADR-056).
+ * A value that is not usable disables the envelope: nothing is spent on terms
+ * the operator did not state.
  */
 export function buildStandingEnvelope(): StandingEnvelope | undefined {
   const budgetJson = process.env['STANDING_BUDGET_JSON'];
   const ceilingStr = process.env['STANDING_SPEND_CEILING_USD'];
   if (!budgetJson || !ceilingStr) return undefined;
+  const spendCeilingUsd = Number(ceilingStr);
+  if (!Number.isFinite(spendCeilingUsd)) {
+    console.warn('[config] STANDING_SPEND_CEILING_USD is not a number — standing envelope disabled');
+    return undefined;
+  }
+  let budget: unknown;
   try {
-    const budget = JSON.parse(budgetJson) as StandingEnvelope['budget'];
-    const spendCeilingUsd = parseFloat(ceilingStr);
-    const perTreeStr = process.env['STANDING_PER_TREE_CEILING_USD'];
-    const perTreeCeilingUsd =
-      perTreeStr !== undefined && perTreeStr !== '' ? parseFloat(perTreeStr) : undefined;
-    return {
-      budget,
-      spendCeilingUsd,
-      ...(perTreeCeilingUsd !== undefined && Number.isFinite(perTreeCeilingUsd)
-        ? { perTreeCeilingUsd }
-        : {}),
-    };
+    budget = JSON.parse(budgetJson);
   } catch {
     console.warn('[config] STANDING_BUDGET_JSON is not valid JSON — standing envelope disabled');
     return undefined;
   }
+  if (!isValidBudget(budget)) {
+    console.warn('[config] STANDING_BUDGET_JSON needs numeric attempts, tokens, toolCalls, and wallClockMs — standing envelope disabled');
+    return undefined;
+  }
+  const perTreeCeilingUsd = positiveNumber('STANDING_PER_TREE_CEILING_USD');
+  return { budget, spendCeilingUsd, ...(perTreeCeilingUsd !== undefined ? { perTreeCeilingUsd } : {}) };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * How long one window of the queue's standing envelope lasts, from
+ * STANDING_PERIOD_DAYS. Null when unset: one window that never resets.
+ */
+export function buildStandingPeriodMs(): number | null {
+  const days = positiveNumber('STANDING_PERIOD_DAYS');
+  return days === undefined ? null : Math.round(days * DAY_MS);
+}
+
+/** A positive number from the environment. Anything else set there is warned about and ignored. */
+function positiveNumber(name: string): number | undefined {
+  const raw = process.env[name];
+  if (!raw) return undefined;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value > 0) return value;
+  console.warn(`[config] ${name} is not a positive number — ignored`);
+  return undefined;
 }
 
 // ── Default declared scripts ─────────────────────────────────────────────────
@@ -321,4 +404,30 @@ export function buildStandingEnvelope(): StandingEnvelope | undefined {
  */
 export function buildDeclaredScripts(): DeclaredScripts {
   return parseDeclaredScripts(process.env['CORELLIA_DECLARED_SCRIPTS'], 'CORELLIA_DECLARED_SCRIPTS');
+}
+
+// ── Reaching outside the repo (ADR-058) ──────────────────────────────────────
+
+/**
+ * What the operator allows every run to reach, from the environment:
+ *
+ * CORELLIA_ASSET_HOSTS — comma-separated hosts `fetch_resource` may download
+ *   from, on top of those a commission names. Unset → only a commission's own.
+ * CORELLIA_FACT_FRESH_DAYS — days a recorded external fact is relied on before
+ *   its source is read again. Unset → 30.
+ *
+ * @throws When either is malformed, so a bad operator config is refused before
+ *   any tree runs.
+ */
+export function buildExternalAccess(
+  env: NodeJS.ProcessEnv = process.env,
+): Pick<ExternalConfig, 'operatorHosts' | 'factFreshMs'> {
+  const operatorHosts = (env['CORELLIA_ASSET_HOSTS'] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  const problem = externalNeedsProblem({ hosts: operatorHosts });
+  if (problem !== null) throw new Error(`CORELLIA_ASSET_HOSTS: ${problem}`);
+
+  const days = env['CORELLIA_FACT_FRESH_DAYS'];
+  if (days === undefined || days === '') return { operatorHosts };
+  if (!(Number(days) >= 0)) throw new Error('CORELLIA_FACT_FRESH_DAYS must be a number of days');
+  return { operatorHosts, factFreshMs: Number(days) * 24 * 60 * 60 * 1000 };
 }

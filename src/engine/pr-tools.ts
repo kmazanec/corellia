@@ -1,25 +1,31 @@
 /**
  * `push_branch` and `open_pr` — the PR-opening boundary tools (ADR-025).
  *
- * Both tools run IN THE ENGINE PROCESS, not in any spawned child. The
- * GITHUB_TOKEN is read from the engine's `process.env` at execute time and
- * passed to git via GIT_ASKPASS (never placed in argv). The transcript and
- * the event log never contain a credential (ADR-012).
+ * Both tools run IN THE ENGINE PROCESS, not in any spawned child. The GitHub
+ * token comes from a {@link GitTokenSource} at execute time — the job's own
+ * repo-scoped credential (ADR-053), or the operator's `GITHUB_TOKEN` — and is
+ * passed to git via GIT_ASKPASS (git-askpass.ts), never in argv or a URL. The
+ * transcript and the event log never contain a credential (ADR-012).
  *
- * Token-passing approach: GIT_ASKPASS.
- *   Rationale: placing the token in a remote URL (https://token@host) would
- *   expose it in `git remote -v` output and in reflog messages — both
- *   user-visible, both risk surfaces. GIT_ASKPASS provides the token to git's
- *   credential-query path via a tiny helper script that writes the token to
- *   stdout; the token never appears in argv (no ps-visible leak) and git does
- *   not write it to any log. The helper is written to a secure tmpfile, chmod
- *   0700, referenced via GIT_ASKPASS, then deleted after push — it is never
- *   left on disk. On failure the cleanup still runs (try/finally).
+ * A job's credential also decides where the push goes: to its repo on GitHub
+ * over HTTPS, whatever the checkout's remote says, with the checkout's hooks
+ * and credential helpers off.
  *
- * Process-clean gate (AC-20): `push_branch` runs `scanDiffForProcessLanguage`
- *   over `git diff HEAD origin/<branch>` (or the full diff when the remote
- *   branch does not yet exist) before pushing. A dirty diff refuses and names
- *   every offending file:line; nothing reaches the remote.
+ * One commit: `push_branch` commits the tree's work, resolves the branch to a
+ *   commit, runs every gate over that commit and pushes that commit. A branch
+ *   that moves meanwhile changes nothing about what leaves.
+ *
+ * Secret-value gate (secret-gate.ts): no secret value in the work, in any commit
+ *   since the tree's base, or in a commit message.
+ *
+ * Process-clean gate (AC-20): `scanDiffForProcessLanguage` runs over what the
+ *   push adds to the remote branch (or the full diff when that does not yet
+ *   exist). A dirty diff refuses and names every offending file:line; nothing
+ *   reaches the remote.
+ *
+ * A tree that revises an open pull request (ADR-066) pushes to that pull request's
+ * branch instead of its own, on top of what is there and never over it. When the base
+ * branch was merged into the tree, the first push publishes that merge, finished.
  *
  * Idempotence:
  *   - `push_branch`: a fast-forward repeat is allowed; git itself is
@@ -28,15 +34,21 @@
  *     the existing URL, read from `pr-opened` events in the event log.
  */
 
-import { execFileSync, execFile } from 'node:child_process';
-import { writeFileSync, unlinkSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
 import type { EventStore } from '../contract/events.js';
-import { scanDiffForProcessLanguage, ALWAYS_DANGEROUS_PATTERNS } from './process-clean.js';
+import { isBehindRemote, knownRemoteHead, pushTargetFor, pushWithToken, recordPushed, remoteHead } from './git-push.js';
+import { operatorGitToken, type GitTokenSource } from './git-token.js';
+import { knownAssets } from '../eventlog/external-world.js';
+import { isUnmodifiedDownload } from '../library/declared-needs-checks.js';
+import { PLAIN_DIFF } from '../library/git-snapshot.js';
+import { runGit } from '../library/repo-git.js';
+import { Overtaken } from '../pull-requests/overtaken.js';
+import { processPatternsFor, scanDiffForProcessLanguage } from './process-clean.js';
+import { moveOnto, publishable, type Publishable } from './revision/merge-draft.js';
+import { changedFiles, whyNotOnTop, type RevisedBranch } from './revision/revised-branch.js';
+import { committedSecretRefusal, uncommittedSecretRefusal } from './secret-gate.js';
+import { offOwnBranch } from './worktree.js';
 
 // ---------------------------------------------------------------------------
 // Fetch transport injection — isolates the GitHub REST path so tests never
@@ -65,41 +77,6 @@ export const realFetchTransport: FetchTransport = (url, init) => fetch(url, init
 // ---------------------------------------------------------------------------
 
 /**
- * Write a tiny GIT_ASKPASS helper to a secure tmpfile, set it executable, and
- * return its path. The helper echoes the supplied token on stdout when git
- * queries credentials. Caller MUST delete the file after use (try/finally).
- *
- * The token never appears in argv or any git command string — only inside the
- * helper file's content, which is 0700 and tmpdir-scoped.
- */
-function writeAskpassHelper(token: string): string {
-  const name = `corellia-askpass-${randomBytes(8).toString('hex')}.sh`;
-  const path = join(tmpdir(), name);
-  // The helper is a POSIX shell script: print the token, exit 0.
-  // Newlines in the token would be catastrophic but GITHUB_TOKEN is an
-  // alphanumeric opaque string — safe to embed verbatim.
-  writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${token.replace(/'/g, "'\\''")}'  \n`, { mode: 0o700 });
-  chmodSync(path, 0o700);
-  return path;
-}
-
-/**
- * Get the URL for a named remote (default `origin`), used for the process-clean
- * diff label and the `branch-pushed` event. Returns null if the remote is not
- * configured.
- */
-function getRemoteUrl(repoRoot: string, remote = 'origin'): string | null {
-  try {
-    return execFileSync('git', ['-C', repoRoot, 'remote', 'get-url', remote], {
-      stdio: 'pipe',
-      encoding: 'utf-8',
-    }).trim();
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Stage and commit the worktree's current work onto the branch HEAD, if there is
  * any uncommitted change. The tree's build leaves write to the SHARED worktree
  * working tree but do not commit — the post-run collectTree commits, but that
@@ -109,98 +86,60 @@ function getRemoteUrl(repoRoot: string, remote = 'origin'): string | null {
  * the lifecycle's node_modules/.venv symlinks (excluded at worktree creation) are
  * never staged. Returns the number of commits made (0 or 1).
  */
-function commitWorktreeWork(repoRoot: string): number {
-  execFileSync('git', ['-C', repoRoot, 'add', '--all'], { stdio: 'pipe' });
-  const status = execFileSync('git', ['-C', repoRoot, 'status', '--porcelain'], {
-    stdio: 'pipe', encoding: 'utf-8',
-  }).trim();
-  if (status.length === 0) return 0;
-  execFileSync('git', ['-C', repoRoot, 'commit', '-m', 'feat: deliver tree work'], { stdio: 'pipe' });
+function commitWorktreeWork(repoRoot: string, message: string): number {
+  runGit(repoRoot, ['add', '--all']);
+  if (runGit(repoRoot, ['status', '--porcelain']).trim().length === 0) return 0;
+  runGit(repoRoot, ['commit', '-m', message]);
   return 1;
 }
 
 /**
- * Get the diff between the local branch HEAD and the remote branch, or the
- * full diff from the initial commit if the remote branch does not exist yet.
- * Used by the process-clean gate before pushing.
+ * What pushing `sha` would add: the diff against `since`, or against the remote branch,
+ * or, before that branch exists, against the newest commit the remote already has. Used
+ * by the process-clean gate before pushing. Unmodified downloads are left out — their
+ * text was written outside, so the factory's own vocabulary rules do not apply.
+ *
+ * Throws when the diff cannot be read, so an unreadable diff is never a clean one.
  */
-function getDiffForCleanCheck(repoRoot: string, branch: string, remote = 'origin'): string {
-  // Try diff against the remote tracking branch.
-  const remoteBranch = `${remote}/${branch}`;
-  try {
-    // Check whether the remote ref exists by asking git rev-parse.
-    execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', remoteBranch], { stdio: 'pipe' });
-    // Remote ref exists — diff against it.
-    return execFileSync(
-      'git',
-      ['-C', repoRoot, 'diff', `${remoteBranch}...HEAD`],
-      { stdio: 'pipe', encoding: 'utf-8' },
-    );
-  } catch {
-    // Remote ref does not exist — diff from the root commit (initial push).
-    try {
-      const rootCommit = execFileSync(
-        'git',
-        ['-C', repoRoot, 'rev-list', '--max-parents=0', 'HEAD'],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      ).trim();
-      return execFileSync(
-        'git',
-        ['-C', repoRoot, 'diff', `${rootCommit}..HEAD`],
-        { stdio: 'pipe', encoding: 'utf-8' },
-      );
-    } catch {
-      // Fallback: empty diff — let git push decide.
-      return '';
-    }
-  }
-}
-
-/**
- * Run `git push` with the token injected via GIT_ASKPASS. The token never
- * appears in argv. The askpass helper is deleted in a finally block regardless
- * of push outcome.
- */
-function pushWithToken(
+async function getDiffForCleanCheck(
   repoRoot: string,
+  sha: string,
   branch: string,
   remote: string,
-  token: string,
-): Promise<void> {
-  const helperPath = writeAskpassHelper(token);
-  return new Promise((resolve, reject) => {
-    try {
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        GIT_ASKPASS: helperPath,
-        GIT_TERMINAL_PROMPT: '0',        // Prevent interactive prompts.
-        GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', // No interactive SSH either.
-      };
-      // Remove GITHUB_TOKEN from the child env — the askpass helper is the
-      // sole credential path; letting it leak into the child is redundant
-      // and widens the surface.
-      delete env['GITHUB_TOKEN'];
-      delete env['GH_TOKEN'];
+  store: EventStore,
+  since: string | undefined,
+): Promise<string> {
+  const range = since === undefined ? pushRange(repoRoot, sha, branch, remote) : `${since}..${sha}`;
+  const downloads = await unmodifiedDownloads(repoRoot, store);
+  const exclusions = downloads.map((path) => `:(exclude,literal)${path}`);
+  return runGit(repoRoot, ['diff', '--unified=0', ...PLAIN_DIFF, range, '--', '.', ...exclusions]);
+}
 
-      const child = execFile(
-        'git',
-        ['-C', repoRoot, 'push', remote, `${branch}:${branch}`],
-        { env },
-        (err) => {
-          try { unlinkSync(helperPath); } catch { /* already gone */ }
-          if (err) reject(new Error(`git push failed: ${err.message}`));
-          else resolve();
-        },
-      );
-      // Swallow stdout/stderr from git push — they may contain the token
-      // echo in credential-query protocols. We only care about the exit code.
-      child.stdout?.resume();
-      child.stderr?.resume();
-    } catch (e) {
-      try { unlinkSync(helperPath); } catch { /* already gone */ }
-      reject(e);
+/** The commits a push would send: since what the remote has, or since the first commit when it has none of them. */
+function pushRange(repoRoot: string, sha: string, branch: string, remote: string): string {
+  const revision = (args: string[]): string | null => {
+    try {
+      return runGit(repoRoot, args).trim();
+    } catch {
+      return null;
     }
-  });
+  };
+  const remoteBranch = `${remote}/${branch}`;
+  if (revision(['rev-parse', '--verify', remoteBranch]) !== null) return `${remoteBranch}...${sha}`;
+  const remoteRefs = revision(['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`]) ?? '';
+  const shared = remoteRefs.length > 0 ? revision(['merge-base', sha, ...remoteRefs.split('\n')]) : null;
+  const base = shared ?? runGit(repoRoot, ['rev-list', '--max-parents=0', sha]).split('\n')[0]!;
+  return `${base}..${sha}`;
+}
+
+async function unmodifiedDownloads(repoRoot: string, store: EventStore): Promise<string[]> {
+  const recorded = await knownAssets(store);
+  const evidence = { assetAt: async (path: string) => recorded.get(path) ?? null };
+  const paths: string[] = [];
+  for (const path of recorded.keys()) {
+    if (await isUnmodifiedDownload(path, repoRoot, evidence)) paths.push(path);
+  }
+  return paths;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +153,8 @@ function pushWithToken(
 export interface PushBranchDeps {
   /** The tree's sandbox worktree root — where git commands are run. */
   worktreeRoot: string;
+  /** The commit the tree branched from; everything after it is this tree's to answer for. */
+  baseSha: string;
   /** The tree's branch name (e.g. `tree/<treeId>`). */
   branch: string;
   /** The treeId for event emission. */
@@ -246,26 +187,41 @@ export interface PushBranchDeps {
    * GitHub repo.
    */
   remote?: string;
+  /** Where the token comes from; defaults to the operator's `GITHUB_TOKEN`. */
+  gitToken?: GitTokenSource;
+  /** The repo's default branch, which is never pushed to. Absent when nobody has said which it is. */
+  defaultBranch?: string;
+  /** The open pull request's branch that takes the work. Absent for a tree that delivers on its own branch. */
+  revises?: RevisedBranch;
 }
 
 /**
  * Factory that returns the `push_branch` ToolImpl for a specific tree. The
  * tool:
- *   1. Reads `GITHUB_TOKEN` from `process.env` at execute time.
- *   2. Runs the process-clean gate over the diff.
- *   3. Pushes via `GIT_ASKPASS` — token never in argv.
+ *   1. Asks its {@link GitTokenSource} for the token at execute time, and
+ *      pushes nothing when there is none.
+ *   2. Commits the tree's work and runs the gates over the commit it will push.
+ *   3. Asks for the token again and pushes that commit via `GIT_ASKPASS` — token
+ *      never in argv. A job's source answers only while the job is still this worker's.
  *   4. Appends a `branch-pushed` event.
  *   5. A fast-forward repeat is allowed (git is idempotent for ff pushes).
  */
 export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
-  const { worktreeRoot, branch, treeId, store, repoSlug, factoryRepoSlug } = deps;
+  const { worktreeRoot, baseSha, branch, treeId, store, repoSlug, factoryRepoSlug, revises } = deps;
+  /** The branch on the remote. The tree's own work is always on `branch` here. */
+  const remoteBranch = revises?.name ?? branch;
   const remote = deps.remote ?? 'origin';
+  const gitToken = deps.gitToken ?? operatorGitToken();
 
   return {
     def: {
       name: 'push_branch',
       description:
-        'Push the tree\'s branch to the bound repo\'s origin. Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GITHUB_TOKEN is read from the engine environment at execute time; it never appears in the transcript. A fast-forward repeat is allowed.',
+        (revises === undefined
+          ? 'Push the tree\'s branch to the bound repo\'s origin.'
+          : 'Commit the work and push it to the branch of the pull request this work revises.') +
+        (revises?.draft === undefined ? '' : ' The merge of the base branch goes with it: refused while a conflict marker is left, with its file and line.') +
+        ' Runs the process-clean gate before pushing — a dirty diff (factory-internal content) is refused with the offending file:line list. The GitHub token stays in the engine; it never appears in the transcript. A fast-forward repeat is allowed. A diff or a commit message that adds a secret value is refused with its file, line, and kind.',
       parameters: {
         type: 'object',
         properties: {},
@@ -274,58 +230,69 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
     },
 
     async execute(goal: Goal, _args: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
-      // 1. Read the token from the engine's environment at execute time.
-      const token = process.env['GITHUB_TOKEN'] ?? '';
-      if (!token) {
-        return {
-          ok: false,
-          output: 'push_branch: GITHUB_TOKEN is not set in the engine environment. Set it before running live pushes.',
-        };
+      // 1. Refuse before touching the worktree when the push may not happen at
+      //    all: work reaches the default branch by review, never from here.
+      if (remoteBranch === deps.defaultBranch) {
+        return { ok: false, output: `push_branch: ${remoteBranch} is the repo's default branch; the factory only pushes branches of its own.` };
       }
+      const refusal = (await revises?.refusal()) ?? null;
+      if (refusal !== null) return { ok: false, output: `push_branch: ${refusal}.` };
+      const credential = await gitToken.token();
+      if (!credential.ok) return { ok: false, output: `push_branch: ${credential.reason}` };
 
-      // 2. Resolve the push remote's URL (default 'origin'; the harness may bind
-      //    a different remote, e.g. a `github` mirror when origin is GitLab).
-      const remoteUrl = getRemoteUrl(worktreeRoot, remote);
-      if (!remoteUrl) {
+      // 2. Resolve where the push goes: the job's own repo, or the checkout's
+      //    remote (default 'origin'; the harness may bind a different one, e.g. a
+      //    `github` mirror when origin is GitLab).
+      const target = pushTargetFor(gitToken, worktreeRoot, remote);
+      if (target === null) {
         return {
           ok: false,
           output: `push_branch: no "${remote}" remote is configured for this worktree's repo.`,
         };
       }
 
+      const elsewhere = offOwnBranch(worktreeRoot, branch);
+      if (elsewhere !== null) return { ok: false, output: `push_branch: ${elsewhere}` };
+
+      // 2a. A secret value is refused before it enters the branch's history.
+      const uncommitted = uncommittedSecretRefusal(worktreeRoot);
+      if (uncommitted !== null) return { ok: false, output: `push_branch: ${uncommitted}` };
+
       // 2b. Commit the tree's uncommitted work onto the branch HEAD BEFORE the
       //     clean gate + push. The build leaves wrote to the shared worktree but
       //     did not commit (collectTree runs only after the whole tree, i.e. after
       //     this open-pr leaf). Without this the branch HEAD has no feature commit
       //     and the PR carries nothing (AC-4 cats run #4).
+      let tip: string;
+      let work: Publishable;
       try {
-        commitWorktreeWork(worktreeRoot);
+        commitWorktreeWork(worktreeRoot, revises === undefined ? 'feat: deliver tree work' : 'fix: revise after review');
+        tip = runGit(worktreeRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]).trim();
+        const to = { branch: remoteBranch, head: knownRemoteHead(worktreeRoot, remoteBranch, remote) };
+        work = revises?.draft === undefined ? { sha: tip } : publishable(worktreeRoot, tip, revises.draft, to);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: failed to commit worktree work: ${msg}` };
       }
 
+      if ('refusal' in work) return { ok: false, output: `push_branch: ${work.refusal}` };
+
+      // From here on the commit is what counts, whatever the branch does next.
+      const { sha, since } = work;
+      const committed = committedSecretRefusal(worktreeRoot, baseSha, sha);
+      if (committed !== null) return { ok: false, output: `push_branch: ${committed}` };
+
       // 3. Process-clean gate (AC-20, ADR-025). Run over the diff before any
       //    push; a dirty diff refuses naming offending file:line; nothing reaches
       //    the remote.
-      //
-      //    Target-aware pattern selection (security: keyed on ACTUAL push target,
-      //    NOT on goal.type):
-      //      - repoSlug === factoryRepoSlug (both set and equal) → this push's
-      //        declared target IS the factory's own repo. Factory vocabulary
-      //        (corellia, improve-factory, toolimpl, etc.) is legitimate in
-      //        factory source diffs. Apply only ALWAYS_DANGEROUS_PATTERNS.
-      //      - Otherwise (foreign repo, or factoryRepoSlug unset) → apply the full
-      //        PROCESS_CLEAN_PATTERNS set (always-dangerous + foreign-repo-only).
-      //        This is the safe default and covers the case where an improve-factory
-      //        goal tree is bound to a foreign repo slug — the gate does NOT narrow
-      //        based on goal.type alone.
-      const isFactoryRepo =
-        repoSlug !== undefined &&
-        factoryRepoSlug !== undefined &&
-        repoSlug === factoryRepoSlug;
-      const patterns = isFactoryRepo ? ALWAYS_DANGEROUS_PATTERNS : undefined; // undefined → full set (default)
-      const diff = getDiffForCleanCheck(worktreeRoot, branch, remote);
+      const patterns = processPatternsFor(repoSlug, factoryRepoSlug);
+      let diff: string;
+      try {
+        diff = await getDiffForCleanCheck(worktreeRoot, sha, remoteBranch, remote, store, since);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message.split('\n')[0] : String(e);
+        return { ok: false, output: `push_branch: could not read the diff for the process-clean gate (${msg})` };
+      }
       const cleanResult = scanDiffForProcessLanguage(diff, patterns);
       if (!cleanResult.ok) {
         const lines = cleanResult.offenses.slice(0, 20).join('\n');
@@ -340,13 +307,29 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         };
       }
 
-      // 4. Push via GIT_ASKPASS — token never in argv.
+      // 4. Push via GIT_ASKPASS — token never in argv. The token is asked for
+      //    again: the gate can take long enough for the job to be lost.
+      const latest = await gitToken.token();
+      if (!latest.ok) return { ok: false, output: `push_branch: ${latest.reason}` };
+      if (revises !== undefined && sha === knownRemoteHead(worktreeRoot, remoteBranch, remote)) {
+        return { ok: true, output: `push_branch: ${remoteBranch} already has all of this work, so there is nothing to push.` };
+      }
+      const end = (reason: Error): { ok: false; output: string } => {
+        revises?.ended(reason);
+        return { ok: false, output: `push_branch: ${reason.message} This run is over, so do not try again.` };
+      };
       try {
-        await pushWithToken(worktreeRoot, branch, remote, token);
+        const blocked =
+          revises === undefined ? null : await whyNotOnTop({ worktreeRoot, sha, branch: remoteBranch, remote, target, token: latest.token });
+        if (blocked !== null) return end(blocked);
+        moveOnto(worktreeRoot, branch, { sha, tip });
+        await pushWithToken(worktreeRoot, sha, remoteBranch, target, latest.token);
       } catch (e) {
+        if (revises !== undefined && isBehindRemote(e)) return end(new Overtaken(remoteBranch));
         const msg = e instanceof Error ? e.message : String(e);
         return { ok: false, output: `push_branch: ${msg}` };
       }
+      if (target.to === target.url || revises !== undefined) recordPushed(worktreeRoot, sha, remoteBranch, remote);
 
       // 5. Append branch-pushed event.
       await store.append({
@@ -354,13 +337,15 @@ export function pushBranchTool(deps: PushBranchDeps): ToolImpl {
         at: Date.now(),
         goalId: goal.id,
         treeId,
-        branch,
-        remote: remoteUrl,
+        branch: remoteBranch,
+        remote: target.url,
+        sha,
       });
 
+      const changed = revises === undefined ? '' : `. The pull request is at ${sha.slice(0, 12)}. Changed since the work began:\n${changedFiles(worktreeRoot, baseSha, sha)}`;
       return {
         ok: true,
-        output: `push_branch: pushed ${branch} to ${remoteUrl}`,
+        output: `push_branch: pushed ${remoteBranch} to ${target.url}${changed}`,
       };
     },
   };
@@ -384,6 +369,10 @@ export interface OpenPrDeps {
   store: EventStore;
   /** Injectable fetch transport; defaults to `realFetchTransport` in production. */
   fetchTransport?: FetchTransport;
+  /** Where the token comes from; defaults to the operator's `GITHUB_TOKEN`. */
+  gitToken?: GitTokenSource;
+  /** The branch a PR is opened against unless the call names another; defaults to `main`. */
+  defaultBranch?: string;
 }
 
 /**
@@ -408,7 +397,7 @@ export function extractRepoSlug(url: string): string | null {
  * Factory that returns the `open_pr` ToolImpl for a specific tree. The tool:
  *   1. Checks the event log for a prior `pr-opened` for this treeId —
  *      idempotence: refuses with the existing URL on a repeat call.
- *   2. Reads `GITHUB_TOKEN` from `process.env` at execute time.
+ *   2. Asks its {@link GitTokenSource} for the token at execute time.
  *   3. Calls the GitHub REST API (POST /repos/{owner}/{repo}/pulls) via the
  *      injectable fetch transport.
  *   4. Returns the PR URL and appends a `pr-opened` event.
@@ -416,7 +405,7 @@ export function extractRepoSlug(url: string): string | null {
  * No merge/approve/close capability — structural (ADR-025, R13).
  */
 export function openPrTool(deps: OpenPrDeps): ToolImpl {
-  const { branch, treeId, repoSlug, store, fetchTransport = realFetchTransport } = deps;
+  const { branch, treeId, repoSlug, store, fetchTransport = realFetchTransport, gitToken = operatorGitToken(), defaultBranch = 'main' } = deps;
 
   return {
     def: {
@@ -434,7 +423,7 @@ export function openPrTool(deps: OpenPrDeps): ToolImpl {
           },
           base: {
             type: 'string',
-            description: 'Base branch for the PR (defaults to "main").',
+            description: `Base branch for the PR (defaults to "${defaultBranch}").`,
           },
         },
         required: ['title', 'body'],
@@ -456,21 +445,16 @@ export function openPrTool(deps: OpenPrDeps): ToolImpl {
         };
       }
 
-      // 2. Read the token from the engine's environment at execute time.
-      const token = process.env['GITHUB_TOKEN'] ?? '';
-      if (!token) {
-        return {
-          ok: false,
-          output: 'open_pr: GITHUB_TOKEN is not set in the engine environment.',
-        };
-      }
+      // 2. Ask for the token at execute time.
+      const credential = await gitToken.token();
+      if (!credential.ok) return { ok: false, output: `open_pr: ${credential.reason}` };
 
       // 3. Validate args.
       const title = typeof args['title'] === 'string' ? args['title'].trim() : '';
       const body = typeof args['body'] === 'string' ? args['body'] : '';
       const base = typeof args['base'] === 'string' && args['base'].trim()
         ? args['base'].trim()
-        : 'main';
+        : defaultBranch;
 
       if (!title) {
         return { ok: false, output: 'open_pr: "title" must be a non-empty string.' };
@@ -484,7 +468,7 @@ export function openPrTool(deps: OpenPrDeps): ToolImpl {
           method: 'POST',
           headers: {
             Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${credential.token}`,
             'X-GitHub-Api-Version': '2022-11-28',
             'Content-Type': 'application/json',
           },

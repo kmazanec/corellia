@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { PERSON_ANSWER_MS } from '../../src/contract/decision.js';
 import type { Goal } from '../../src/contract/goal.js';
 import type { Finding } from '../../src/contract/verdict.js';
 import {
+  authorityBrief,
   blockedReport,
   buildReport,
+  ceilingBrief,
   escalatedBrief,
   exhaustedBrief,
-  gateDeniedBrief,
   isomorphicBrief,
   nonConvergenceBrief,
   unknownTypeBrief,
@@ -39,25 +41,31 @@ describe('engine report factories', () => {
     });
   });
 
-  it('builds an emitted report that carries memory ids', () => {
+  it('builds an emitted report that carries only what the goal said about memory', () => {
     const artifact = { kind: 'text' as const, text: 'done' };
-    expect(buildReport(goal, artifact)).toMatchObject({
-      artifact,
+    expect(buildReport(artifact)).toMatchObject({ artifact, lessons: [], memoriesUsed: [], blockers: [], findings: [] });
+    expect(buildReport(artifact, { lessons: ['a claim'], memoriesUsed: ['m1'] })).toMatchObject({
+      lessons: ['a claim'],
       memoriesUsed: ['m1'],
-      blockers: [],
-      findings: [],
     });
+  });
+
+  it('names the memories a blocked goal used', () => {
+    expect(blockedReport('stuck', [], null, ['m1'])).toMatchObject({ lessons: [], memoriesUsed: ['m1'] });
   });
 });
 
 describe('engine decision brief factories', () => {
-  it('builds a teaching gate brief for type-level gates', () => {
-    const brief = gateDeniedBrief(goal, 'high', true);
+  it('says everything an authority gate asks for, and offers a grant whose silence means no', () => {
+    const wanted = { paths: ['src/auth/'], goalTypes: ['implement'] };
+    const brief = authorityBrief(goal, wanted);
     expect(brief.question).toContain('type "implement" carries a type-level authority gate');
+    expect(brief.question).toContain('src/auth/');
+    expect(brief).toMatchObject({ options: ['grant', 'deny'], deadlineMs: PERSON_ANSWER_MS, onTimeout: 'deny', authority: wanted });
     expect(brief.teaching?.recommendation).toBe('deny');
   });
 
-  it('builds lean mid-tree briefs with safe defaults', () => {
+  it('waits for a person on what only a person can settle', () => {
     const finding: Finding = {
       title: 'Unsafe migration',
       dimension: 'risk',
@@ -66,13 +74,20 @@ describe('engine decision brief factories', () => {
       escalated: true,
     };
 
+    for (const brief of [escalatedBrief(goal, finding), ceilingBrief(goal, 15.01, 15)]) {
+      expect(brief).toMatchObject({ waits: true, deadlineMs: PERSON_ANSWER_MS, onTimeout: 'deny', links: [goal.id] });
+      expect(brief.options).toContain('deny');
+    }
+  });
+
+  it('records why a goal stopped without asking anyone', () => {
     for (const brief of [
       unknownTypeBrief(goal),
       exhaustedBrief(goal, 'tokens'),
-      escalatedBrief(goal, finding),
       isomorphicBrief(goal, 'sameFailure'),
       nonConvergenceBrief(goal),
     ]) {
+      expect(brief.waits).toBeUndefined();
       expect(brief.options).toEqual(['deny', 'park', 'bounce']);
       expect(brief.links).toEqual([goal.id]);
       expect(brief.deadlineMs).toBe(30_000);

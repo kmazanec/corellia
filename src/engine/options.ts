@@ -3,17 +3,21 @@ import type { ChildPlan } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { Registry } from '../contract/goal-type.js';
-import type { KnowledgeArtifact, RegionFacts } from '../contract/knowledge.js';
+import type { KnowledgeArtifact } from '../contract/knowledge.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { PatternStore } from '../contract/pattern.js';
 import type { Artifact } from '../contract/report.js';
-import type { RiskClass, SensitivityFact } from '../contract/risk.js';
+import type { SensitivityFact } from '../contract/risk.js';
 import type { ToolBroker } from '../contract/tool.js';
 import type {
   KnowledgeForCoverage,
   MissingRequirement,
 } from '../library/coverage.js';
+import type { MemoryConfinement } from '../memory/confinement.js';
 import type { SandboxConfig } from './assembly.js';
+import type { GateAuthority } from './authority-gate.js';
+import type { FactsForRegions } from './knowledge-memory.js';
+import type { TreeWorktree } from './worktree.js';
 
 export interface EngineOptions {
   registry: Registry;
@@ -51,6 +55,8 @@ export interface EngineOptions {
    * Re-arm once a genuine runaway appears in the trace.
    */
   enforceToolCallBudget?: boolean;
+  /** What each run brings of its own while the engine is bound to no job ({@link JobBinding}); asked once a run. */
+  bindRun?: () => JobBinding;
   /**
    * Called when a goal blocks. The resolution drives the blocked event.
    * Returning 'answered' means the brief was handled (goal can continue or not
@@ -68,16 +74,17 @@ export interface EngineOptions {
   sensitivity?: SensitivityFact[];
   /**
    * Called when the authority gate fires -- the goal's type is gated or its
-   * instance risk is high. Must return 'granted' or 'denied'. When absent the
-   * gate defaults to 'denied': an act whose consequences outrun any eval cannot
-   * proceed without an authority that can underwrite it.
+   * instance risk is high. When it is absent, or returns undefined, a person is
+   * asked through the brief handler; with nobody to ask the gate stays closed: an
+   * act whose consequences outrun any eval cannot proceed without an authority
+   * that can underwrite it.
    */
-  onGate?: (goal: Goal, risk: RiskClass) => Promise<'granted' | 'denied'>;
+  onGate?: GateAuthority;
   /**
    * The split-memo pattern store. When present the DECIDE path consults it
-   * before deriving a fresh decomposition, and records the outcome after the
-   * subtree completes. When absent the flywheel is inactive and the engine
-   * derives every split from scratch.
+   * before a split is derived, and each split is counted once its tree has ended.
+   * When absent the flywheel is inactive and the engine derives every split from
+   * scratch.
    */
   patterns?: PatternStore;
   /**
@@ -107,10 +114,6 @@ export interface EngineOptions {
    * artifacts are verified for SHA drift; a drifted artifact that fails
    * self-validation spawns a refresh child as a dependency.
    *
-   * CHECKPOINT STATUS: only the split checkpoint (verify-on-read before fan-out)
-   * is currently wired. The decide checkpoint and the integrate checkpoint are
-   * deferred -- they do not fire in this implementation.
-   *
    * SANDBOX REQUIREMENT: the gate is skipped when no sandbox is active (repoRoot
    * would be ''); knowledge wiring requires a sandbox.
    *
@@ -121,6 +124,46 @@ export interface EngineOptions {
    * implementations while tests inject synthetic stubs.
    */
   knowledge?: EngineKnowledge;
+  /**
+   * Records what a passing learn goal learned when {@link knowledge} does not.
+   * The coverage gate is a run-mode choice; keeping what a run was asked to learn
+   * is not, so a refresh leaves its artifacts behind either way.
+   */
+  recordLearned?: RecordLearned;
+}
+
+/**
+ * Put a learn goal's artifact on record. `worktree` is where the tree works, when
+ * it has one: which repo an artifact is filed under and which commit it describes
+ * are facts about the run and not the model's to say.
+ */
+export type RecordLearned = (
+  goal: Goal,
+  artifact: Artifact,
+  worktree?: Pick<TreeWorktree, 'repoRoot' | 'root'>,
+) => Promise<void>;
+
+/**
+ * What one job brings to an engine that outlives it (ADR-053): a brain built on
+ * the job's own model keys, a sandbox naming its repo and its GitHub token, and
+ * what is known about that repo.
+ * A member left out falls back to the engine's own.
+ */
+export interface JobBinding {
+  brain?: Brain;
+  sandbox?: SandboxConfig;
+  /** The coverage gate over the job's own checkout. */
+  knowledge?: EngineKnowledge;
+  /** Set when the tree may write memory only about the job's own repo, and about any repo named here. */
+  confineMemory?: MemoryConfinement;
+  /**
+   * Asked when a tree throws or ends with blockers: what stopped it from outside,
+   * a refused credential or the loss of its job, or null when the fault is the
+   * tree's own. A tree stopped this way is preserved, and {@link Engine.run}
+   * rejects with this error, so nothing downstream reads its blockers as findings
+   * about the work.
+   */
+  refusal?: () => Error | null;
 }
 
 export interface EngineKnowledge {
@@ -165,7 +208,7 @@ export interface EngineKnowledge {
    * Optional: tests that do not exercise persistence omit it. When absent, a
    * passing learn leaf emits exactly as before (no knowledge event appended).
    */
-  persist?: (goal: Goal, artifact: Artifact) => Promise<void>;
+  persist?: RecordLearned;
   /**
    * The dive->build knowledge handoff (ADR-040). Return the FULL RegionFacts a
    * deep-dive-region produced for any region overlapping `scope` -- the actual
@@ -178,7 +221,7 @@ export interface EngineKnowledge {
    * -- DESIGN.md "findings injected by the spawner like any other memory").
    * Optional: when absent, no dive facts are injected (behavior as before).
    */
-  factsForRegions?: (repoRoot: string, scope: string[]) => Promise<RegionFacts[]>;
+  factsForRegions?: FactsForRegions;
   /**
    * Does a scope region correspond to EXISTING code in the working tree?
    * The coverage gate's relevance signal (ADR-029 Decision 2): a region that

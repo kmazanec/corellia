@@ -91,7 +91,28 @@ describe('milestone round re-decision', () => {
     });
   });
 
-  it('halts when the brain does not return a split', async () => {
+  it('mends shares given as relative weights instead of halting the loop', async () => {
+    const result = await reDecideMilestoneRound({
+      goal: makeGoal({ type: 'deliver-intent' }),
+      priorAssessment: assessment(),
+      priorRoundRef: null,
+      worktreeRoot: undefined,
+      registry: registry(),
+      brain: decidingBrain({
+        kind: 'split',
+        children: [{ ...child, budgetShare: 1 }, { ...child, localId: 'fix-2', budgetShare: 1 }],
+      }, []),
+      store: new MemoryEventStore(),
+      now: () => 2,
+      decideSkill: undefined,
+      tier: 'mid',
+      debitUsage: () => {},
+    });
+
+    expect(result).toMatchObject({ children: [{ budgetShare: 0.5 }, { budgetShare: 0.5 }] });
+  });
+
+  it('halts with the question when the brain blocks', async () => {
     const result = await reDecideMilestoneRound({
       goal: makeGoal({ type: 'deliver-intent' }),
       priorAssessment: assessment(),
@@ -106,7 +127,7 @@ describe('milestone round re-decision', () => {
       debitUsage: () => {},
     });
 
-    expect(result).toEqual({ halt: true });
+    expect(result).toMatchObject({ halt: true, brief: { question: 'no' } });
   });
 
   it('halts when split validation rejects the children', async () => {

@@ -9,11 +9,14 @@
  * record is the bulk payloads (a file's `content`, a PR `body`, a `note` text):
  * those would dump whole files into the log, so they are reduced to a length
  * attribute (`content_len: 1843`) that preserves the size signal without the
- * bytes. String values are length-bounded; unknown args are dropped.
+ * bytes. String values are length-bounded, with secret values masked; unknown args
+ * are dropped.
  *
  * Returns `undefined` when a call carries no salient args, so the event field
  * stays absent rather than holding an empty object.
  */
+
+import { maskSecretValues } from '../library/secret-values.js';
 
 /** Args whose value is pointer-shaped — recorded verbatim, bounded by length. */
 const SALIENT_KEYS = [
@@ -56,7 +59,7 @@ export function summarizeToolArgs(
     if (typeof value === 'number') {
       summary[key] = value;
     } else if (typeof value === 'string' && value.length > 0) {
-      summary[key] = boundString(value);
+      summary[key] = boundString(maskSecretValues(value));
     }
   }
 

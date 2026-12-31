@@ -5,11 +5,11 @@
  * well-formedness of the emitted JSON is the provider's guarantee rather than
  * a prompt discipline concern.
  *
- * The schemas faithfully mirror the TypeScript interfaces in
- * src/contract/knowledge.ts: required fields, enums for category/confidence/
- * status, and the pointer/fact array item shapes. They are intentionally
- * verbose so the provider's schema validator rejects structurally incorrect
- * output at the wire level.
+ * The schemas mirror the TypeScript interfaces in src/contract/knowledge.ts, less
+ * what the engine knows and the producer can only guess at: which repo and which
+ * checkout were read, and at which commit. Those are added when the artifact is put
+ * on record. The schemas are intentionally verbose so the provider's schema
+ * validator rejects structurally incorrect output at the wire level.
  *
  * Deterministic checks (knowledge-checks.ts) remain the semantic gate;
  * these schemas fix packaging, not truth.
@@ -17,13 +17,12 @@
 
 /**
  * JSON-Schema for {@link KnowledgeArtifact}: the output of a `map-repo` run.
- * Required fields: repoRoot, category, generatedAtSha, confidence, status,
- * pointers (array, may be empty), summary.
+ * Required fields: category, confidence, status, pointers (array, may be empty),
+ * summary.
  */
 export const KNOWLEDGE_ARTIFACT_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    repoRoot: { type: 'string' },
     category: {
       type: 'string',
       enum: [
@@ -36,7 +35,6 @@ export const KNOWLEDGE_ARTIFACT_SCHEMA: Record<string, unknown> = {
         'credentials',
       ],
     },
-    generatedAtSha: { type: 'string' },
     confidence: {
       type: 'string',
       enum: ['low', 'medium', 'high'],
@@ -61,9 +59,7 @@ export const KNOWLEDGE_ARTIFACT_SCHEMA: Record<string, unknown> = {
     summary: { type: 'string' },
   },
   required: [
-    'repoRoot',
     'category',
-    'generatedAtSha',
     'confidence',
     'status',
     'pointers',
@@ -74,15 +70,13 @@ export const KNOWLEDGE_ARTIFACT_SCHEMA: Record<string, unknown> = {
 
 /**
  * JSON-Schema for {@link RegionFacts}: the output of a `deep-dive-region` run.
- * Required fields: repoRoot, region, generatedAtSha, facts (array, may be empty).
- * Each fact: claim, anchors (array of {path, line}), sha, confidence.
+ * Required fields: region, facts (array, may be empty).
+ * Each fact: claim, anchors (array of {path, line}), confidence.
  */
 export const REGION_FACTS_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    repoRoot: { type: 'string' },
     region: { type: 'string' },
-    generatedAtSha: { type: 'string' },
     facts: {
       type: 'array',
       items: {
@@ -101,17 +95,16 @@ export const REGION_FACTS_SCHEMA: Record<string, unknown> = {
               additionalProperties: false,
             },
           },
-          sha: { type: 'string' },
           confidence: {
             type: 'string',
             enum: ['low', 'medium', 'high'],
           },
         },
-        required: ['claim', 'anchors', 'sha', 'confidence'],
+        required: ['claim', 'anchors', 'confidence'],
         additionalProperties: false,
       },
     },
   },
-  required: ['repoRoot', 'region', 'generatedAtSha', 'facts'],
+  required: ['region', 'facts'],
   additionalProperties: false,
 };

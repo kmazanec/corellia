@@ -30,17 +30,24 @@ import {
   type ScriptRunner,
   type DeclaredScripts,
 } from '../library/script-runner.js';
-import { pushBranchTool, openPrTool, type FetchTransport } from './pr-tools.js';
+import type { GitTokenSource } from './git-token.js';
+import type { FetchTransport } from './pr-tools.js';
+import { DEFAULT_REMOTE, prBoundaryTools } from './pr-boundary.js';
+import { createBaseFileReader, createBaseScriptRunner } from './base-checkout.js';
+import { revisionChecks } from './revision/progress.js';
+import type { PullRequestRevision } from './revision/pull-request-revision.js';
+import { repoEnv } from './scrub-env.js';
 import { fileIssueTool, updateIssueTool } from './issue-tools.js';
-import { webTools } from './web-tools.js';
-import { execFileSync } from 'node:child_process';
+import { openExternalWorld, type ExternalConfig, type ExternalWorld } from './external/world.js';
 import { existsSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
-import { openTreeWorktree, sanitizeTreeId, type TreeWorktree } from './worktree.js';
+import { openTreeWorktree, type TreeWorktree } from './worktree.js';
 import { reapTreeWorktrees } from './worktree-reaper.js';
 import { retrievalTools, type RetrievalDeps } from '../library/retrieval.js';
+import type { SemanticIndex } from '../library/semantic-search/semantic-index.js';
+import { semanticSearchTools } from '../library/semantic-search/tool.js';
 import { scanImports } from '../library/imports.js';
-import { projectKnowledge } from '../eventlog/projections.js';
+import { knowledgeKey } from '../memory/repo-key.js';
 import {
   architectureCheck,
   stackCheck,
@@ -56,15 +63,16 @@ import {
 } from '../library/knowledge-checks.js';
 import { extractArtifactPayload } from '../library/knowledge-checks.js';
 import { writeKnowledge, writeRegionFacts } from '../library/knowledge.js';
-import {
-  coverageCheck,
-  type KnowledgeForCoverage,
-  type MissingRequirement,
-} from '../library/coverage.js';
+import type { MissingRequirement } from '../library/coverage.js';
 import type { ChildPlan } from '../contract/decision.js';
 import type { Artifact } from '../contract/report.js';
 import type { KnowledgeArtifact, KnowledgeCategory, RegionFacts } from '../contract/knowledge.js';
+import { anchoredPaths, commitRead, coverageKnowledge, filedArtifacts, filedRegionFacts, gitHeadSha, pathsOverlap } from './filed-knowledge.js';
+import type { EngineKnowledge, RecordLearned } from './options.js';
 import { scopeWatchedTool } from './scope-watch.js';
+import { endedWith, endingBroker, heldBroker, heldChecks, type RunHold } from './run-hold.js';
+import { rootGoal } from './root-goal.js';
+import { goalText } from '../library/anchor-grounding.js';
 
 /**
  * The optional sandbox/assembly configuration the engine accepts. When present
@@ -88,11 +96,18 @@ export interface SandboxConfig {
    */
   knowledge?: boolean;
   /**
+   * The repo's embedding index (ADR-057). When present, the broker carries
+   * `semantic_search`; absent (no embedding provider configured), no leaf is
+   * offered the tool.
+   */
+  semanticIndex?: SemanticIndex;
+  /**
    * Optional PR-boundary wiring (ADR-025). When present, registers `push_branch`
    * and `open_pr` ToolImpls in the broker for trees whose goal type holds
-   * `repo.branch` / `repo.pr` grants (e.g. `improve-factory`). The `repoSlug`
-   * is `owner/repo` derived from the origin remote — used by `open_pr` to
-   * construct the GitHub REST URL. The optional `fetchTransport` is the
+   * `repo.branch` / `repo.pr` grants (`open-pr`), or `push_branch` and
+   * `answer_review` for a tree with a `revision` (`update-pr`). The `repoSlug`
+   * is `owner/repo` derived from the origin remote — used to construct the
+   * GitHub REST URL. The optional `fetchTransport` is the
    * injectable network transport; absent → `realFetchTransport` (global fetch).
    * Absent → broker carries only the iteration-03 and retrieval tools.
    *
@@ -124,8 +139,16 @@ export interface SandboxConfig {
      * has a `github` mirror remote the PR is opened against (the AC-4 cats case).
      */
     remote?: string;
+    /** The repo's default branch: what PRs are opened against and what is never pushed to. PRs default to `main` when absent. */
+    defaultBranch?: string;
     /** Injectable fetch transport for tests; omit for live runs (global fetch). */
     fetchTransport?: FetchTransport;
+    /**
+     * Where the PR tools get their GitHub token. A job with its own credential
+     * supplies a source scoped to its repo (ADR-053); absent, the tools use the
+     * process's `GITHUB_TOKEN`.
+     */
+    gitToken?: GitTokenSource;
   };
   /**
    * Optional runtime/visual captures declared up front (ADR-042), parallel to
@@ -135,56 +158,26 @@ export interface SandboxConfig {
    * Absent → no capture context; a `{ capture }` criterion fails safe.
    */
   declaredCaptures?: DeclaredCaptures;
-}
-
-/**
- * Build a child-process environment with the factory's secrets removed. Starts
- * from the current process env and deletes every key that names an LLM provider
- * credential or a database connection, plus anything prefixed OPENROUTER_,
- * POSTGRES_, GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, AWS_, GOOGLE_, or STRIPE_, and
- * any key whose suffix matches _KEY, _SECRET, _TOKEN, _PASSWORD, or _CREDENTIALS
- * (case-insensitive). Benign entries (PATH, HOME, TMPDIR, LANG, TERM, …) are
- * preserved so the toolchain still resolves.
- */
-export function scrubEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...source };
-
-  // Exact names that must always be removed.
-  const exactDeletes = [
-    'DATABASE_URL',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'GH_TOKEN',
-    'GITHUB_TOKEN',
-    'NPM_TOKEN',
-  ];
-  for (const key of exactDeletes) {
-    delete env[key];
-  }
-
-  // Suffix pattern: any key ending with these strings (case-insensitive) is a secret.
-  const secretSuffixPattern = /(_KEY|_SECRET|_TOKEN|_PASSWORD|_CREDENTIALS?)$/i;
-
-  // Prefix patterns: any key whose name starts with these prefixes is a secret.
-  const secretPrefixes = [
-    'OPENROUTER_',
-    'POSTGRES_',
-    'AWS_',
-    'GOOGLE_',
-    'STRIPE_',
-  ];
-
-  for (const key of Object.keys(env)) {
-    if (secretSuffixPattern.test(key)) {
-      delete env[key];
-      continue;
-    }
-    if (secretPrefixes.some((p) => key.startsWith(p))) {
-      delete env[key];
-    }
-  }
-
-  return env;
+  /**
+   * How a tree may reach outside the repo (ADR-058): the commission's declared
+   * needs, the operator's download hosts, and the fact freshness window. Absent →
+   * the web tools work as usual and every download is refused.
+   */
+  external?: ExternalConfig;
+  /**
+   * How many times the queue has had this job run, this run included. Names the
+   * tree's branch apart from those of runs in other checkouts, and holds the job
+   * to one pull request over all its runs. Absent when no queue runs the tree.
+   */
+  queueAttempt?: number;
+  /** Asked before the tree starts a tool or a check. Absent when nobody can take the run's job away. */
+  hold?: RunHold;
+  /**
+   * The open pull request the tree revises, for a `revise-pr` root (ADR-066). The
+   * tree starts at that pull request's branch and pushes there. Absent for any other
+   * root, which starts at the checkout's own commit.
+   */
+  revision?: PullRequestRevision;
 }
 
 /**
@@ -197,12 +190,18 @@ export interface SandboxAssembly {
   broker: ToolBroker;
   /** The full worktree descriptor for collect/preserve at tree end. */
   worktree: TreeWorktree;
+  /** Push the tree's branch through the same gated tool its goals use. Absent without a PR boundary. */
+  pushBranch?: (goal: Goal) => Promise<{ ok: boolean; output: string }>;
   /**
    * Manufacture the CheckContext an executing deterministic check reads, with a
    * script runner that logs `script-ran` against the EXECUTING goal's id — not
    * the tree root's. Called per leaf at the deterministic-check invocation site.
    */
   checkContextFor(goalId: string): CheckContext;
+  /** The tree's dealings with the world outside the repo. */
+  external: ExternalWorld;
+  /** Why the tree cannot finish any more, or null: its pull request's branch moved under it. */
+  stopped?: () => Error | null;
 }
 
 /**
@@ -228,15 +227,16 @@ export async function openSandboxAssembly(
   registry: Registry,
   store: EventStore,
   now: () => number = () => Date.now(),
+  deadlineMs?: number,
+  engineTools: readonly ToolImpl[] = [],
 ): Promise<SandboxAssembly> {
   // Reap stale tree worktrees before opening this run's. The default pass removes
   // only worktrees whose branch is fully merged into the current branch (their
   // commits are already in history) and never touches uncommitted salvage;
-  // CORELLIA_REAP_WORKTREES=1 additionally clears clean-but-unmerged trees. The
-  // worktree about to be opened is marked active so it is never a target.
+  // CORELLIA_REAP_WORKTREES=1 additionally clears clean-but-unmerged trees. Trees
+  // held by a live run are never targets.
   const reapAll = process.env['CORELLIA_REAP_WORKTREES'] === '1';
-  const activePath = join(config.repoRoot, '.corellia', 'worktrees', sanitizeTreeId(rootGoalId));
-  const reaped = await reapTreeWorktrees(config.repoRoot, store, { reapAll, activePath, now });
+  const reaped = await reapTreeWorktrees(config.repoRoot, store, { reapAll, now });
   if (reaped.reaped.length > 0 || reaped.skipped.length > 0) {
     console.log(
       `[corellia] worktree reaper: removed ${reaped.reaped.length}, kept ${reaped.skipped.length}` +
@@ -244,7 +244,14 @@ export async function openSandboxAssembly(
     );
   }
 
-  const { treeId, branch, root, baseSha } = await openTreeWorktree(config.repoRoot, rootGoalId, store);
+  const { treeId, branch, root, baseSha } = await openTreeWorktree(
+    config.repoRoot,
+    rootGoalId,
+    store,
+    deadlineMs,
+    config.queueAttempt,
+    config.revision?.startSha,
+  );
 
   const worktree: TreeWorktree = {
     treeId,
@@ -257,7 +264,7 @@ export async function openSandboxAssembly(
 
   // The base runner is bound to the worktree root + declared scripts, with a
   // scrubbed child env so repo scripts never inherit the factory's secrets.
-  const baseRunner: ScriptRunner = createScriptRunner(root, config.declaredScripts, scrubEnv());
+  const baseRunner: ScriptRunner = endedWith(config.hold, createScriptRunner(root, config.declaredScripts, repoEnv()));
 
   // The broker's run_script tool logs each run against the CALLING goal's id
   // (ToolImpl.execute receives the goal). We wrap the base runner per call so
@@ -279,7 +286,7 @@ export async function openSandboxAssembly(
   // (repo.command) by the broker; logged per calling goal like run_script.
   // A shell can write anywhere, so each call is scope-checked after the fact
   // against the calling goal's scope (C1; see scope-watch.ts).
-  const commandRunner = createCommandRunner(root, scrubEnv());
+  const commandRunner = createCommandRunner(root, repoEnv(), config.hold?.signal);
   const runCommandImpl: ToolImpl = scopeWatchedTool(
     (() => {
       const base = runCommandTool(commandRunner);
@@ -308,36 +315,10 @@ export async function openSandboxAssembly(
     : [];
 
   // ── PR-boundary tools (ADR-025) ────────────────────────────────────
-  // When prBoundary is configured, register push_branch and open_pr for
-  // goal types that hold repo.branch / repo.pr grants (e.g. improve-factory).
-  // The worktree root doubles as the repo root for git push; the repoSlug is
-  // pre-derived from the origin URL at config time (operator-supplied).
-  const prTools: ToolImpl[] = config.prBoundary
-    ? [
-        pushBranchTool({
-          worktreeRoot: root,
-          branch,
-          treeId,
-          store,
-          repoSlug: config.prBoundary.repoSlug,
-          ...(config.prBoundary.factoryRepoSlug !== undefined
-            ? { factoryRepoSlug: config.prBoundary.factoryRepoSlug }
-            : {}),
-          ...(config.prBoundary.remote !== undefined
-            ? { remote: config.prBoundary.remote }
-            : {}),
-        }),
-        openPrTool({
-          branch,
-          treeId,
-          repoSlug: config.prBoundary.repoSlug,
-          store,
-          ...(config.prBoundary.fetchTransport !== undefined
-            ? { fetchTransport: config.prBoundary.fetchTransport }
-            : {}),
-        }),
-      ]
-    : [];
+  // For goal types that hold repo.branch, repo.pr, or repo.review.
+  let ended: Error | null = null;
+  const prTools = prBoundaryTools({ config, worktree, store, now, ended: (reason) => (ended ??= reason) });
+  const pushTool = prTools.find((tool) => tool.def.name === 'push_branch');
 
   // ── Backlog tools (ADR-034) ────────────────────────────────────────
   // file_issue and update_issue are always registered — they write within the
@@ -346,13 +327,11 @@ export async function openSandboxAssembly(
   // the tool impls hold the backlog to its lifecycle rules.
   const issueTools = [fileIssueTool(root), updateIssueTool(root, now)];
 
-  // ── Web tools (issue: web-fetch-tool) ──────────────────────────────
-  // web_fetch (always) and web_search (only when a provider is env-configured),
-  // for research-family leaves spawned into this tree (e.g. research-external
-  // under investigate). Grant enforcement (web.fetch / web.search) is the
-  // broker's job via GRANT_TOOL_MAP — registering them here does not grant them
-  // to a type that lacks the grant, so a build leaf calling web_fetch is refused.
-  const webToolImpls = webTools();
+  // ── The outside world (ADR-058) ────────────────────────────────────
+  // web_fetch, web_search (only when a provider is env-configured) and
+  // fetch_resource. Grant enforcement is the broker's job via GRANT_TOOL_MAP —
+  // registering them here does not grant them to a type that lacks the grant.
+  const external = openExternalWorld({ config: config.external, rootGoalId, store, now, worktreeRoot: root });
 
   const broker = new Broker({
     root,
@@ -369,10 +348,28 @@ export async function openSandboxAssembly(
       runScriptImpl,
       runCommandImpl,
       ...knowledgeTools,
+      ...semanticSearchTools(config.semanticIndex, { root, repoRoot: config.repoRoot }),
       ...prTools,
       ...issueTools,
-      ...webToolImpls,
+      ...external.tools,
+      ...engineTools,
     ],
+  });
+
+  // What an earlier run of a revision already pushed is this work too, so it is not
+  // how things were before it.
+  const before = { ...worktree, baseSha: config.revision?.beforeSha ?? baseSha };
+  const fileAtBase = createBaseFileReader(before);
+  const revision =
+    config.revision === undefined
+      ? undefined
+      : revisionChecks({ spec: config.revision.spec, worktree, remote: config.prBoundary?.remote ?? DEFAULT_REMOTE, store });
+  const runScriptAtBase = createBaseScriptRunner({
+    worktree: before,
+    declaredScripts: config.declaredScripts,
+    logged: (runner) => loggingScriptRunner(store, endedWith(config.hold, runner), rootGoalId, now),
+    timeLimitMs: CHECK_SCRIPT_TIME_LIMIT_MS,
+    now,
   });
 
   const checkContextFor = (goalId: string): CheckContext => {
@@ -380,6 +377,7 @@ export async function openSandboxAssembly(
     const captures = config.declaredCaptures;
     return {
       sandboxRoot: root,
+      external: external.evidence,
       // Factory-initiated verification (deterministic checks, acceptance
       // criteria) runs whole declared scripts — a full test suite, not a scoped
       // model tool call — so it gets a realistic ceiling instead of the 30s
@@ -388,7 +386,14 @@ export async function openSandboxAssembly(
       // whose suite takes minutes (observed: live-tail commission run, 2026-07-01).
       runScript: (name: string): Promise<ScriptResult> =>
         perGoalRunner.run(name, undefined, CHECK_SCRIPT_TIME_LIMIT_MS),
+      runScriptAtBase,
+      fileAtBase,
+      ...(revision === undefined ? {} : { revision }),
       declaredScriptNames: Object.keys(config.declaredScripts),
+      commissionText: async () => {
+        const root = await rootGoal(store, rootGoalId);
+        return root === undefined ? '' : goalText(root);
+      },
       // A capture criterion runs its declared capture through a worktree-pinned,
       // env-scrubbed, time-bounded runner (ADR-042). The render/start scripts go
       // through the same per-goal logging script runner, so a capture's subprocess
@@ -402,7 +407,14 @@ export async function openSandboxAssembly(
     };
   };
 
-  return { broker, worktree, checkContextFor };
+  return {
+    broker: endingBroker(heldBroker(broker, config.hold), () => ended),
+    worktree,
+    checkContextFor: (goalId) => heldChecks(checkContextFor(goalId), config.hold),
+    external,
+    stopped: () => ended,
+    ...(pushTool !== undefined ? { pushBranch: (goal: Goal) => pushTool.execute(goal, {}) } : {}),
+  };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -441,12 +453,11 @@ export function openLearnAssembly(
     : [];
 
   // Read-only broker: writeFile and runScriptImpl are intentionally absent.
-  // The web tools are registered (issue: web-fetch-tool) so a research-external
-  // ROOT — which runs here, not under a sandboxed parent — can actually fetch.
-  // web_fetch reaches OUT to public https only (SSRF-vetted); it does not write
-  // the repo, so it stays within a read-only learn root's posture. Grant
-  // enforcement (web.fetch) still gates it per calling goal-type.
-  const webToolImpls = webTools();
+  // The web tools are registered so a research ROOT — which runs here, not under a
+  // sandboxed parent — can actually fetch. web_fetch reaches OUT to public https
+  // only (SSRF-vetted) and does not write the repo, so it stays within a read-only
+  // learn root's posture. With no worktree there is no fetch_resource.
+  const external = openExternalWorld({ config: config.external, rootGoalId, store, now: () => Date.now() });
 
   const broker = new Broker({
     root,
@@ -456,8 +467,10 @@ export function openLearnAssembly(
       fileTools.readFile,
       fileTools.listDir,
       fileTools.search,
+      fileTools.headSha,
       ...knowledgeTools,
-      ...webToolImpls,
+      ...external.tools,
+      ...semanticSearchTools(config.semanticIndex, { root, repoRoot: config.repoRoot }),
     ],
   });
 
@@ -473,10 +486,11 @@ export function openLearnAssembly(
 
   const checkContextFor = (_goalId: string): CheckContext => ({
     sandboxRoot: root,
+    external: external.evidence,
     // runScript intentionally absent: learn roots have no sandbox worktree.
   });
 
-  return { broker, worktree, checkContextFor };
+  return { broker: heldBroker(broker, config.hold), worktree, checkContextFor, external };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -499,9 +513,8 @@ export function realArchScan(root: string, _sha: string): Promise<ScanEdge[]> {
 /**
  * Build the RetrievalDeps the five retrieval tools run over: the worktree root
  * for symbol/exemplar/stack search and impact scanning, a scanImports-backed
- * `scan` adapted to the retrieval graph shape, and a `knowledge` query that
- * projects the store's events and returns the latest artifacts for the TARGET
- * repoRoot (artifacts are keyed by the target repo, not the worktree path).
+ * `scan` adapted to the retrieval graph shape, and a `knowledge` query for the
+ * latest artifacts filed under the TARGET repo.
  */
 function buildRetrievalDeps(
   worktreeRoot: string,
@@ -519,77 +532,8 @@ function buildRetrievalDeps(
       }
       return { edges, scannedAtSha: graph.scannedAtSha };
     },
-    knowledge: async () => {
-      const view = projectKnowledge(await store.list());
-      const out: KnowledgeArtifact[] = [];
-      for (const [, entry] of view.artifacts) {
-        if (entry.artifact.repoRoot === targetRepoRoot) out.push(entry.artifact);
-      }
-      return out;
-    },
+    knowledge: () => filedArtifacts(store, knowledgeKey(targetRepoRoot)),
   };
-}
-
-/**
- * Project the store's event log into the KnowledgeForCoverage shape the engine's
- * coverage gate consumes: the latest artifact per category for `repoRoot`, every
- * region dive for that repo, and the supplied current HEAD `headSha`.
- */
-/** Does a dived `region` overlap any entry in a child's `scope`? (ADR-040 handoff:
- *  a dive of `src/engine` is relevant to a builder scoped to `src/engine/foo.ts`,
- *  and vice versa.) Trailing slashes are normalized; nesting either way counts. */
-function regionOverlapsScope(region: string, scope: string[]): boolean {
-  const norm = (p: string): string => p.replace(/\/+$/, '');
-  const rn = norm(region);
-  if (rn === '') return true; // a whole-repo dive is relevant to everything
-  return scope.some((s) => {
-    const sn = norm(s);
-    return rn === sn || rn.startsWith(`${sn}/`) || sn.startsWith(`${rn}/`);
-  });
-}
-
-function projectCoverageKnowledge(
-  events: import('../contract/events.js').FactoryEvent[],
-  repoRoot: string,
-  headSha: string,
-): KnowledgeForCoverage {
-  const view = projectKnowledge(events);
-  const artifacts = [];
-  for (const [, entry] of view.artifacts) {
-    if (entry.artifact.repoRoot === repoRoot) {
-      artifacts.push({
-        category: entry.artifact.category,
-        generatedAtSha: entry.artifact.generatedAtSha,
-        repoRoot: entry.artifact.repoRoot,
-      });
-    }
-  }
-  const regionFacts = [];
-  for (const [, facts] of view.diveFacts) {
-    if (facts.repoRoot === repoRoot) {
-      regionFacts.push({
-        repoRoot: facts.repoRoot,
-        region: facts.region,
-        generatedAtSha: facts.generatedAtSha,
-      });
-    }
-  }
-  return { artifacts, regionFacts, headSha };
-}
-
-/** Read the current HEAD SHA of a repo via an args-array execFile (no shell). */
-function gitHeadSha(repoRoot: string): string {
-  try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: repoRoot,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5000,
-    })
-      .toString()
-      .trim();
-  } catch {
-    return 'no-sha';
-  }
 }
 
 /**
@@ -627,10 +571,7 @@ function categoryCheck(category: KnowledgeCategory, scanFn: ArchScanFn): Determi
  * dependencies of the existing children and strips dependsOn itself). Exposed so
  * the live script and convergence test share one minting policy.
  */
-export function defaultMintComprehension(
-  repoRoot: string,
-  missing: MissingRequirement[],
-): ChildPlan[] {
+export function defaultMintComprehension(missing: MissingRequirement[]): ChildPlan[] {
   const plans: ChildPlan[] = [];
   // Dedup: one map-repo per category, one deep-dive per region — a category and
   // a region can each be reported more than once (e.g. the same region surfaced
@@ -647,7 +588,7 @@ export function defaultMintComprehension(
         localId: `dive-${region.replace(/[^a-zA-Z0-9]+/g, '-')}`,
         type: 'deep-dive-region',
         title: `Deep-dive region ${region}`,
-        spec: { repoRoot, region, reason: m.reason },
+        spec: { region, reason: m.reason },
         scope: [region],
         budgetShare: 0.1,
         dependsOn: [],
@@ -659,7 +600,7 @@ export function defaultMintComprehension(
         localId: `map-${m.category}`,
         type: 'map-repo',
         title: `Map repo: ${m.category}`,
-        spec: { repoRoot, category: m.category, reason: m.reason },
+        spec: { category: m.category, reason: m.reason },
         scope: [],
         budgetShare: 0.1,
         dependsOn: [],
@@ -677,14 +618,19 @@ export function defaultMintComprehension(
  * A non-learn goal type, a non-text artifact, malformed JSON, or a shape that
  * matches neither known producer is a silent no-op: persistence never blocks an
  * already-passing leaf (the deterministic gate already validated the shape).
+ *
+ * Which repo it is about, at which commit, and which region a dive was sent to are
+ * facts about the run, so they replace whatever the model wrote for them. With no
+ * worktree there was no repo to learn about, and nothing is recorded.
  */
 async function persistLearnArtifact(
   store: EventStore,
   registry: Registry,
   goal: Goal,
   artifact: Artifact,
+  worktree: Pick<TreeWorktree, 'repoRoot' | 'root'> | undefined,
 ): Promise<void> {
-  if (!registry.has(goal.type)) return;
+  if (worktree === undefined || !registry.has(goal.type)) return;
   const def = registry.get(goal.type);
   if (def.kind !== 'learn') return;
   const payload = extractArtifactPayload(artifact);
@@ -701,48 +647,75 @@ async function persistLearnArtifact(
 
   // RegionFacts: has region + facts array.
   if (typeof obj['region'] === 'string' && Array.isArray(obj['facts'])) {
-    await writeRegionFacts(store, goal.id, parsed as RegionFacts);
+    const region = diveRegion(goal) ?? obj['region'];
+    const at = learnedAt(worktree, [region, ...anchoredPaths(obj['facts'] as RegionFacts['facts'])]);
+    const facts = obj['facts'].map((fact: object) => ({ ...fact, sha: at.generatedAtSha }));
+    await writeRegionFacts(store, goal.id, { ...obj, ...at, region, facts } as unknown as RegionFacts);
     return;
   }
-  // KnowledgeArtifact: has category + pointers array + summary.
-  if (typeof obj['category'] === 'string' && Array.isArray(obj['pointers'])) {
-    await writeKnowledge(store, goal.id, parsed as KnowledgeArtifact);
+  // KnowledgeArtifact: has category + pointers array + summary. One part of a map
+  // that was split up is the parent's to merge: filed by itself, it would be read
+  // as the map of the whole repo.
+  if (typeof obj['category'] === 'string' && Array.isArray(obj['pointers']) && !isPartOfMap(goal)) {
+    await writeKnowledge(store, goal.id, { ...obj, ...learnedAt(worktree, WHOLE_REPO) } as unknown as KnowledgeArtifact);
     return;
   }
 }
 
+/** The region a dive was sent to, spelled as the coverage gate asks for it. */
+function diveRegion(goal: Goal): string | undefined {
+  const [region, ...others] = goal.scope;
+  return goal.type === 'deep-dive-region' && others.length === 0 ? region?.replace(/\/$/, '') : undefined;
+}
+
+function isPartOfMap(goal: Goal): boolean {
+  return goal.type === 'map-repo' && goal.parentId !== null && goal.scope.length > 0;
+}
+
+/** Records what learn goals learn on `store`, filed under the repo their tree works on. */
+export function learnedRecorder(store: EventStore, registry: Registry): RecordLearned {
+  return (goal, artifact, worktree) => persistLearnArtifact(store, registry, goal, artifact, worktree);
+}
+
+/** A map may point anywhere, so a change anywhere may be in it. */
+const WHOLE_REPO = [''];
+
+/** Where something was learned by reading `read`: the repo to file it under, the checkout, and the commit that was at. */
+function learnedAt(
+  { repoRoot, root }: Pick<TreeWorktree, 'repoRoot' | 'root'>,
+  read: readonly string[],
+): Required<Pick<KnowledgeArtifact, 'repo' | 'repoRoot' | 'generatedAtSha'>> {
+  return { repo: knowledgeKey(repoRoot), repoRoot, generatedAtSha: commitRead(root, read) };
+}
+
 /**
  * The composed knowledge wiring the engine's coverage gate + checkpoint consume,
- * built over the REAL parts: store-backed projection (filtered to repoRoot),
- * git HEAD, per-category self-validation (architecture bound to the real
- * scanImports ArchScanFn), default comprehension minting, and the event-store-backed
- * persist hook. Pass the result as EngineOptions.knowledge.
- *
- * NOTE: the engine only fires the split checkpoint (verify-on-read before
- * fan-out); the integrate checkpoint is honestly deferred (see EngineOptions).
+ * built over the REAL parts: what `store` holds under the repo's name, git HEAD,
+ * per-category self-validation (architecture bound to the real scanImports
+ * ArchScanFn), default comprehension minting, and the event-store-backed persist
+ * hook. It speaks for the one checkout in `config`: pass the result as
+ * EngineOptions.knowledge for an engine that has one, or bind it with each job.
  */
 export function assembleKnowledgeWiring(
   config: SandboxConfig,
   store: EventStore,
   registry: Registry,
-): NonNullable<import('./engine.js').EngineOptions['knowledge']> {
+): EngineKnowledge {
   const scanFn: ArchScanFn = realArchScan;
+  // A tree that revises a pull request starts at that one's branch, not at the checkout's HEAD.
+  const headSha = (repoRoot: string): string => config.revision?.startSha ?? gitHeadSha(repoRoot);
   return {
-    query: async (repoRoot: string): Promise<KnowledgeForCoverage> => {
-      const headSha = gitHeadSha(repoRoot);
-      return projectCoverageKnowledge(await store.list(), repoRoot, headSha);
-    },
-    headSha: async (repoRoot: string): Promise<string> => gitHeadSha(repoRoot),
+    query: (repoRoot) => coverageKnowledge(store, knowledgeKey(repoRoot), repoRoot, headSha(repoRoot)),
+    headSha: async (repoRoot: string): Promise<string> => headSha(repoRoot),
     validate: async (artifact: KnowledgeArtifact): Promise<boolean> => {
       // The engine's checkpoint hands a stub with empty pointers (it only carries
-      // category + sha from the coverage projection). Re-project the FULL latest
-      // artifact for this repo × category from the store so self-validation runs
-      // against the real pointers/anchors the producer emitted.
-      const view = projectKnowledge(await store.list());
-      const key = `${artifact.repoRoot}::${artifact.category}`;
-      const full = view.artifacts.get(key)?.artifact ?? artifact;
+      // category + sha from the coverage projection). Read the full latest artifact
+      // of this category back from the store, so self-validation runs against the
+      // real pointers/anchors the producer emitted, in the checkout in hand.
+      const filed = await filedArtifacts(store, knowledgeKey(config.repoRoot));
+      const full = filed.find((candidate) => candidate.category === artifact.category) ?? artifact;
       const check = categoryCheck(full.category, scanFn);
-      const ctx: CheckContext = { sandboxRoot: full.repoRoot };
+      const ctx: CheckContext = { sandboxRoot: config.repoRoot };
       const result = await check.run(
         { id: 'validate', type: 'map-repo' } as unknown as Goal,
         { kind: 'text', text: JSON.stringify(full) },
@@ -750,23 +723,15 @@ export function assembleKnowledgeWiring(
       );
       return result.ok;
     },
-    mintComprehension: (missing: MissingRequirement[]): ChildPlan[] =>
-      defaultMintComprehension(config.repoRoot, missing),
-    persist: (goal: Goal, artifact: Artifact): Promise<void> =>
-      persistLearnArtifact(store, registry, goal, artifact),
-    factsForRegions: async (repoRoot: string, scope: string[]): Promise<RegionFacts[]> => {
-      // The dive→build handoff (ADR-040): return the FULL RegionFacts (anchored
-      // claims, not the existence-only CoverageRegionFact `query` returns) for any
-      // dived region overlapping `scope`. Same projection `projectCoverageKnowledge`
-      // reads (view.diveFacts), but without stripping the facts.
-      const view = projectKnowledge(await store.list());
-      const out: RegionFacts[] = [];
-      for (const [, facts] of view.diveFacts) {
-        if (facts.repoRoot !== repoRoot) continue;
-        if (scope.length > 0 && !regionOverlapsScope(facts.region, scope)) continue;
-        out.push(facts);
-      }
-      return out;
+    mintComprehension: defaultMintComprehension,
+    persist: learnedRecorder(store, registry),
+    factsForRegions: async (repoRoot, scope) => {
+      // The dive→build handoff (ADR-040): the full anchored claims, not the
+      // existence-only CoverageRegionFact `query` returns, for any dived region
+      // overlapping `scope`. A dive of `src/engine` is relevant to a builder scoped
+      // to `src/engine/foo.ts`, and vice versa.
+      const filed = await filedRegionFacts(store, knowledgeKey(repoRoot), repoRoot, headSha(repoRoot));
+      return filed.filter(({ region }) => scope.length === 0 || scope.some((entry) => pathsOverlap(region, entry)));
     },
     regionExists: (repoRoot: string, region: string): boolean => {
       // ADR-029 Decision 2 relevance signal: a region exists if its path is

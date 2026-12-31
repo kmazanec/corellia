@@ -4,7 +4,7 @@ title: "Org model API keys — each org brings its own key, or is allowed to use
 description: Every job today spends the factory's one OPENROUTER_API_KEY, read from the worker's environment when the engine is built at startup. With a public GitHub App, outside orgs would spend that key. Let an org admin install the org's own model API key in the console, encrypted at rest; jobs run on that key, and an org without one runs only if a factory admin has allowed it the house key.
 tags: [operator-console, control-plane, worker, brain, provider, credentials, security, tenancy, orgs]
 timestamp: 2026-10-11
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -93,6 +93,43 @@ The factory already measures real spend per tree from provider usage (ADR-017).
 Tag it with `org_id` and `key_source` so the console can show an org its spend,
 and the factory admin can see house-key spend by org. That is reporting only.
 Limits come with metered billing.
+
+## Resolution
+
+**2026-12-30 — the worker half landed**
+([ADR-053](../adrs/ADR-053-per-job-credentials.md)). A claimed job runs on its
+org's stored key, else on the house key when `house_key_allowed` is set, else it
+ends `blocked` with a reason that says what to do. The brain is built per job
+from a map holding only that job's keys, `llm.ts` reads `endpoint.apiKeyEnv` from
+that map alone, and `key_source` is written on the job row. An org's key that its
+provider refuses mid-run blocks the job, naming the org's key, and never moves it
+to the house key. Tests assert that no key reaches the event log, the job record,
+the transcript, or a child process.
+
+**2026-12-30 — the control plane half landed, as an API**
+([ADR-054](../adrs/ADR-054-repo-registry-and-managed-clones.md),
+[iteration 28, slice 11](../iterations/2026-12-30-02-roadmap-wave/11-org-settings-and-repo-registry.md)).
+An org admin lists, saves, replaces, and removes the org's keys. A key is offered to
+its provider before it is stored, and an outage is not reported as a bad key. A
+factory admin grants or withdraws the house key, which only the App owner's own org
+starts with. A commission, or an answer to a parked job, is refused when the org has
+no key its jobs may run on or its provider says the key is bad, with who can fix it.
+
+**2026-12-30 — the settings screens landed** ([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)).
+The org's page lists, saves, replaces, and removes its keys, says which key its next jobs
+run on, and tells an admin what to do about a bad one. A factory admin allows or stops free
+use of the house key there. It also shows this month's spend for the org, for each of its
+users, and for its use of the house key.
+
+**2026-12-30 — fixed-pending-live-proof: the job says which key it ran on**
+([28.22](../iterations/2026-12-30-02-roadmap-wave/22-the-jobs-key-and-removing-a-repo.md)).
+The id of the org's key is written on the job beside `key_source`, and never the key. An
+admin of the org sees it on the job's page by its label and last four characters, or that it
+has been replaced or removed since. Nobody else is told, a `collaborator` included.
+
+**The proof that remains** is the acceptance hint below, with a real App, a second org, and a
+real OpenRouter key: the provider's dashboard shows the usage on that org's key and none on
+the house key, and the job's page names the same key.
 
 ## Non-goals
 

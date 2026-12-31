@@ -466,7 +466,7 @@ describe('assembly — knowledge wiring', () => {
       summary: 'wiring test',
     };
     const learnGoal = makeGoal({ id: 'g-learn', type: 'map-repo' });
-    await wiring.persist!(learnGoal, { kind: 'text', text: JSON.stringify(ka) });
+    await wiring.persist!(learnGoal, { kind: 'text', text: JSON.stringify(ka) }, { repoRoot: repo, root: repo });
     const written = await store.list({ type: 'knowledge-written' });
     expect(written).toHaveLength(1);
 
@@ -489,7 +489,7 @@ describe('assembly — knowledge wiring', () => {
       generatedAtSha: head,
       facts: [{ claim: 'collectTree fires at the assembly emit boundary', anchors: [{ path: 'src/engine/engine.ts', line: 638 }], sha: head, confidence: 'high' }],
     };
-    await wiring.persist!(makeGoal({ id: 'g-dive', type: 'deep-dive-region' }), { kind: 'text', text: JSON.stringify(rf) });
+    await wiring.persist!(makeGoal({ id: 'g-dive', type: 'deep-dive-region' }), { kind: 'text', text: JSON.stringify(rf) }, { repoRoot: repo, root: repo });
     expect(await store.list({ type: 'knowledge-facts-written' })).toHaveLength(1);
 
     // A builder scoped to src/engine/ gets the FULL facts (claim + anchors), unlike
@@ -511,9 +511,9 @@ describe('assembly — knowledge wiring', () => {
     const wiring = assembleKnowledgeWiring({ repoRoot: repo, declaredScripts: {}, knowledge: true }, store, registry);
 
     // make-kind goal → not persisted.
-    await wiring.persist!(makeGoal({ id: 'g-make', type: 'implement' }), { kind: 'text', text: '{}' });
+    await wiring.persist!(makeGoal({ id: 'g-make', type: 'implement' }), { kind: 'text', text: '{}' }, { repoRoot: repo, root: repo });
     // learn goal but unparseable text → not persisted.
-    await wiring.persist!(makeGoal({ id: 'g-bad', type: 'map-repo' }), { kind: 'text', text: 'not json' });
+    await wiring.persist!(makeGoal({ id: 'g-bad', type: 'map-repo' }), { kind: 'text', text: 'not json' }, { repoRoot: repo, root: repo });
 
     expect(await store.list({ type: 'knowledge-written' })).toHaveLength(0);
     expect(await store.list({ type: 'knowledge-facts-written' })).toHaveLength(0);
@@ -541,5 +541,78 @@ describe('assembly — knowledge wiring', () => {
     expect(types).not.toContain('gate-checked');
     expect(types).not.toContain('knowledge-written');
     expect(types).not.toContain('knowledge-checked');
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// PR boundary
+// ───────────────────────────────────────────────────────────────────────────
+
+describe('assembly — pull-request boundary', () => {
+  it('serves push_branch behind the secret-value gate and open_pr with a review manifest', async () => {
+    const repo = makeTempRepo();
+    const store = new MemoryEventStore();
+    const posted: string[] = [];
+    const assembly = await openSandboxAssembly(
+      {
+        repoRoot: repo,
+        declaredScripts: {},
+        prBoundary: {
+          repoSlug: 'acme/app',
+          fetchTransport: async (_url, init) => {
+            posted.push(String(init.body));
+            return { ok: true, status: 201, json: async () => ({ html_url: 'https://github.com/acme/app/pull/1' }) };
+          },
+        },
+      },
+      'pr-root',
+      buildRegistry(starterTypes()),
+      store,
+    );
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', '/nowhere/remote.git']);
+    const goal = makeGoal({ id: 'pr-root/ship', type: 'open-pr', scope: [] });
+    const previousToken = process.env['GITHUB_TOKEN'];
+    process.env['GITHUB_TOKEN'] = 'fake-token';
+    cleanups.push(() => {
+      if (previousToken === undefined) delete process.env['GITHUB_TOKEN'];
+      else process.env['GITHUB_TOKEN'] = previousToken;
+    });
+
+    const value = ['q7VdRz', 'M2xKp9', 'TbW4sL', 'c8NfJh'].join('');
+    writeFileSync(join(assembly.worktree.root, 'client.ts'), `export const apiKey = '${value}';\n`);
+    const push = await assembly.broker.execute(goal, { id: 'c1', name: 'push_branch', args: {} });
+    expect(push.ok).toBe(false);
+    expect(push.output).toContain('client.ts:1: secret assignment');
+    expect(JSON.stringify(await store.list())).not.toContain(value);
+
+    const opened = await assembly.broker.execute(goal, { id: 'c2', name: 'open_pr', args: { title: 'Ship', body: 'Prose.' } });
+    expect(opened.ok).toBe(true);
+    expect(JSON.parse(posted[0]!).body).toContain('## Review manifest');
+  });
+});
+
+describe('assembly — memory tools', () => {
+  it('gives a promote-memory goal in a sandboxed tree the tool its grant names', async () => {
+    const [store, sharedStore] = [new MemoryEventStore(), new MemoryEventStore()];
+    const lesson = { claim: 'Criteria must name the script that proves them', evidence: 'two runs blocked without one' };
+    const engine = new Engine({
+      registry: buildRegistry(starterTypes()),
+      brain: planBrain([
+        { kind: 'tool-calls', calls: [{ id: 'c1', name: 'write_memory', args: lesson }], usage: ZERO_USAGE },
+        { kind: 'artifact', artifact: { kind: 'text', text: 'Promoted.' }, usage: ZERO_USAGE },
+      ]),
+      store,
+      sharedStore,
+      memory: new NoopMemoryView(),
+      sandbox: { repoRoot: makeTempRepo(), declaredScripts: {} },
+    });
+    const spec = { layer: 'type', namespace: 'author-acceptance-criteria', lesson };
+    const report = await engine.run(makeGoal({ id: 'promote', type: 'promote-memory', spec }));
+
+    expect(report.blockers).toEqual([]);
+    expect(await store.list({ type: 'memory-written' })).toEqual([]);
+    expect(await sharedStore.list({ type: 'memory-written' })).toMatchObject([
+      { goalId: 'promote', pointer: { layer: 'type', namespace: 'author-acceptance-criteria', provenance: 'provisional' } },
+    ]);
   });
 });

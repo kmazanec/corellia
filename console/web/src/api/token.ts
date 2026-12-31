@@ -9,6 +9,8 @@ import { useSyncExternalStore } from 'react';
 const KEY = 'corellia.operator-token';
 const listeners = new Set<() => void>();
 let memory: string | null = read();
+/** Counts changes to how this browser is admitted, so views know to ask the server again. */
+let version = 0;
 
 function read(): string | null {
   try {
@@ -20,6 +22,7 @@ function read(): string | null {
 
 export function setToken(token: string | null): void {
   memory = token;
+  version += 1;
   try {
     if (token === null) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, token);
@@ -33,12 +36,13 @@ export function getToken(): string | null {
   return memory;
 }
 
-export function useToken(): string | null {
+/** A number that changes whenever the token is set, forgotten, or refused. */
+export function useAdmissionVersion(): number {
   return useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    () => memory,
+    () => version,
   );
 }

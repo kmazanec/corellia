@@ -85,8 +85,8 @@ const IMPORT_PATTERNS: Record<string, RegExp[]> = {
   ],
   // Python: import x.y, from x.y import z (relative: from . import, from ..x import)
   python: [
-    /^\s*import\s+([\w.]+)/gm,
-    /^\s*from\s+(\.{0,3}[\w./]*)\s+import\b/gm,
+    /^[^\S\n]*import\s+([\w.]+)/gm,
+    /^[^\S\n]*from\s+([\w./]+)\s+import\b/gm,
   ],
   // Go: import "path/to/pkg" or import ( "path/to/pkg" )
   go: [
@@ -450,7 +450,7 @@ export function scanImports(root: string, opts: ScanOptions = {}): ImportGraph {
  * convention: contains .test. or .spec., or lives under a test directory
  * (tests/, test/, __tests__/, spec/).
  */
-function isTestFile(relPath: string): boolean {
+export function isTestFile(relPath: string): boolean {
   const lower = relPath.toLowerCase();
   if (lower.includes('.test.') || lower.includes('.spec.')) return true;
   const parts = lower.split('/');

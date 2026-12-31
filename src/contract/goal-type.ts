@@ -8,6 +8,8 @@ import type { Goal, Kind, Tier } from './goal.js';
 import type { Artifact } from './report.js';
 import type { ScriptResult } from './tool.js';
 import type { DeclaredCaptures, CaptureRunner } from './capture.js';
+import type { ExternalEvidence } from './external-evidence.js';
+import type { RevisePrSpec } from './pull-request.js';
 
 /**
  * The runtime context an executing check needs: where the tree's sandbox lives
@@ -20,6 +22,17 @@ export interface CheckContext {
   sandboxRoot?: string;
   /** Run one repo-declared script by name in the sandbox, returning its result. */
   runScript?: (name: string) => Promise<ScriptResult>;
+  /**
+   * Run one declared script on the commit the tree started from, at most once per
+   * tree. Null when the script did not exist there or the commit could not be
+   * checked out: then there is no earlier result to compare with.
+   */
+  runScriptAtBase?: (name: string) => Promise<ScriptResult | null>;
+  /**
+   * What a file held on that same commit: null when it was not there, an empty
+   * string for a directory, and undefined when git cannot say.
+   */
+  fileAtBase?: (path: string) => string | null | undefined;
   /**
    * The names of the scripts declared for this tree. A `{ script }` acceptance
    * criterion validates its name against this set at AUTHOR time, exactly as a
@@ -37,6 +50,26 @@ export interface CheckContext {
   declaredCaptures?: DeclaredCaptures;
   /** Run one declared capture by name in the sandbox, returning its result. */
   runCapture?: CaptureRunner;
+  /**
+   * What this tree read, downloaded and recorded from outside the repo (ADR-058).
+   * Absent without a sandbox; a check that needs it then fails safe.
+   */
+  external?: ExternalEvidence;
+  /**
+   * The text the tree was commissioned with: the root goal's title and spec. A check
+   * that asks whether the spec states something needs it, because a child's own spec
+   * is its parent's paraphrase. Empty when the root goal is not in the log.
+   */
+  commissionText?: () => Promise<string>;
+  /** Set in a tree that revises a pull request (ADR-066). */
+  revision?: RevisionChecks;
+}
+
+/** What a revision was given to do, and how far it has got. */
+export interface RevisionChecks {
+  spec: RevisePrSpec;
+  /** One result for each item, whether it is answered, and one for whether the pull request has all the work. */
+  results(): Promise<{ id: string; ok: boolean; detail: string }[]>;
 }
 
 /**

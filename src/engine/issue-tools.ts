@@ -55,6 +55,11 @@ export function fileIssueTool(sandboxRoot: string): ToolImpl {
           evidence: { type: 'string', description: 'Evidence section body.' },
           proposedDirection: { type: 'string', description: 'Proposed direction section body.' },
           acceptanceHint: { type: 'string', description: 'Acceptance hint section body.' },
+          scope: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Path prefixes the work would touch, when you know them. An issue with a scope can be commissioned as filed.',
+          },
         },
         required: [...REQUIRED_ISSUE_FIELDS],
       },

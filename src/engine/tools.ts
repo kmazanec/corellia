@@ -1,14 +1,14 @@
 /**
  * Core file-system tool implementations bound to a sandbox root. Each tool
- * resolves its path argument relative to the root and refuses absolute paths
- * and directory traversal that would escape it.
+ * locates its path argument through the path guard (library/worktree-path.ts),
+ * which refuses whatever really lies outside the root, and `.git`.
  *
  * These are the leaf capabilities the broker mediates — they perform effects
  * and return results; grant and scope enforcement happen above them.
  */
 
-import { normalize, isAbsolute, join, relative, dirname } from 'node:path';
-import { readFile, readdir, stat, writeFile as fsWriteFile, mkdir, unlink } from 'node:fs/promises';
+import { normalize, join, dirname } from 'node:path';
+import { lstat, readFile, readdir, stat, writeFile as fsWriteFile, mkdir, unlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import type { Goal } from '../contract/goal.js';
 import type { ToolImpl } from '../contract/tool.js';
@@ -16,32 +16,10 @@ import type { ToolImpl } from '../contract/tool.js';
 // Imported here for local use and re-exported so callers that import from
 // tools.ts keep working.
 import { isInScope } from '../library/checks.js';
+import { withPattern, type Matches } from '../library/pattern-matcher.js';
+import { locateForRead, locateForWrite } from '../library/worktree-path.js';
+import { binaryNotice } from './file-body.js';
 export { isInScope };
-
-// ---------------------------------------------------------------------------
-// Path safety helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve a caller-supplied relative path against the sandbox root. Returns
- * null if the path is absolute, starts with `..` after normalization, or would
- * escape the root — any of which represents an unsafe traversal.
- *
- * Containment is lexical (normalize + relative-path prefix check). Symlink
- * escape is accepted under ADR-016's operator-trusts-own-repos model: in v1 the
- * operator controls the sandbox root and its contents, so realpath hardening
- * would add complexity for no security gain at this trust boundary. (ADR-016)
- */
-export function resolveSandboxPath(root: string, rawPath: string): string | null {
-  if (isAbsolute(rawPath)) return null;
-  const normalized = normalize(rawPath);
-  if (normalized.startsWith('..')) return null;
-  const full = join(root, normalized);
-  // Double-check the resolved path is still inside the root.
-  const rel = relative(root, full);
-  if (rel.startsWith('..') || isAbsolute(rel)) return null;
-  return full;
-}
 
 // ---------------------------------------------------------------------------
 // read_file line-range + large-file bounding
@@ -182,17 +160,17 @@ function createReadFileTool(root: string): ToolImpl {
       if (typeof rawPath !== 'string' || rawPath.length === 0) {
         return { ok: false, output: 'read_file: path must be a non-empty string' };
       }
-      const full = resolveSandboxPath(root, rawPath);
-      if (full === null) {
-        return { ok: false, output: `read_file: path "${rawPath}" is outside the sandbox root` };
-      }
+      const located = locateForRead(root, rawPath);
+      if (!located.ok) return { ok: false, output: `read_file: ${located.reason}` };
 
       const rangeResult = parseLineRange(args);
       if (!rangeResult.ok) return { ok: false, output: `read_file: ${rangeResult.detail}` };
 
       try {
-        const content = await readFile(full, 'utf-8');
-        return { ok: true, output: sliceForRead(content, rangeResult.offset, rangeResult.limit) };
+        const bytes = await readFile(located.full);
+        const output =
+          binaryNotice(bytes) ?? sliceForRead(bytes.toString('utf-8'), rangeResult.offset, rangeResult.limit);
+        return { ok: true, output };
       } catch (err: unknown) {
         return { ok: false, output: `read_file: ${errorMessage(err)}` };
       }
@@ -361,7 +339,7 @@ function createDeleteFileTool(root: string): ToolImpl {
       if (!scoped.ok) return scoped;
 
       try {
-        const info = await stat(scoped.fullPath);
+        const info = await lstat(scoped.fullPath);
         if (info.isDirectory()) {
           return { ok: false, output: `delete_file: "${rawPath}" is a directory; delete_file removes a single file only` };
         }
@@ -393,12 +371,10 @@ function createListDirTool(root: string): ToolImpl {
       if (typeof rawPath !== 'string' || rawPath.length === 0) {
         return { ok: false, output: 'list_dir: path must be a non-empty string' };
       }
-      const full = resolveSandboxPath(root, rawPath);
-      if (full === null) {
-        return { ok: false, output: `list_dir: path "${rawPath}" is outside the sandbox root` };
-      }
+      const located = locateForRead(root, rawPath);
+      if (!located.ok) return { ok: false, output: `list_dir: ${located.reason}` };
       try {
-        const entries = await readdir(full, { withFileTypes: true });
+        const entries = await readdir(located.full, { withFileTypes: true });
         const lines = entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name));
         return { ok: true, output: lines.join('\n') };
       } catch (err: unknown) {
@@ -430,14 +406,15 @@ function createSearchTool(root: string): ToolImpl {
       }
 
       const rawPath = typeof args['path'] === 'string' && args['path'].length > 0 ? args['path'] : '.';
-      const searchRoot = rawPath === '.' ? root : resolveSandboxPath(root, rawPath);
-      if (searchRoot === null) {
-        return { ok: false, output: `search: path "${rawPath}" is outside the sandbox root` };
-      }
+      const located = locateForRead(root, rawPath);
+      if (!located.ok) return { ok: false, output: `search: ${located.reason}` };
 
-      const regex = compileSearchPattern(pattern);
-      const matches = await searchPath(searchRoot, rawPath, regex);
-      return { ok: true, output: matches.join('\n') };
+      try {
+        const found = await withPattern(pattern, '', (matches) => searchPath(located.full, rawPath, matches));
+        return { ok: true, output: found.join('\n') };
+      } catch (err) {
+        return { ok: false, output: `search: ${errorMessage(err)}` };
+      }
     },
   };
 }
@@ -447,8 +424,8 @@ function createHeadShaTool(root: string): ToolImpl {
     def: {
       name: 'head_sha',
       description:
-        'Return the current git HEAD SHA of the sandbox. Use its output verbatim ' +
-        'for an artifact\'s generatedAtSha — do NOT run git yourself or read .git.',
+        'Return the current git HEAD SHA of the sandbox. Do NOT run git yourself ' +
+        'or read .git for it.',
       parameters: { type: 'object', properties: {} },
     },
 
@@ -467,71 +444,60 @@ function createHeadShaTool(root: string): ToolImpl {
   };
 }
 
-function resolveScopedMutation(
+/**
+ * Where a tool may write for a goal. The scope covers both the path the caller
+ * named and the one it leads to, so a link in scope opens nothing outside it.
+ */
+export function resolveScopedMutation(
   root: string,
   rawPath: string,
   scope: string[],
-  toolName: 'write_file' | 'edit_file' | 'delete_file',
-): { ok: true; fullPath: string } | { ok: false; output: string } {
-  const fullPath = resolveSandboxPath(root, rawPath);
-  if (fullPath === null) {
-    return { ok: false, output: `${toolName}: path "${rawPath}" is outside the sandbox root` };
-  }
+  toolName: string,
+): { ok: true; fullPath: string; repoPath: string } | { ok: false; output: string } {
+  const located = locateForWrite(root, rawPath, toolName === 'delete_file' ? 'itself' : 'followed');
+  if (!located.ok) return { ok: false, output: `${toolName}: ${located.reason}` };
   if (!isInScope(rawPath, scope)) {
     return { ok: false, output: `${toolName}: path "${rawPath}" is outside the goal's declared scope` };
   }
-  return { ok: true, fullPath };
+  const linked = located.repoPath !== normalize(rawPath).replace(/\/$/, '');
+  if (linked && !isInScope(located.repoPath, scope)) {
+    return {
+      ok: false,
+      output: `${toolName}: path "${rawPath}" leads to "${located.repoPath}", which is outside the goal's declared scope`,
+    };
+  }
+  return { ok: true, fullPath: located.full, repoPath: located.repoPath };
 }
 
-function compileSearchPattern(pattern: string): RegExp {
-  try {
-    return new RegExp(pattern);
-  } catch {
-    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  }
-}
-
-async function searchPath(searchRoot: string, rawPath: string, regex: RegExp): Promise<string[]> {
-  const matches: string[] = [];
-  try {
-    const stats = await stat(searchRoot);
-    if (stats.isDirectory()) {
-      const relPrefix = rawPath === '.' ? '' : normalize(rawPath);
-      await scanDir(searchRoot, relPrefix, regex, matches);
-    } else {
-      await scanFile(searchRoot, rawPath === '.' ? '' : normalize(rawPath), regex, matches);
-    }
-  } catch {
-    return [];
-  }
-  return matches;
+async function searchPath(searchRoot: string, rawPath: string, matches: Matches): Promise<string[]> {
+  const found: string[] = [];
+  const stats = await stat(searchRoot).catch(() => null);
+  if (stats === null) return found;
+  const relPath = rawPath === '.' ? '' : normalize(rawPath);
+  if (stats.isDirectory()) await scanDir(searchRoot, relPath, matches, found);
+  else await scanFile(searchRoot, relPath, matches, found);
+  return found;
 }
 
 async function scanFile(
   filePath: string,
   relPath: string,
-  regex: RegExp,
-  matches: string[],
+  matches: Matches,
+  found: string[],
 ): Promise<void> {
-  try {
-    const content = await readFile(filePath, 'utf-8');
-    const lines = content.split('\n');
-    for (let index = 0; index < lines.length; index++) {
-      const line = lines[index];
-      if (line !== undefined && regex.test(line)) {
-        matches.push(`${relPath}:${index + 1}: ${line}`);
-      }
-    }
-  } catch {
-    // Skip unreadable or binary files silently.
-  }
+  const content = await readFile(filePath, 'utf-8').catch(() => null);
+  if (content === null) return; // unreadable: nothing to report
+  const lines = content.split('\n');
+  (await matches(lines)).forEach((isMatch, index) => {
+    if (isMatch) found.push(`${relPath}:${index + 1}: ${lines[index]}`);
+  });
 }
 
 async function scanDir(
   dirPath: string,
   relPrefix: string,
-  regex: RegExp,
-  matches: string[],
+  matches: Matches,
+  found: string[],
 ): Promise<void> {
   let entries;
   try {
@@ -542,10 +508,11 @@ async function scanDir(
   for (const entry of entries) {
     const entryRel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
     const entryFull = join(dirPath, entry.name);
+    if (entry.name.toLowerCase() === '.git') continue;
     if (entry.isDirectory()) {
-      await scanDir(entryFull, entryRel, regex, matches);
+      await scanDir(entryFull, entryRel, matches, found);
     } else if (entry.isFile()) {
-      await scanFile(entryFull, entryRel, regex, matches);
+      await scanFile(entryFull, entryRel, matches, found);
     }
   }
 }

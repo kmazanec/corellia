@@ -123,3 +123,5 @@ log shows the skipped fresh derivation.
 > memo verbatim — is the confirming proof.
 
 **2026-09-23 — fixed-pending-live-proof.** Backlog audit (2026-09-23): the fix note above was landed on main but the status was never moved off `open`. Remaining proof: a daemon run that records a split-memo pattern an operator then promotes via `corellia trust`.
+
+**2026-12-30 — what trust does has changed** ([ADR-011](../adrs/ADR-011-flywheel-trust-mechanics.md), amended). A trusted memo is no longer walked verbatim: the brain is asked for a split with the signed steps, written for the goal at hand, and is sent back once when it leaves them. The proof is the same three runs, with the third one's `pattern-consulted` event naming the signed memo and its split following the signed steps.

@@ -2,8 +2,10 @@
  * Front-door HTTP server: the three-route webhook surface for the daemon.
  *
  * Routes (ADR-026):
- *   POST /intents           — commission a new intent
- *   POST /intents/:id/answer — answer a parked intent
+ *   POST /intents           — commission a new intent: a CommissionInput, or
+ *                             `{ issue: "<slug>" }` for one in docs/issues/
+ *   POST /intents/:id/answer — answer a parked intent: `{ answer, by? }`, where
+ *                             `by` names the person, for the record
  *   GET  /status            — project FrontDoorStatus
  *
  * Auth: every request must carry a Bearer token matching FRONT_DOOR_TOKEN.
@@ -16,8 +18,11 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { Listener } from '../listener/listener.js';
 import type { CommissionInput, FrontDoorStatus } from '../contract/brief.js';
-import type { Budget } from '../contract/goal.js';
+import { optionalChecksProblem } from '../library/commission-checks.js';
 import { declaredScriptsProblem } from '../library/declared-scripts.js';
+import { commissionIssueForm, isIssueForm } from './issue-intake.js';
+import { externalNeedsProblem } from '../library/external-needs.js';
+import { isValidBudget } from './budget-input.js';
 
 // ── JSON body reader ────────────────────────────────────────────────────────
 
@@ -26,6 +31,9 @@ import { declaredScriptsProblem } from '../library/declared-scripts.js';
  * or if the body exceeds MAX_BODY_BYTES (defence against payload floods).
  */
 const MAX_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB
+
+/** The longest name `by` may give an answer. */
+const MAX_NAME_LENGTH = 200;
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -72,21 +80,6 @@ function sendError(res: ServerResponse, status: number, message: string): void {
 // ── CommissionInput validation ────────────────────────────────────────────────
 
 /**
- * Validate that `v` is a well-formed Budget: an object with finite numeric
- * `attempts`, `tokens`, `toolCalls`, and `wallClockMs` fields.
- */
-function isValidBudget(v: unknown): v is Budget {
-  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
-  const b = v as Record<string, unknown>;
-  return (
-    typeof b['attempts'] === 'number' && isFinite(b['attempts']) &&
-    typeof b['tokens'] === 'number' && isFinite(b['tokens']) &&
-    typeof b['toolCalls'] === 'number' && isFinite(b['toolCalls']) &&
-    typeof b['wallClockMs'] === 'number' && isFinite(b['wallClockMs'])
-  );
-}
-
-/**
  * Validate that `v` is a string[].
  */
 function isStringArray(v: unknown): v is string[] {
@@ -104,13 +97,27 @@ function validateCommissionInput(body: Record<string, unknown>): string | null {
   if (!isValidBudget(body['budget'])) {
     return 'Invalid CommissionInput: "budget" must be an object with finite numeric fields: attempts, tokens, toolCalls, wallClockMs';
   }
+  if (body['rootType'] !== undefined) {
+    return 'Invalid CommissionInput: "rootType" is set by the factory, not by a caller';
+  }
   if (body['declaredScripts'] !== undefined) {
     const problem = declaredScriptsProblem(body['declaredScripts']);
+    if (problem !== null) return `Invalid CommissionInput: ${problem}`;
+  }
+  if (body['external'] !== undefined) {
+    const problem = externalNeedsProblem(body['external']);
     if (problem !== null) return `Invalid CommissionInput: ${problem}`;
   }
   const captures = body['declaredCaptures'];
   if (captures !== undefined && (captures === null || typeof captures !== 'object' || Array.isArray(captures))) {
     return 'Invalid CommissionInput: "declaredCaptures" must be an object of name → capture';
+  }
+  if (body['optionalChecks'] !== undefined) {
+    const problem = optionalChecksProblem(body['optionalChecks'], body);
+    if (problem !== null) return `Invalid CommissionInput: ${problem}`;
+  }
+  if (body['greenfield'] !== undefined && typeof body['greenfield'] !== 'boolean') {
+    return 'Invalid CommissionInput: "greenfield" must be a boolean';
   }
   return null;
 }
@@ -191,6 +198,8 @@ export interface FrontDoorServerOptions {
   listener: Listener;
   /** Bearer token from FRONT_DOOR_TOKEN env. Required. */
   token: string;
+  /** The repo whose docs/issues/ the issue form reads. Without it, that form is refused. */
+  repoRoot?: string;
   /** TCP port. Pass 0 for an ephemeral port (useful in tests). */
   port?: number;
   /** Hostname to bind (default: '0.0.0.0'). */
@@ -200,11 +209,13 @@ export interface FrontDoorServerOptions {
 export class FrontDoorServer {
   readonly #listener: Listener;
   readonly #token: string;
+  readonly #repoRoot: string | undefined;
   readonly #server: Server;
 
   constructor(opts: FrontDoorServerOptions) {
     this.#listener = opts.listener;
     this.#token = opts.token;
+    this.#repoRoot = opts.repoRoot;
     this.#server = createServer((req, res) => void this.#handle(req, res));
   }
 
@@ -259,6 +270,13 @@ export class FrontDoorServer {
         return;
       }
 
+      if (isIssueForm(body)) {
+        const commissioned = await commissionIssueForm(body, this.#repoRoot);
+        if (commissioned.ok) this.#accept(commissioned.input, res);
+        else sendError(res, 422, commissioned.message);
+        return;
+      }
+
       // Shape guard — we need at least id + title + spec + scope + budget,
       // with scope as a string[] and budget as a valid finite-numeric Budget.
       if (
@@ -281,20 +299,7 @@ export class FrontDoorServer {
         return;
       }
 
-      const input = body as CommissionInput;
-
-      // Commission is fire-and-forget from the HTTP response perspective:
-      // we return the intent id immediately and let the tree run in the background.
-      this.#listener.commission(input).then(
-        (_report) => {
-          // Tree completed — nothing to do here; clients poll /status.
-        },
-        (_err) => {
-          // Tree errored — surfaced via events; nothing to do in the HTTP layer.
-        },
-      );
-
-      sendJson(res, 202, { id: input.id });
+      this.#accept(body as CommissionInput, res);
       return;
     }
 
@@ -319,7 +324,11 @@ export class FrontDoorServer {
         return;
       }
 
-      const humanAnswer = (body as { answer: string }).answer;
+      const { answer: humanAnswer, by } = body as { answer: string; by?: unknown };
+      if (by !== undefined && (typeof by !== 'string' || by.trim() === '' || by.length > MAX_NAME_LENGTH)) {
+        sendError(res, 422, `Invalid field: by must be a name of at most ${MAX_NAME_LENGTH} characters`);
+        return;
+      }
 
       // Validate the intent is parked by checking status() before calling answer().
       // answer() returns a rejected Promise on unknown id; we gate on status first
@@ -332,7 +341,7 @@ export class FrontDoorServer {
       }
 
       // Intent is parked — call answer() and fire-and-forget the resumed run.
-      this.#listener.answer(intentId, humanAnswer).then(
+      this.#listener.answer(intentId, humanAnswer, by).then(
         () => {},
         () => {},
       );
@@ -343,5 +352,17 @@ export class FrontDoorServer {
 
     // No route matched
     sendError(res, 404, 'Not found');
+  }
+
+  /**
+   * Commission `input` and answer with its id at once; the tree runs in the
+   * background and its outcome, or its error, is read from /status and the log.
+   */
+  #accept(input: CommissionInput, res: ServerResponse): void {
+    this.#listener.commission(input).then(
+      () => {},
+      () => {},
+    );
+    sendJson(res, 202, { id: input.id });
   }
 }

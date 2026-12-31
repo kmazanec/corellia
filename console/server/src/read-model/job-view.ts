@@ -8,19 +8,28 @@
  * are views of the log alone. A queued job has a row and no events yet.
  */
 
-import type { JobBrief, JobRecord, JobState } from '../factory.js';
+import type { JobBrief, JobHold, JobRecord, JobState } from '../factory.js';
 import type { JobSummary } from './job-index.js';
+import { waitOf, type JobWait } from './job-wait.js';
 
 export type JobStatus = JobState;
 
 export interface JobQueueView {
   repo: string;
+  /** GitHub's id for the repo; null when the factory was not told it. */
+  repoId: string | null;
+  /** The org the job belongs to; null for the operator's own jobs. */
+  orgId: string | null;
+  /** The GitHub login that commissioned it. */
+  commissionedBy: string | null;
   workerId: string | null;
   affinityWorkerId: string | null;
   attempts: number;
   brief: JobBrief | null;
   answer: string | null;
   detail: string | null;
+  /** Why a queued job has not started; null in any other state. */
+  waiting: JobWait | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -42,17 +51,21 @@ export interface JobView {
   queue: JobQueueView | null;
 }
 
-export function jobView(summary: JobSummary | undefined, record: JobRecord | undefined): JobView | undefined {
+export function jobView(summary: JobSummary | undefined, record: JobRecord | undefined, hold?: JobHold): JobView | undefined {
   if (!summary && !record) return undefined;
   const queue: JobQueueView | null = record
     ? {
         repo: record.repo,
+        repoId: record.repoId,
+        orgId: record.orgId,
+        commissionedBy: record.commissionedBy,
         workerId: record.workerId,
         affinityWorkerId: record.affinityWorkerId,
         attempts: record.attempts,
         brief: record.brief,
         answer: record.answer,
         detail: record.detail,
+        waiting: waitOf(record, hold),
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       }
@@ -60,7 +73,7 @@ export function jobView(summary: JobSummary | undefined, record: JobRecord | und
   return {
     jobId: summary?.jobId ?? record!.id,
     title: summary?.title ?? record!.title,
-    goalType: summary?.goalType ?? 'deliver-intent',
+    goalType: summary?.goalType ?? record!.input.rootType ?? 'deliver-intent',
     status: record?.state ?? summary!.state,
     startedAt: summary?.startedAt ?? record!.createdAt,
     lastEventAt: Math.max(summary?.lastEventAt ?? 0, record?.updatedAt ?? 0),

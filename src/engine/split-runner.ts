@@ -1,14 +1,16 @@
 import type { Brain } from '../contract/brain.js';
-import type { ChildPlan } from '../contract/decision.js';
+import type { ChildPlan, DecisionBrief } from '../contract/decision.js';
 import type { EventStore } from '../contract/events.js';
 import type { Goal, Usage } from '../contract/goal.js';
 import type { CheckContext, Registry } from '../contract/goal-type.js';
 import type { MemoryView } from '../contract/memory.js';
 import type { Artifact, Report } from '../contract/report.js';
+import { criteriaHeldTo } from '../library/carried-criteria.js';
 import type {
   CheckpointShaMemo,
   CheckpointVerifyGateway,
 } from './checkpoint-verify.js';
+import type { ExternalWorld } from './external/world.js';
 import type { FactsForRegions } from './knowledge-memory.js';
 import type { RegionScanner } from './structural-floor.js';
 import {
@@ -17,10 +19,13 @@ import {
 } from './milestone/loop.js';
 import {
   assessMilestoneRound,
+  type RoundChecks,
   type RoundAssessment,
 } from './milestone/round-assessment.js';
 import { reDecideMilestoneRound } from './milestone/redecide-round.js';
 import { runSplitRound } from './split-round.js';
+import { createContradictionJudge } from '../memory/contradiction-judge.js';
+import { comprehensionPurse } from './comprehension-purse.js';
 import { debitTreeState, type TreeState } from './tree-spend.js';
 import { commitRound, outOfScopeChanges, type TreeWorktree } from './worktree.js';
 
@@ -48,6 +53,7 @@ export function createSplitRunner(deps: {
   sharedStore?: EventStore;
   now: () => number;
   activeWorktree: () => TreeWorktree | undefined;
+  externalWorld: () => ExternalWorld | undefined;
   factsForRegions: FactsForRegions | undefined;
   headSha: ((repoRoot: string) => Promise<string>) | undefined;
   /**
@@ -60,9 +66,12 @@ export function createSplitRunner(deps: {
   checkpointShaMemo: CheckpointShaMemo;
   regionScanner: RegionScanner | undefined;
   checkContextFor: (goalId: string) => CheckContext | undefined;
+  /** How a round's acceptance criteria are run; omit to run them in the sandbox. */
+  roundChecks?: RoundChecks | undefined;
   persistLeafKnowledge: (goal: Goal, artifact: Artifact) => Promise<void>;
   runChild: (goal: Goal, treeState: TreeState) => Promise<Report>;
   decideSkillBlock: (goalType: string) => string | undefined;
+  raiseBrief: (goal: Goal, brief: DecisionBrief) => Promise<void>;
   ceilingReachedOnce: (goal: Goal, treeState: TreeState) => Promise<void>;
   ceilingReport: (goal: Goal, treeState: TreeState) => Promise<Report>;
 }): SplitRunner {
@@ -82,9 +91,14 @@ export function createSplitRunner(deps: {
       goldenCapture: deps.goldenCapture,
       store: deps.store,
       ...(deps.sharedStore !== undefined ? { sharedStore: deps.sharedStore } : {}),
+      contradictionJudge: createContradictionJudge({
+        ...deps,
+        debitUsage: (usage) => debitTreeState(treeState, usage),
+      }),
       now: deps.now,
       activeRepoRoot: deps.activeWorktree()?.repoRoot,
       worktree: deps.activeWorktree(),
+      externalWorld: deps.externalWorld(),
       factsForRegions: deps.factsForRegions,
       headSha: deps.headSha,
       checkpointKnowledge: deps.checkpointKnowledge,
@@ -92,7 +106,8 @@ export function createSplitRunner(deps: {
       regionScanner: deps.regionScanner,
       checkContext: deps.checkContextFor(goal.id),
       persist: deps.persistLeafKnowledge,
-      runChild: (childGoal) => deps.runChild(childGoal, treeState),
+      runChild: (childGoal, comprehension) =>
+        deps.runChild(childGoal, comprehension ? comprehensionPurse(treeState) : treeState),
     });
 
   const reDecideRound = (
@@ -119,8 +134,10 @@ export function createSplitRunner(deps: {
     goal: Goal,
     criteriaArtifact: Artifact | null,
     mergedArtifact: Artifact | null,
+    movedAnchors: Map<string, string>,
     treeState: TreeState,
   ) => {
+    const worktree = deps.activeWorktree();
     const brainConfig = (deps.brain as { config?: { modelByTier?: Record<string, string> } }).config;
     return assessMilestoneRound({
       goal,
@@ -131,7 +148,9 @@ export function createSplitRunner(deps: {
       store: deps.store,
       now: deps.now,
       checkContext: deps.checkContextFor(goal.id),
+      roundChecks: deps.roundChecks,
       goldenCapture: deps.goldenCapture,
+      ...(worktree !== undefined ? { amendable: { worktree, moved: movedAnchors } } : {}),
       ...(brainConfig !== undefined ? { brainConfig } : {}),
       debitUsage: (usage: Usage) => debitTreeState(treeState, usage),
     });
@@ -147,6 +166,7 @@ export function createSplitRunner(deps: {
     async runMilestone(goal, children, treeState) {
       const iterative = deps.registry.get(goal.type).iterative!; // dispatch guard guarantees presence
       const effectiveMaxRounds = goal.maxRounds ?? iterative.maxRounds;
+      const movedAnchors = new Map<string, string>();
       return runMilestoneLoop({
         goal,
         initialChildren: children,
@@ -157,15 +177,27 @@ export function createSplitRunner(deps: {
         runRound: (roundChildren) => runRound(goal, roundChildren, [], treeState),
         reDecideRound: (priorAssessment, priorRoundRef) =>
           reDecideRound(goal, treeState, priorAssessment, priorRoundRef),
-        persistCriteria: (artifact) => deps.persistLeafKnowledge(goal, artifact),
+        persistCriteria: async (artifact) => {
+          await recordOverruled(deps, goal, artifact);
+          await deps.persistLeafKnowledge(goal, artifact);
+        },
         commitRound: (roundIndex) => commitScopedRound(deps, goal, roundIndex),
         assessRound: (criteriaArtifact, mergedArtifact) =>
-          assessRound(goal, criteriaArtifact, mergedArtifact, treeState),
+          assessRound(goal, criteriaArtifact, mergedArtifact, movedAnchors, treeState),
+        raiseBrief: (brief) => deps.raiseBrief(goal, brief),
         ceilingReachedOnce: () => deps.ceilingReachedOnce(goal, treeState),
         ceilingReport: () => deps.ceilingReport(goal, treeState),
       });
     },
   };
+}
+
+/** Say which of the first delivery's criteria a revision's checklist dropped, and for whose comment. */
+async function recordOverruled(deps: { store: EventStore; now(): number }, goal: Goal, checklist: Artifact): Promise<void> {
+  for (const { criterion, item } of criteriaHeldTo(goal, checklist).overruled) {
+    const { id: criterionId, claim } = criterion;
+    await deps.store.append({ type: 'criterion-overruled', at: deps.now(), goalId: goal.id, criterionId, claim, item });
+  }
 }
 
 /**

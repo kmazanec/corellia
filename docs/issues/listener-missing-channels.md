@@ -4,7 +4,7 @@ title: Listener has 1 of 4 designed input channels — no merge, signal, or tria
 description: Only commissioned intents (plus in-process blocker mints) create roots; the merge-event refresh channel, the external-signal event→root-goal adapter, and admission triage for non-commissioned roots are unbuilt.
 tags: [listener, daemon, autonomous-seam, admission, knowledge-refresh]
 timestamp: 2026-07-07
-status: open
+status: fixed-pending-live-proof
 kind: future-work
 severity: medium
 ---
@@ -42,3 +42,24 @@ umbrella that keeps the seam visible.
 A finding emitted by a live tree lands in a triage queue a human can approve into
 a root (not silently dropped); a merge to a watched repo mints a refresh goal for
 exactly the drift-fired categories.
+
+## Resolution
+
+**2026-12-30: all three slices landed; not yet run against GitHub.** The design is
+[ADR-055](../adrs/ADR-055-listener-channels-and-triage.md), the build
+[iteration 28, slice 13](../iterations/2026-12-30-02-roadmap-wave/13-listener-channels.md).
+
+- **(1) Triage.** Findings of finished jobs, merges, and signals are filed as
+  proposals on the event log and decided through `/api/proposals`, or on the console's
+  Proposals page ([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)). Approving one
+  queues its job in the same transaction. The queue lives in the control plane,
+  not in `GET /status`: the single-process daemon has none.
+- **(2) Merges.** A webhook or the poll compares the default branch with the last
+  recorded head and proposes one `map-repo` refresh for the drifted categories
+  that are already built, or nothing. It waits for a person unless the operator
+  lists the repo in `CORELLIA_AUTO_REFRESH_REPOS`.
+- **(3) Signals.** Failing checks on the default branch and issues carrying the
+  factory's label. Other sources can file through the same rules; none is built.
+
+**Proof still owed:** on a live fleet, one finding approved into a root that runs,
+and one merge whose refresh covers exactly the drifted categories.

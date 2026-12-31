@@ -4,7 +4,7 @@ title: "Operator console — a first-party web UI as the human entrypoint into t
 description: Build Corellia's operator console — a co-equal commission-and-observe web app (live job tree fanout, log stream, artifact browser, repo registry, tracing-style debugger) backed by a new read-model/API layer over the event log.
 tags: [ui, operator-console, observability, read-model, daemon, eventlog, harness, front-door]
 timestamp: 2026-06-26
-status: partially-fixed
+status: fixed-pending-live-proof
 kind: future-work
 severity: high
 ---
@@ -202,7 +202,35 @@ The disqualifier: if seeing a run still requires `tail -f out/events.jsonl` or
   UI; a fleet panel of workers and the repos they serve (the live half of
   req. 8).
 
-Remaining: the artifact browser (req. 7), a repo registry beyond what workers
-report (rest of req. 8), goal-type stats panels (rest of req. 9), deploying
-the fleet ([fleet-compose-deploy](fleet-compose-deploy.md)), and a live proof
-against a real run.
+**2026-12-30 — the views for looking at and starting work landed**
+([28.15](../iterations/2026-12-30-02-roadmap-wave/15-console-work-views.md)).
+- The artifact browser (req. 7): a page per job, running or finished, with its
+  branches, commits, and pull requests; the files it changed; its acceptance
+  criteria and their results; what each goal emitted; and the knowledge and
+  lookups it relied on. It reads the event log alone.
+- Goal-type stats (rest of req. 9): runs, first-try rate, attempts, escalations,
+  blocks, and spend for each goal type over a day, a week, 30 days, or all time,
+  counted over the jobs the reader may see.
+- A queued job says why it is waiting and who can act on it. A parked one says
+  when its question expires.
+- The commission form takes a job's outside needs (ADR-058) and the greenfield
+  flag (ADR-059), and offers only the repos its reader may commission.
+
+**2026-12-30 — the settings screens and the proposal queue landed**
+([28.18](../iterations/2026-12-30-02-roadmap-wave/18-console-settings-screens.md)).
+- The repo registry (rest of req. 8): the repos an org registered and could register, and
+  each one's settings.
+- An org's model keys, spend caps, and billing; a factory admin's markup and unbilled usage;
+  and the proposals the factory makes, with accepting, editing, and rejecting them.
+
+**2026-12-30 — fixed-pending-live-proof: bounded events and per-file diffs landed**
+([28.21](../iterations/2026-12-30-02-roadmap-wave/21-bounded-events-and-diffs.md)).
+- An event over 16 KiB is streamed and listed shortened, and says so. The trace line
+  opens to the whole event. A browser that stops reading is disconnected, and nothing
+  is kept for it.
+- Each changed file opens to the lines that changed (rest of req. 7). The engine records
+  them when a run ends, pushed or not, with anything that may be a credential withheld.
+
+Remaining proof: one job run by a worker with a real model, followed in a browser from
+commission to end. Its tree and trace move without a reload, a shortened event opens
+whole, and its files show the same changed lines as the branch it pushed.

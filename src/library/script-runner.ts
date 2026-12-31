@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { access } from 'node:fs/promises';
 import type { ScriptResult } from '../contract/tool.js';
 import type { EventStore, FactoryEvent } from '../contract/events.js';
+import { CONFIRM_FLAG } from './deploy-kit/spec.js';
 import {
   instantScriptFailure,
   runCapturedProcess,
@@ -35,23 +36,26 @@ export interface ScriptRunner {
    * is validated and appended to the declared command's args, so the factory can
    * run a targeted subset (e.g. one test file) instead of the whole suite —
    * without a freeform-shell hole. The operator-declared command fixes the runner
-   * (any language/paradigm); only the target is the model's input.
+   * (any language/paradigm); only the target is the model's input. A `make:` entry
+   * takes none: make would build it as a goal the operator did not declare.
+   * Aborting `signal` stops the script before its time is up.
    */
-  run(name: string, target?: string, timeLimitMs?: number): Promise<ScriptResult>;
+  run(name: string, target?: string, timeLimitMs?: number, signal?: AbortSignal): Promise<ScriptResult>;
 }
 
 const DEFAULT_TIME_LIMIT_MS = 30_000;
 
 /**
  * Validate a model-supplied script target. Allowed: a relative, in-repo path or
- * test pattern — letters, digits, and `._-/*` only. Rejected: absolute paths,
- * `..` traversal, and any shell metacharacter — so a target can never become a
- * second command. Returns the trimmed target, or null if invalid.
+ * test pattern — letters, digits, and `._-/*` only. Rejected: a leading `-`,
+ * which the runner would read as an option of its own (one that skips the tests,
+ * say); absolute paths, `..` traversal, and any shell metacharacter — so a target
+ * can never become a second command. Returns the trimmed target, or null if invalid.
  */
 export function validateScriptTarget(raw: string): string | null {
   const target = raw.trim();
   if (target.length === 0 || target.length > 512) return null;
-  if (target.startsWith('/') || target.startsWith('~')) return null;
+  if (/^[-/~]/.test(target)) return null;
   if (target.split('/').includes('..')) return null;
   // Safe character class only: no spaces, quotes, $, ;, |, &, <, >, backticks, etc.
   if (!/^[A-Za-z0-9._/*-]+$/.test(target)) return null;
@@ -65,7 +69,8 @@ export function validateScriptTarget(raw: string): string | null {
  *   refused immediately — no spawn occurs.
  * - Declared names spawn the entry-point path with {shell:false, cwd:repoRoot}.
  * - Output is captured from both stdout and stderr.
- * - A wall-clock timer kills the immediate child on timeout.
+ * - A script that exits or runs out of time takes what it started down with it
+ *   (`bounded-process.ts`).
  * - `output` is the trailing truncated slice (≤ OUTPUT_TRUNCATION_CAP bytes);
  *   `fullOutput` is bounded and `outputTruncated` marks a hard-cap kill.
  *
@@ -83,6 +88,7 @@ export function createScriptRunner(
       name: string,
       target?: string,
       timeLimitMs = DEFAULT_TIME_LIMIT_MS,
+      signal?: AbortSignal,
     ): Promise<ScriptResult> {
       const entryPoint = declaredScripts[name];
       if (entryPoint === undefined) {
@@ -92,10 +98,17 @@ export function createScriptRunner(
       // A target (path/pattern to scope the run) is validated, never shelled.
       let safeTarget: string | undefined;
       if (target !== undefined && target.length > 0) {
+        if (entryPoint.startsWith('make:')) {
+          return instantScriptFailure(
+            `Script "${name}" runs \`make ${entryPoint.slice('make:'.length)}\`, which takes no target. Run it without one.`,
+          );
+        }
         const validated = validateScriptTarget(target);
         if (validated === null) {
-          const msg = `Invalid script target "${target}": must be a relative in-repo path/pattern (no shell metacharacters, no "..").`;
-          return instantScriptFailure(msg);
+          return instantScriptFailure(
+            `Invalid script target "${target}": a target is a relative path or test pattern inside the repo, such as ` +
+              'tests/util/x.test.ts. It holds only letters, digits and . _ / * -, has no "..", and does not start with "-".',
+          );
         }
         safeTarget = validated;
       }
@@ -127,7 +140,7 @@ export function createScriptRunner(
         baseArgs = [join(repoRoot, entryPoint)];
       }
       // npm needs `--` to forward the target as an arg to the underlying runner;
-      // make and the node-file form take the target as a trailing positional arg.
+      // the node-file form takes it as a trailing positional arg.
       const args =
         safeTarget === undefined
           ? baseArgs
@@ -141,6 +154,7 @@ export function createScriptRunner(
         shell: false,
         timeLimitMs,
         ...(env !== undefined ? { env } : {}),
+        ...(signal !== undefined ? { signal } : {}),
       });
     },
   };
@@ -188,6 +202,8 @@ const NETWORK_COMMAND_PATTERNS: ReadonlyArray<RegExp> = [
   /\bgo\s+(get|install)\b/,
   /\bbrew\s+install\b/,
   /\bapt(-get)?\s+install\b/,
+  // A deploy script's confirmation is a human's to give.
+  new RegExp(`${CONFIRM_FLAG}\\b`),
 ];
 
 /** Returns the matched blocked verb if the command reaches the network, else null. */
@@ -213,6 +229,7 @@ export function networkCommandBlock(command: string): string | null {
 export function createCommandRunner(
   worktreeRoot: string,
   env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): { run(command: string, timeLimitMs?: number): Promise<ScriptResult> } {
   return {
     async run(command: string, timeLimitMs = DEFAULT_TIME_LIMIT_MS): Promise<ScriptResult> {
@@ -235,6 +252,7 @@ export function createCommandRunner(
         shell: true,
         timeLimitMs,
         ...(env !== undefined ? { env } : {}),
+        ...(signal !== undefined ? { signal } : {}),
       });
     },
   };
@@ -326,7 +344,7 @@ export function runScriptTool(runner: ScriptRunner): {
     def: {
       name: 'run_script',
       description:
-        'Run a repo-declared script by name in the sandbox worktree. The name must be in the declared entry-point set; shell text is not accepted. Pass an optional "target" (a relative path or test pattern) to scope the run to a subset, e.g. run the test script against one file instead of the whole suite.',
+        'Run a repo-declared script by name in the sandbox worktree. The name must be in the declared entry-point set; shell text is not accepted. Pass an optional "target" (a relative path or test pattern) to scope the run to a subset, e.g. run the test script against one file instead of the whole suite. A target is not an option (it cannot start with "-"), and a script that runs make takes none.',
       parameters: {
         type: 'object',
         properties: {
@@ -336,7 +354,7 @@ export function runScriptTool(runner: ScriptRunner): {
           },
           target: {
             type: 'string',
-            description: 'Optional relative path/pattern to scope the run (e.g. tests/util/x.test.ts). Validated as an in-repo path; no shell metacharacters.',
+            description: 'Optional relative path/pattern to scope the run (e.g. tests/util/x.test.ts). An in-repo path of letters, digits and . _ / * -, not starting with "-".',
           },
         },
         required: ['script'],
@@ -399,8 +417,8 @@ export function loggingScriptRunner(
   now: () => number = () => Date.now(),
 ): ScriptRunner {
   return {
-    async run(name: string, target?: string, timeLimitMs?: number): Promise<ScriptResult> {
-      const result = await runner.run(name, target, timeLimitMs);
+    async run(name: string, target?: string, timeLimitMs?: number, signal?: AbortSignal): Promise<ScriptResult> {
+      const result = await runner.run(name, target, timeLimitMs, signal);
       const label = target ? `${name} ${target}` : name;
       const outputRef = `${goalId}:${label}:${now()}`;
       const event: FactoryEvent = {

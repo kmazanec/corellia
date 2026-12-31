@@ -23,6 +23,7 @@ import { createServer, type Server } from 'node:http';
 import { createReadStream, type Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
+import { locateForRead } from './worktree-path.js';
 
 /**
  * A minimal headless-browser seam: navigate to a loopback URL and write a PNG to
@@ -93,10 +94,7 @@ interface PlaywrightPage {
 }
 
 /**
- * A running loopback server, either a repo serve script (already launched by the
- * caller through the ScriptRunner and killed via its timeout) or a built-in static
- * file server this module owns. `stop` tears down whatever this module started; it
- * is a no-op for a serve-script server (that one dies with the capture timeout).
+ * A running built-in static file server on loopback, until `stop`.
  */
 export interface RunningServer {
   port: number;
@@ -104,15 +102,15 @@ export interface RunningServer {
 }
 
 /**
- * Start a built-in static file server rooted at `rootDir`, bound to loopback on an
- * OS-assigned free port. It serves files under `rootDir` only — a request path is
- * lexically confined to the root, and traversal outside it is a 403. This is the
- * plain-HTML fallback: a repo with an `index.html` and no serve command still gets
- * a URL to screenshot.
+ * Start a built-in static file server for one directory of a worktree, bound to
+ * loopback on an OS-assigned free port. A request path is confined to that
+ * directory, and a link is followed only where a read of the worktree may go; the
+ * rest is a 403. This is the plain-HTML fallback: a repo with an `index.html` and
+ * no serve command still gets a URL to screenshot.
  */
-export async function startStaticServer(rootDir: string): Promise<RunningServer> {
+export async function startStaticServer(worktreeRoot: string, servedDir = '.'): Promise<RunningServer> {
   const server = createServer((req, res) => {
-    void serveStaticFile(rootDir, req.url ?? '/', res);
+    void serveStaticFile(worktreeRoot, servedDir, req.url ?? '/', res);
   });
   const port = await listenOnFreePort(server);
   return {
@@ -142,23 +140,25 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 async function serveStaticFile(
-  rootDir: string,
+  worktreeRoot: string,
+  servedDir: string,
   rawUrl: string,
   res: import('node:http').ServerResponse,
 ): Promise<void> {
   const requested = decodeRequestPath(rawUrl);
   if (requested === null) return respond(res, 403, 'Forbidden');
   const rel = requested === '' || requested.endsWith('/') ? `${requested}index.html` : requested;
-  const abs = join(rootDir, rel);
+  const located = locateForRead(worktreeRoot, join(servedDir, rel));
+  if (!located.ok) return respond(res, 403, 'Forbidden');
   let info: Stats;
   try {
-    info = await stat(abs);
+    info = await stat(located.full);
   } catch {
     return respond(res, 404, 'Not Found');
   }
-  if (info.isDirectory()) return serveStaticFile(rootDir, `${requested.replace(/\/$/, '')}/`, res);
-  res.writeHead(200, { 'content-type': CONTENT_TYPES[extname(abs).toLowerCase()] ?? 'application/octet-stream' });
-  createReadStream(abs).pipe(res);
+  if (info.isDirectory()) return serveStaticFile(worktreeRoot, servedDir, `${requested.replace(/\/$/, '')}/`, res);
+  res.writeHead(200, { 'content-type': CONTENT_TYPES[extname(rel).toLowerCase()] ?? 'application/octet-stream' });
+  createReadStream(located.full).pipe(res);
 }
 
 /**

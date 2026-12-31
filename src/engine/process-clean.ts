@@ -50,6 +50,8 @@
  * regex-escape pitfalls.
  */
 
+import { maskSecretValues } from '../library/secret-values.js';
+
 /**
  * Patterns that are always dangerous — wrong on every push target, foreign or
  * factory-own. Blocks goal-id leakage (via the `tree/` branch-name prefix that
@@ -113,12 +115,23 @@ export const PROCESS_CLEAN_PATTERNS: readonly string[] = [
 ];
 
 /**
+ * The patterns that what goes to `repoSlug` is held to. Keyed on where it goes and
+ * not on the goal's type: factory vocabulary is legitimate in the factory's own
+ * source, so only there is the set narrowed. Anywhere else, and wherever nobody has
+ * said which repo is the factory's, it is the full one.
+ */
+export function processPatternsFor(repoSlug: string | undefined, factoryRepoSlug: string | undefined): readonly string[] {
+  return repoSlug !== undefined && repoSlug === factoryRepoSlug ? ALWAYS_DANGEROUS_PATTERNS : PROCESS_CLEAN_PATTERNS;
+}
+
+/**
  * Scan a unified diff string (as produced by `git diff`) for any line that
  * contains a process-clean pattern. Only added/context lines are scanned;
  * removed lines (prefixed with `-`) are ignored since they are leaving the tree.
  *
  * Returns `{ ok: true }` when the diff is clean, or
- * `{ ok: false, offenses }` where each offense is `"<file>:<line>: <text>"`.
+ * `{ ok: false, offenses }` where each offense is `"<file>:<line>: <text>"`, with
+ * any secret value in the text masked.
  *
  * `file` is extracted from the `+++ b/<file>` header lines; `line` is the
  * 1-based line number within the diff output (not the source file's line
@@ -154,6 +167,9 @@ export function scanDiffForProcessLanguage(
       continue;
     }
 
+    // A hunk header holds line numbers and an echo of some earlier line of the file.
+    if (raw.startsWith('@@ ')) continue;
+
     // Only scan added lines ('+') and context lines (space-prefixed or bare).
     // Removed lines ('-') are leaving the tree — not our concern.
     if (raw.startsWith('-') && !raw.startsWith('---')) continue;
@@ -164,7 +180,7 @@ export function scanDiffForProcessLanguage(
 
     for (const pat of patterns) {
       if (lower.includes(pat.toLowerCase())) {
-        offenses.push(`${currentFile}:${lineNo}: ${raw.trimEnd()}`);
+        offenses.push(`${currentFile}:${lineNo}: ${maskSecretValues(raw.trimEnd())}`);
         break; // One offense per line — don't double-count multiple pattern hits.
       }
     }

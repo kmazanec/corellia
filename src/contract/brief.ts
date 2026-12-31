@@ -14,6 +14,7 @@
 import type { Budget, Intent } from './goal.js';
 import type { DeclaredScripts } from '../library/script-runner.js';
 import type { DeclaredCaptures } from './capture.js';
+import type { ExternalNeeds } from './external-needs.js';
 
 // ── The commission ────────────────────────────────────────────────────────────
 
@@ -34,6 +35,14 @@ export interface CommissionInput {
    */
   scope: string[];
   budget: Budget;
+  /**
+   * The root goal's type when it is not `deliver-intent`. Set only by the
+   * factory: `improve-factory` on the improvement work it commissions from
+   * itself (ADR-027), `map-repo` on a refresh of knowledge a merge outdated
+   * (ADR-055), `revise-pr` on a revision of its own pull request (ADR-066). The
+   * front doors refuse it from a caller.
+   */
+  rootType?: 'improve-factory' | 'map-repo' | 'revise-pr';
   /** Judge-strictness dial; defaults to 'production'. */
   intent?: Intent;
   /**
@@ -49,18 +58,40 @@ export interface CommissionInput {
    * The scripts this commission declares (ADR-016): the names its tree's
    * `{ script }` acceptance criteria may cite and `run_script` may run. They
    * ride the root goal and are layered over the engine's default set for this
-   * tree only. At admission the listener verifies every node-file entry point
-   * exists on disk; a missing entry bounces at receive with zero subtree spend.
+   * tree only. Each one must pass before the tree can deliver, cited or not,
+   * unless {@link optionalChecks} names it. At admission the listener verifies
+   * every node-file entry point exists on disk; a missing entry bounces at
+   * receive with zero subtree spend.
    */
   declaredScripts?: DeclaredScripts;
   /**
    * The captures this commission declares (ADR-042), layered over the engine's
    * defaults like {@link declaredScripts}. Each capture's start/render script
-   * must be a declared script name.
+   * must be a declared script name. A declared capture is binding like a
+   * declared script; the script that starts or renders it is not.
    */
   declaredCaptures?: DeclaredCaptures;
+  /**
+   * Declared scripts and captures to offer without binding: the tree may cite
+   * them, and delivers without them if it does not.
+   */
+  optionalChecks?: string[];
+  /**
+   * What the product needs from outside the repo (ADR-058): the hosts files may
+   * be downloaded from, the files to vendor, and the facts to look up and cite.
+   * Each declared file and fact is checked every round alongside the acceptance
+   * criteria.
+   */
+  external?: ExternalNeeds;
   /** The repo root used for the declared-scripts capability check. */
   repoRoot?: string;
+  /**
+   * The target is an empty directory (or a repo with no commits): give it a
+   * first commit before the tree opens. Opt-in and never inferred, and refused
+   * when the target is missing, has files in it, or is inside another repo.
+   * Declared scripts need not exist at admission, because the tree creates them.
+   */
+  greenfield?: boolean;
 }
 
 // ── Front-door status ──────────────────────────────────────────────────────────

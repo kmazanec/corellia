@@ -10,12 +10,11 @@
  * a structured merge that yields ONE valid artifact passing the same gate a leaf
  * artifact passes.
  *
- * The merge is a pure function over the child artifacts plus the parent's HEAD
- * SHA: no I/O, no event-store knowledge. The engine wires it in at the
- * comprehension parent's integrate edge and then runs the merged artifact through
- * the existing leaf gate + persist hook, so the `knowledge-written` /
- * `knowledge-facts-written` event a split parent lands is byte-for-byte the kind
- * a leaf lands.
+ * The merge is a pure function over the child artifacts: no I/O, no event-store
+ * knowledge. The engine wires it in at the comprehension parent's integrate edge
+ * and then runs the merged artifact through the existing leaf gate + persist hook,
+ * which says where and at which commit it was learned, so the `knowledge-written` /
+ * `knowledge-facts-written` event a split parent lands is the kind a leaf lands.
  */
 
 import type {
@@ -29,29 +28,6 @@ import { extractArtifactPayload } from './knowledge-checks.js';
 
 /** Confidence levels ordered from least to most confident (for the min). */
 const CONFIDENCE_ORDER: Array<'low' | 'medium' | 'high'> = ['low', 'medium', 'high'];
-
-/**
- * Fall-back SHA when no knowledge wiring is present to supply the parent's HEAD:
- * the first child artifact's own `generatedAtSha`. Children of a comprehension
- * split are mapped/dived against the same parent SHA in practice, so any child's
- * SHA stands in for the parent's. Returns '' when no child carries one (the
- * merged artifact still gates, the SHA is just a string the gate does not read).
- */
-export function childShaFallback(
-  childArtifacts: Array<Artifact | null>,
-  type: 'map-repo' | 'deep-dive-region',
-): string {
-  for (const a of childArtifacts) {
-    if (a === null) continue;
-    const obj = parseChildJson(a);
-    if (obj === null) continue;
-    const ok = type === 'map-repo' ? asKnowledgeArtifact(obj) : asRegionFacts(obj);
-    if (ok !== null && typeof ok.generatedAtSha === 'string' && ok.generatedAtSha.length > 0) {
-      return ok.generatedAtSha;
-    }
-  }
-  return '';
-}
 
 /**
  * Parse a child artifact's textual payload as JSON, tolerating the two
@@ -75,7 +51,6 @@ function parseChildJson(artifact: Artifact): Record<string, unknown> | null {
 /** Narrow a parsed object to a KnowledgeArtifact by its required fields. */
 function asKnowledgeArtifact(obj: Record<string, unknown>): KnowledgeArtifact | null {
   if (
-    typeof obj['repoRoot'] === 'string' &&
     typeof obj['category'] === 'string' &&
     typeof obj['summary'] === 'string' &&
     Array.isArray(obj['pointers'])
@@ -88,7 +63,6 @@ function asKnowledgeArtifact(obj: Record<string, unknown>): KnowledgeArtifact | 
 /** Narrow a parsed object to a RegionFacts by its required fields. */
 function asRegionFacts(obj: Record<string, unknown>): RegionFacts | null {
   if (
-    typeof obj['repoRoot'] === 'string' &&
     typeof obj['region'] === 'string' &&
     Array.isArray(obj['facts'])
   ) {
@@ -143,11 +117,11 @@ function unionFacts(children: RegionFacts[]): DiveFact[] {
  *
  * - `type: 'map-repo'`: parse each child as a `KnowledgeArtifact` and merge into
  *   one — union of pointers, summaries concatenated, `status: 'provisional'`,
- *   `generatedAtSha = headSha` (the parent's HEAD), `confidence` = conservative
- *   min across children. `repoRoot`/`category` taken from the first valid child.
+ *   `confidence` = conservative min across children. `category` is taken from the
+ *   first valid child.
  * - `type: 'deep-dive-region'`: parse each child as a `RegionFacts` and merge
- *   into one — union of anchored facts (every anchor preserved),
- *   `generatedAtSha = headSha`. `repoRoot`/`region` from the first valid child.
+ *   into one — union of anchored facts (every anchor preserved). `region` is
+ *   taken from the first valid child.
  *
  * Unparseable / wrong-shape children are skipped, never fatal. When NO child
  * yields a valid artifact of the expected shape, returns null so the engine falls
@@ -160,7 +134,6 @@ function unionFacts(children: RegionFacts[]): DiveFact[] {
 export function mergeComprehensionArtifacts(
   type: 'map-repo' | 'deep-dive-region',
   childArtifacts: Array<Artifact | null>,
-  headSha: string,
 ): Artifact | null {
   if (type === 'map-repo') {
     const children: KnowledgeArtifact[] = [];
@@ -174,10 +147,9 @@ export function mergeComprehensionArtifacts(
     if (children.length === 0) return null;
 
     const first = children[0]!;
-    const merged: KnowledgeArtifact = {
+    const merged: Omit<KnowledgeArtifact, 'generatedAtSha'> = {
       repoRoot: first.repoRoot,
       category: first.category,
-      generatedAtSha: headSha,
       confidence: minConfidence(children),
       status: 'provisional',
       pointers: unionPointers(children),
@@ -201,10 +173,9 @@ export function mergeComprehensionArtifacts(
   if (children.length === 0) return null;
 
   const first = children[0]!;
-  const merged: RegionFacts = {
+  const merged: Omit<RegionFacts, 'generatedAtSha'> = {
     repoRoot: first.repoRoot,
     region: first.region,
-    generatedAtSha: headSha,
     facts: unionFacts(children),
   };
   return { kind: 'text', text: JSON.stringify(merged) };

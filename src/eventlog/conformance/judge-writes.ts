@@ -35,12 +35,14 @@ const WRITE_ATTRIBUTABLE: ReadonlySet<FactoryEvent['type']> = new Set([
   'pr-opened',
   'knowledge-written',
   'memory-written',
+  'asset-acquired',
 ]);
 
 /** The core judge-kind type names, used when no registry/resolver is supplied. */
 const CORE_JUDGE_TYPE_NAMES: ReadonlySet<string> = new Set([
   'judge-split',
   'judge-integration',
+  'judge-contradiction',
   'judge-acceptance',
   'critique-code',
   'critique-doc',

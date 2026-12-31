@@ -1,7 +1,6 @@
 import type { EventStore } from '../contract/events.js';
 import type { Goal } from '../contract/goal.js';
 import type { MemoryView } from '../contract/memory.js';
-import type { Report } from '../contract/report.js';
 import type {
   CheckpointShaMemo,
   CheckpointVerifyGateway,
@@ -10,6 +9,7 @@ import { verifyKnowledgeAtCheckpoint } from './checkpoint-verify.js';
 import {
   appendChildSpawnedEvents,
   buildSplitChildGoals,
+  type RunChild,
 } from './split-children.js';
 
 /**
@@ -33,7 +33,7 @@ export async function refreshDriftedKnowledgeBeforeIntegrate(params: {
   activeRepoRoot: string | undefined;
   checkpointKnowledge?: CheckpointVerifyGateway | undefined;
   checkpointShaMemo: CheckpointShaMemo;
-  runChild: (goal: Goal) => Promise<Report>;
+  runChild: RunChild;
 }): Promise<void> {
   if (params.checkpointKnowledge === undefined) return;
 
@@ -46,21 +46,23 @@ export async function refreshDriftedKnowledgeBeforeIntegrate(params: {
     store: params.store,
     now: params.now,
   });
-  if (!drifted || refreshChildren.length === 0) return;
+  if (!drifted) return;
+  const affordable = params.checkpointKnowledge.affordable?.(refreshChildren) ?? refreshChildren;
+  if (affordable.length === 0) return;
 
   const refreshGoals = await buildSplitChildGoals({
     parent: params.goal,
-    children: refreshChildren,
+    children: affordable,
     memory: params.memory,
   });
   await appendChildSpawnedEvents({
     parent: params.goal,
-    children: refreshChildren,
+    children: affordable,
     childGoals: refreshGoals,
     store: params.store,
     now: params.now,
   });
   for (const refreshGoal of refreshGoals) {
-    await params.runChild(refreshGoal);
+    await params.runChild(refreshGoal, true);
   }
 }

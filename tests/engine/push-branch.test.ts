@@ -14,18 +14,14 @@
  * of each test that requires it, then restored.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { InMemoryEventStore } from '../../src/eventlog/memory-store.js';
 import { pushBranchTool } from '../../src/engine/pr-tools.js';
-
-// These tests perform real git init/worktree/commit/push operations against
-// local repositories. Under the full parallel suite, subprocess contention can
-// push a valid case beyond Vitest's default 5s timeout.
-vi.setConfig({ testTimeout: 30_000 });
+import { firstCommit } from '../helpers/first-commit.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -130,7 +126,7 @@ describe('push_branch — token never in output', () => {
     execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', bare], { stdio: 'pipe' });
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'test-token', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'test-token', store });
 
     const goal = {
       id: 'g1',
@@ -164,6 +160,7 @@ describe('push_branch — missing GITHUB_TOKEN', () => {
     const store = new InMemoryEventStore();
     const tool = pushBranchTool({
       worktreeRoot: '/tmp/irrelevant',
+      baseSha: '',
       branch: 'tree/test',
       treeId: 'test',
       store,
@@ -192,6 +189,7 @@ describe('push_branch — missing GITHUB_TOKEN', () => {
     const store = new InMemoryEventStore();
     const tool = pushBranchTool({
       worktreeRoot: '/tmp/irrelevant',
+      baseSha: '',
       branch: 'tree/test',
       treeId: 'test',
       store,
@@ -232,7 +230,7 @@ describe('push_branch — missing origin remote', () => {
     // Do NOT add an origin remote.
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'no-origin', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'no-origin', store });
 
     const goal = {
       id: 'g1',
@@ -277,7 +275,7 @@ describe('push_branch — process-clean gate', () => {
 
     const store = new InMemoryEventStore();
     // No factoryRepoSlug → full gate applies (tree/ is in ALWAYS_DANGEROUS regardless).
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'dirty-diff', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'dirty-diff', store });
 
     const goal = {
       id: 'g1',
@@ -316,7 +314,7 @@ describe('push_branch — process-clean gate', () => {
     );
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'dirty-evt', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'dirty-evt', store });
 
     // Use a foreign-repo goal type so the full PROCESS_CLEAN_PATTERNS set applies
     // (goalid is in FOREIGN_REPO_ONLY_PATTERNS and is blocked on foreign-repo pushes).
@@ -335,6 +333,41 @@ describe('push_branch — process-clean gate', () => {
     await tool.execute(goal, {});
     const events = await store.list({ type: 'branch-pushed' });
     expect(events).toHaveLength(0);
+  });
+
+  it('judges a first push by what the remote lacks: not its published history, but every unpublished commit', async () => {
+    withToken('ghp_FAKE');
+    const repo = makeTempRepo('history');
+    const commit = (cwd: string, file: string, content: string) => {
+      writeFileSync(join(cwd, file), content);
+      execFileSync('git', ['-C', cwd, 'add', file], { stdio: 'pipe' });
+      execFileSync('git', ['-C', cwd, 'commit', '-m', `write ${file}`], { stdio: 'pipe' });
+    };
+    commit(repo, 'notes.md', 'published: tree/old\nline\n');
+    const bare = makeBareRepo(repo);
+    execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', bare], { stdio: 'pipe' });
+    execFileSync('git', ['-C', repo, 'fetch', 'origin'], { stdio: 'pipe' });
+
+    const push = async (branch: string, content: string) => {
+      const worktreeDir = join(mkdtempSync(join(tmpdir(), 'corellia-push-wt-history-')), 'wt');
+      cleanups.push(() => rmSync(worktreeDir, { recursive: true, force: true }));
+      makeWorktreeWithBranch(repo, branch, worktreeDir, 'notes.md', content);
+      const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: branch, store: new InMemoryEventStore() });
+      const goal = {
+        id: 'g1', type: 'open-pr', parentId: null as null, title: 't', spec: {},
+        intent: 'production' as const, scope: [],
+        budget: { attempts: 3, tokens: 1000, toolCalls: 10, wallClockMs: 60000 }, memories: [],
+      };
+      return tool.execute(goal, {});
+    };
+
+    // The line beside the change mentions tree/, and the remote already has it.
+    expect((await push('tree/clean', 'published: tree/old\nedited\n')).ok).toBe(true);
+    expect((await push('tree/dirty', 'published: tree/old\nsee tree/new\n')).output).toContain('see tree/new');
+
+    // The bound repo's own unpushed commit would travel with the branch, so it is judged too.
+    commit(repo, 'local.md', 'unpublished: tree/local\n');
+    expect((await push('tree/carries-local', 'published: tree/old\nedited\n')).output).toContain('local.md');
   });
 });
 
@@ -360,7 +393,7 @@ describe('push_branch — real git push against local bare repo', () => {
 
     const store = new InMemoryEventStore();
     const treeId = 'push-success-abc12345';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store });
 
     const goal = {
       id: 'g-push',
@@ -413,7 +446,7 @@ describe('push_branch — real git push against local bare repo', () => {
 
     const store = new InMemoryEventStore();
     const treeId = 'push-ff-abc12345';
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store });
 
     const goal = {
       id: 'g-ff',
@@ -467,7 +500,7 @@ describe('push_branch — commits uncommitted worktree work before pushing', () 
     // feature.ts is uncommitted (untracked) at this point.
 
     const store = new InMemoryEventStore();
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'push-commit-abc12345', store });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'push-commit-abc12345', store });
 
     const goal = {
       id: 'g-commit', type: 'improve-factory', parentId: null as null, title: 't', spec: {},
@@ -512,7 +545,7 @@ describe('push_branch — configurable remote (non-origin)', () => {
     const store = new InMemoryEventStore();
     const treeId = 'push-remote-abc12345';
     // Bind the `github` remote — origin must be left untouched.
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId, store, remote: 'github' });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId, store, remote: 'github' });
 
     const goal = {
       id: 'g-remote',
@@ -564,7 +597,7 @@ describe('push_branch — configurable remote (non-origin)', () => {
 
     const store = new InMemoryEventStore();
     // Bind a remote that does not exist.
-    const tool = pushBranchTool({ worktreeRoot: worktreeDir, branch, treeId: 'm', store, remote: 'github' });
+    const tool = pushBranchTool({ worktreeRoot: worktreeDir, baseSha: firstCommit(worktreeDir), branch, treeId: 'm', store, remote: 'github' });
 
     const goal = {
       id: 'g1', type: 'improve-factory', parentId: null as null, title: 't', spec: {},

@@ -1,7 +1,8 @@
 /**
- * The control plane's side of the job queue on Postgres, through Drizzle.
- * Workers take the other side (`PgWorkerLink` in the factory) over the same
- * rows. Each change notifies `corellia_jobs`, like the worker side does.
+ * The control plane's side of the job queue on Postgres. Workers take the other
+ * side (`PgWorkerLink` in the factory) over the same rows, and both queue a job
+ * through the factory's `insertJob`. Each change notifies `corellia_jobs`, like
+ * the worker side does.
  */
 
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -9,35 +10,43 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 
 import { corelliaJobs, corelliaWorkers } from '../db/schema.js';
-import type { CommissionInput, JobCommandResult, JobQueue, JobRecord, JobState, WorkerRecord } from '../factory.js';
+import {
+  insertJob,
+  pgText,
+  PgWorkerLink,
+  type CommissionInput,
+  type EnqueueOptions,
+  type HoldReporter,
+  type JobCommandResult,
+  type JobHold,
+  type JobQueue,
+  type JobRecord,
+  type JobState,
+  type WorkerRecord,
+} from '../factory.js';
 
 type Db = NodePgDatabase;
 
-export class PgJobQueue implements JobQueue {
+export class PgJobQueue implements JobQueue, HoldReporter {
+  readonly #pool: pg.Pool;
   readonly #db: Db;
   readonly #now: () => number;
+  /** The claim rules live with the workers' side; asking it is what keeps the two from disagreeing. */
+  readonly #claims: HoldReporter;
 
   constructor(pool: pg.Pool, opts: { now?: () => number } = {}) {
+    this.#pool = pool;
     this.#db = drizzle(pool);
     this.#now = opts.now ?? (() => Date.now());
+    this.#claims = new PgWorkerLink(pool, { now: this.#now });
   }
 
-  async enqueue(input: CommissionInput, repo: string): Promise<JobCommandResult> {
-    const now = this.#now();
-    return this.#db.transaction(async (tx) => {
-      const [row] = await tx
-        .insert(corelliaJobs)
-        .values({ id: input.id, repo, title: input.title, input, state: 'queued', createdAt: now, updatedAt: now })
-        .onConflictDoNothing()
-        .returning();
-      if (!row) return { ok: false, error: 'conflict', message: `job ${input.id} already exists` };
-      await notify(tx, row.id);
-      return { ok: true, job: row };
-    });
+  enqueue(input: CommissionInput, repo: string, opts: EnqueueOptions = {}): Promise<JobCommandResult> {
+    return insertJob(this.#pool, input, repo, opts, this.#now());
   }
 
-  answer(jobId: string, answer: string): Promise<JobCommandResult> {
-    return this.#transition(jobId, 'parked', { state: 'queued', answer });
+  answer(jobId: string, answer: string, by?: string): Promise<JobCommandResult> {
+    return this.#transition(jobId, 'parked', { state: 'queued', answer: pgText(answer), answeredBy: by ?? null });
   }
 
   cancel(jobId: string): Promise<JobCommandResult> {
@@ -55,6 +64,10 @@ export class PgJobQueue implements JobQueue {
 
   workers(): Promise<WorkerRecord[]> {
     return this.#db.select().from(corelliaWorkers).orderBy(asc(corelliaWorkers.id));
+  }
+
+  holds(): Promise<JobHold[]> {
+    return this.#claims.holds();
   }
 
   /** Move a job out of `from` with `patch`, or say why it could not move. */

@@ -72,6 +72,7 @@ describe('milestone loop', () => {
       },
       commitRound: async () => 'round-0',
       assessRound: async () => assessment(),
+      raiseBrief: async () => {},
       ceilingReachedOnce: async () => {
         throw new Error('not expected');
       },
@@ -83,6 +84,44 @@ describe('milestone loop', () => {
     expect(persisted).toEqual([frozenCriteria]);
     expect(finalReport.artifact).toEqual(textArtifact('done'));
     expect(store.types()).toEqual(['round-started', 'round-assessed', 'emitted']);
+  });
+
+  it('keeps the work of a round it was stopped in, and gives it no verdict', async () => {
+    const store = new MemoryEventStore();
+    const treeState = createTreeState();
+    const committed: number[] = [];
+    let refused: Error | null = null;
+    treeState.stopped = () => refused;
+    const unexpected = async () => {
+      throw new Error('not expected');
+    };
+
+    const finalReport = await runMilestoneLoop({
+      goal: makeGoal(),
+      initialChildren: [criteriaChild],
+      effectiveMaxRounds: 3,
+      treeState,
+      store,
+      now: () => 1,
+      runRound: async () => {
+        refused = new Error('the key is out of credit');
+        return { report: report(textArtifact('half')), mergedArtifact: textArtifact('half'), childOutcomes: [] };
+      },
+      reDecideRound: unexpected,
+      persistCriteria: unexpected,
+      commitRound: async (round) => {
+        committed.push(round);
+        return 'round-0';
+      },
+      assessRound: unexpected,
+      raiseBrief: unexpected,
+      ceilingReachedOnce: unexpected,
+      ceilingReport: unexpected,
+    });
+
+    expect(finalReport.blockers).toEqual(['the key is out of credit']);
+    expect(committed).toEqual([0]);
+    expect(store.types()).toEqual(['round-started']);
   });
 
   it('halts with halt-deadline when the tree deadline passes at a round boundary', async () => {
@@ -123,6 +162,7 @@ describe('milestone loop', () => {
           diffDigest: ['unmet:c2'],
         });
       },
+      raiseBrief: async () => {},
       ceilingReachedOnce: async () => {
         throw new Error('deadline halt must not report a ceiling');
       },
@@ -144,6 +184,7 @@ describe('milestone loop', () => {
     const store = new MemoryEventStore();
     const treeState = createTreeState(1);
     let ceilingReached = false;
+    const asked: string[] = [];
 
     const finalReport = await runMilestoneLoop({
       goal: makeGoal(),
@@ -175,6 +216,9 @@ describe('milestone loop', () => {
           diffDigest: ['unmet:c2'],
         });
       },
+      raiseBrief: async (brief) => {
+        asked.push(brief.question);
+      },
       ceilingReachedOnce: async () => {
         ceilingReached = true;
       },
@@ -187,9 +231,55 @@ describe('milestone loop', () => {
     expect(ceilingReached).toBe(true);
     expect(assessed).toHaveLength(2);
     expect(assessed.at(-1)).toMatchObject({ outcome: 'halt-ceiling' });
+    expect(asked).toEqual([expect.stringMatching(/ceiling of \$1\.00 reached.*Run it again/)]);
     expect(finalReport.blockers).toEqual([
+      ...asked,
       'Acceptance criteria not yet met (1/2): c2 (missing docs)',
       'judge-acceptance did not pass: not shippable',
+    ]);
+  });
+
+  it("ends on the planner's own question when it sees no further round can help", async () => {
+    const asked: string[] = [];
+    const finalReport = await runMilestoneLoop({
+      goal: makeGoal(),
+      initialChildren: [criteriaChild],
+      effectiveMaxRounds: 3,
+      treeState: createTreeState(1),
+      store: new MemoryEventStore(),
+      now: () => 2,
+      runRound: async () => ({
+        report: report(textArtifact('partial')),
+        mergedArtifact: textArtifact('partial'),
+        childOutcomes: [{ plan: criteriaChild, report: report(textArtifact('criteria')) }],
+      }),
+      reDecideRound: async () => ({
+        halt: true,
+        brief: {
+          question: 'No lossless encoder halves random bytes. Relax which half?',
+          options: ['size', 'losslessness'],
+          links: [],
+          deadlineMs: 1,
+          onTimeout: 'deny',
+        },
+      }),
+      persistCriteria: async () => {},
+      commitRound: async () => 'round-0',
+      assessRound: async () => assessment({ judgeVerdict: failVerdict('keeps a side file') }),
+      raiseBrief: async (brief) => {
+        asked.push(brief.question);
+      },
+      ceilingReachedOnce: async () => {},
+      ceilingReport: async () => {
+        throw new Error('not used');
+      },
+    });
+
+    expect(asked).toEqual(['No lossless encoder halves random bytes. Relax which half?']);
+    expect(finalReport.artifact).toEqual(textArtifact('partial'));
+    expect(finalReport.blockers).toEqual([
+      'No lossless encoder halves random bytes. Relax which half?',
+      'judge-acceptance did not pass: keeps a side file',
     ]);
   });
 });

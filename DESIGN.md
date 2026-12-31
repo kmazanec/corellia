@@ -100,10 +100,11 @@ at the boundary instead of burning a subtree.
 
 **Decide consults structure memory before deriving.** A split is a function of
 (goal-type, spec-shape, context) — so it can be **memoized**. Before deriving a
-fresh decomposition, the node checks whether a trusted split-memo matches; a hit
-is walked rather than re-derived (see "Memoized splits"). A fixed pipeline and a
-runtime split were never two mechanisms — one is the cached result of the other,
-consumed through the identical contract.
+fresh decomposition, the node checks whether a split-memo matches; a trusted one
+gives the split its structure, and the node writes the children for the goal at
+hand (see "Memoized splits"). A fixed pipeline and a runtime split were never two
+mechanisms — one is the cached structure of the other, consumed through the
+identical contract.
 
 ### A split produces a dependency structure, not a mode
 
@@ -139,7 +140,8 @@ level (a parent appends one more probe until its eval is satisfied). A composite
 goal could not do the analogue — decide → split → integrate → *look at the
 assembled result* → decide again — because a SPLIT node was single-pass: it
 decided once, integrated once, emitted. A goal-type carrying the `iterative` trait
-(today only `deliver-intent`) now routes its split arm through `runMilestone`,
+(`deliver-intent`, and `revise-pr`, which sees a pull request through review)
+routes its split arm through `runMilestone`,
 which wraps the existing single-pass split body (`runRound`) in a real loop: it
 re-decides round after round against a frozen, deterministic acceptance-criteria
 done-condition, each round's plan informed by what the previous round actually
@@ -212,15 +214,21 @@ eval can underwrite:
 1. **Autonomous to provisional.** Recurrence detected in the event log →
    eval-gated promotion to *provisional*. A provisional memo is consulted as a
    **suggestion** — the split eval still runs fresh judgment against it.
-2. **Human signoff to trusted.** Promotion to *trusted/pinned-default* — walked
-   verbatim, fresh derivation skipped — requires a one-time human signoff per
-   pattern: an instance of the authority gap, because trusting structure is an
+2. **Human signoff to trusted.** Promotion to *trusted/pinned-default* — every
+   split of a matching goal is held to its structure — requires a one-time human
+   signoff per pattern: an instance of the authority gap, because trusting structure is an
    act no eval can underwrite (see "The human enters…"). This is where the
    blast radius jumps from "one suggestion" to "the shape of every matching
    subtree," and no outcome statistic catches a bad mutation before it ships.
 3. **Demotion is deliberate too** — divergence in golden-set replay or a
    failure cluster in the traces flags a memo for review; it is demoted by
-   decision, not silent decay.
+   decision, not silent decay. Until then a trusted memo that has failed as many
+   trees as it delivered is set aside: not offered, its signature intact.
+
+**A memo carries structure and nothing else:** goal types, their order, and
+counts. One pattern store serves repos of different owners, so no title, path or
+requirement of one job may reach another through it. And a split is counted only
+once the tree it shaped has ended, for the pattern or against it (ADR-011).
 
 The flywheel's signoff is itself an event (`promoted-to-trusted,
 signed_off_by`), so pattern provenance is a query.
@@ -545,7 +553,8 @@ spawn and integrate edges, which keeps the recursive operation pure:
   problem rather than a prompt-injection problem.
 - **Contradiction-check on write**: a new memory is checked for conflict with
   existing ones; conflicts escalate to resolution rather than silently
-  coexisting.
+  coexisting. A trusted memory is never displaced by a new claim; two unproven
+  ones resolve to the newer; a person decides the rest (ADR-060).
 - **Eviction**: failure-correlated memories decay out; staleness decays; the
   store must be able to forget. **Consolidation** — episodic → semantic
   distillation, "dreaming" — is itself a scheduled goal-type: the factory runs
@@ -561,7 +570,7 @@ spawn and integrate edges, which keeps the recursive operation pure:
 | --- | --- |
 | Factory **code** — prompts, skills, tool scripts, goal-type definitions, eval sets | the **factory repo**, versioned, human-reviewed |
 | **Memory** — all three layers | an **independent store** (neither the factory repo nor any product repo), as a projection of the event log |
-| The **product repo** | receives exactly one thing from the factory: a reviewable pull request |
+| The **product repo** | receives exactly one thing from the factory: a reviewable pull request, with revisions and answers to its reviewers on that same one (ADR-066) |
 
 Knowledge updates therefore need no PR — the store lives outside the product
 repo and the factory writes it directly (through the governed contract above).
@@ -709,7 +718,8 @@ knowledge).
 Consumption is a **typed retrieval API**, not context dumps — `find_symbol`,
 `find_exemplar(pattern)`, `impact(files)`, `conventions_for(surface)`,
 `stack_versions()` — so context cost is paid per touched region, never per goal
-re-learning the repo. The typed artifacts are also what make the **split gate
+re-learning the repo. Where an embedding provider is configured, `semantic_search`
+joins them, answering "what here is about X?" with ranked pointers (ADR-057). The typed artifacts are also what make the **split gate
 computable**: "do I have enough context?" is a coverage query, not a feeling.
 
 ### Discovery is just-in-time — there is no bootstrap
@@ -732,7 +742,10 @@ compensate for a weakness this design doesn't have.
 
 The cost, taken knowingly: **first goals on a new repo run slower** — they
 carry the comprehension debt a bootstrap would have prepaid. That is the JIT
-trade.
+trade. It is bounded: comprehension may use a third of a tree's money and time, and
+when it runs out or fails the work goes on without it. It is also paid once: what is
+learned is filed under the repo, and later jobs find it from any clone or worker
+(ADR-065).
 
 ### Freshness: verify on read; refresh on merge as an optimization
 

@@ -43,11 +43,12 @@ smoke → down**.
    - `TARGET_REPO_PATH` — absolute host path to the repo the factory operates
      on (mounted at `/workspace`).
    - `HOST_PORT` (optional) — host port mapped to the container's 8080.
-   - `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD` (optional) — the
-     improvement-loop envelope (ADR-027).
+   - `FACTORY_REPO_SLUG` + `STANDING_BUDGET_JSON` + `STANDING_SPEND_CEILING_USD`
+     (optional) — the improvement loop and its envelope (ADR-027). The daemon
+     runs it only when the target repo is the factory's own.
 
-   `.env` is **gitignored** — never commit real secrets. compose injects it via
-   `env_file:`; no secret is ever written into `compose.yaml` or baked into the
+   `.env` is **gitignored** — never commit real secrets. compose injects it at
+   run time; no secret is ever written into `compose.yaml` or baked into the
    image (ADR-012).
 
 ## Target-repo toolchain constraint (v1 — read this)
@@ -151,7 +152,23 @@ docker compose --profile fleet up -d --scale worker=3 worker
 docker compose --profile fleet stop worker      # workers drain on SIGTERM
 ```
 
+Those workers build in the mounted repo. To run workers that clone whatever repo
+their next job is on, set `CORELLIA_WORKER_ORGS` in `.env` and start the other
+kind ([`deploy.md` §9](deploy.md)):
+
+```bash
+docker compose --profile fleet up -d --scale managed-worker=2 managed-worker
+```
+
+Inside the image, `node` and `esbuild` can be run but not read. The kernel then
+keeps a worker's environment and memory from the repo scripts it runs, which run
+as the same user (ADR-064). A derived image has to keep it that way.
+
 For a model-free trial set `CORELLIA_ENGINE=simulated` in `.env`: workers play
 sample trees into the log (a commission can ask to park, to exercise
 answering) instead of calling a model. Set `CORELLIA_WORKER_REPOS` to the repo
-key the console should offer. Remote hosts: [`deploy.md` §9](deploy.md).
+key the console should offer. The credentials a worker's jobs run on, and the
+host settings behind them, are in [`deploy.md` §9](deploy.md). To sign in with
+GitHub, also set `CORELLIA_SECRET_KEY` and
+`CORELLIA_PUBLIC_URL=http://localhost:8090`. Remote hosts:
+[`deploy.md` §9 and §10](deploy.md).
